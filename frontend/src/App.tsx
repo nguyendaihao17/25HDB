@@ -1,22 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { BottomActionBar } from './components/layout/BottomActionBar';
-import { MarketHubView } from './components/step1_market/MarketHubView';
-import { NicheSensitivityChart } from './components/step1_market/NicheSensitivityChart';
-import { SplitQuoteExtractor } from './components/step2_quote/SplitQuoteExtractor';
-import { CashflowStepChart } from './components/step3_morphos/CashflowStepChart';
-import { ImplicitCapitalChart } from './components/step3_morphos/ImplicitCapitalChart';
-import { InflowFeasibilityChart } from './components/step3_morphos/InflowFeasibilityChart';
-import { BarrierDiagnosisPanel } from './components/step3_morphos/BarrierDiagnosisPanel';
-import { OrderOptionsComparison } from './components/step3_morphos/OrderOptionsComparison';
-import { BenchmarkLab } from './components/validation_lab/BenchmarkLab';
 import { AiAdvisorChatbox } from './components/chat/AiAdvisorChatbox';
 import { EmptyState } from './components/common/EmptyState';
 import { StatusBadge } from './components/common/StatusBadge';
 import { KpiCard } from './components/common/KpiCard';
+import { Skeleton } from './components/common/Skeleton';
 import { api } from './services/api';
 import { SystemHealth, MorphosEvaluationResponse } from './types';
 import { formatVnd, formatPct } from './utils/formatters';
@@ -29,6 +21,47 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+
+// Code-split step views using React.lazy for high performance
+const MarketHubView = lazy(() =>
+  import('./components/step1_market/MarketHubView').then((m) => ({ default: m.MarketHubView }))
+);
+const NicheSensitivityChart = lazy(() =>
+  import('./components/step1_market/NicheSensitivityChart').then((m) => ({ default: m.NicheSensitivityChart }))
+);
+const SplitQuoteExtractor = lazy(() =>
+  import('./components/step2_quote/SplitQuoteExtractor').then((m) => ({ default: m.SplitQuoteExtractor }))
+);
+const CashflowStepChart = lazy(() =>
+  import('./components/step3_morphos/CashflowStepChart').then((m) => ({ default: m.CashflowStepChart }))
+);
+const ImplicitCapitalChart = lazy(() =>
+  import('./components/step3_morphos/ImplicitCapitalChart').then((m) => ({ default: m.ImplicitCapitalChart }))
+);
+const InflowFeasibilityChart = lazy(() =>
+  import('./components/step3_morphos/InflowFeasibilityChart').then((m) => ({ default: m.InflowFeasibilityChart }))
+);
+const BarrierDiagnosisPanel = lazy(() =>
+  import('./components/step3_morphos/BarrierDiagnosisPanel').then((m) => ({ default: m.BarrierDiagnosisPanel }))
+);
+const OrderOptionsComparison = lazy(() =>
+  import('./components/step3_morphos/OrderOptionsComparison').then((m) => ({ default: m.OrderOptionsComparison }))
+);
+const BenchmarkLab = lazy(() =>
+  import('./components/validation_lab/BenchmarkLab').then((m) => ({ default: m.BenchmarkLab }))
+);
+
+const StepLoadingFallback: React.FC = () => (
+  <div className="space-y-4 py-4 animate-pulse">
+    <Skeleton className="h-16 w-full" />
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <Skeleton className="h-32 w-full" />
+      <Skeleton className="h-32 w-full" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+    <Skeleton className="h-64 w-full" />
+  </div>
+);
 
 const MainAppContent: React.FC = () => {
   const { showToast } = useToast();
@@ -210,8 +243,9 @@ const MainAppContent: React.FC = () => {
         />
 
         {/* Main Canvas */}
-        <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-6 pb-24">
-          <AnimatePresence mode="wait">
+        <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 overflow-x-hidden">
+          <Suspense fallback={<StepLoadingFallback />}>
+            <AnimatePresence mode="wait">
             {activeTab === 'step1' && (
               <motion.div
                 key="step1"
@@ -400,6 +434,7 @@ const MainAppContent: React.FC = () => {
               </motion.div>
             )}
           </AnimatePresence>
+          </Suspense>
         </main>
 
         {/* Sticky Bottom Action Bar for 4-step wizard */}
