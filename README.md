@@ -89,6 +89,9 @@ AE/
 # Kích hoạt virtualenv
 .\.venv\Scripts\Activate.ps1
 
+# Cài đặt các gói phụ thuộc từ requirements.txt đã ghim phiên bản
+pip install -r requirements.txt
+
 # Cài đặt biến môi trường
 Copy-Item .env.example .env
 # Điền GEMINI_API_KEY vào .env (nếu có)

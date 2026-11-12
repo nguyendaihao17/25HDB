@@ -84,8 +84,11 @@ class MCPClientBridge:
                 plan_data=arguments.get("plan_data", {})
             )
         elif tool_name == "compute_counterfactual_adjustments_tool":
+            plan = arguments.get("plan_data")
+            if plan is None:
+                plan = {k: v for k, v in arguments.items() if k != "morphos_result"}
             return compute_counterfactual_adjustments_tool(
-                plan_data=arguments.get("plan_data", {}),
+                plan_data=plan,
                 morphos_result=arguments.get("morphos_result"),
             )
         else:

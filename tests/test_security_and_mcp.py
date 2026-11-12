@@ -134,6 +134,91 @@ class TestSecurityAndMCP(unittest.TestCase):
         self.assertEqual(confirmed_res["ending_cash_balance_vnd"], 10000000)
         self.assertIn("counterfactual_adjustments", confirmed_res)
 
+    def test_mcp_all_allowlisted_tools_executable(self):
+        """Kiểm tra mọi tool trong ALLOWLISTED_TOOLS đều thực thi được qua mcp_bridge.execute_tool."""
+        # 1. search_market_rag: nhãn đúng cho MKT-004 là 'synthetic'
+        rag_res = mcp_bridge.execute_tool(
+            "search_market_rag",
+            {"query": "hộp carton 65.000", "version_id": "v1.0-production", "top_k": 5},
+        )
+        self.assertIn("records", rag_res)
+        mkt_004 = next((r for r in rag_res["records"] if r["chunk_id"] == "MKT-004"), None)
+        self.assertIsNotNone(mkt_004, "MKT-004 phải xuất hiện trong kết quả search_market_rag")
+        self.assertEqual(mkt_004["data_label"], "synthetic", "MKT-004 phải có nhãn data_label là 'synthetic'")
+
+        # 2. search_market_evidence
+        ev_res = mcp_bridge.execute_tool(
+            "search_market_evidence",
+            {"query": "Doanh thu 31 tỷ", "workspace_id": "default"},
+        )
+        self.assertIn("records", ev_res)
+
+        # 3. evaluate_niche_4_criteria
+        niche_res = mcp_bridge.execute_tool(
+            "evaluate_niche_4_criteria",
+            {
+                "candidate_data": {
+                    "sku": "BOX-SAMPLE",
+                    "name": "Hộp Carton Sóng E",
+                    "category": "Bao bì",
+                    "region": "Toàn quốc",
+                    "moq": 1000,
+                    "unit_price_vnd": 65000,
+                    "working_capital_vnd": 100000000,
+                }
+            },
+        )
+        self.assertIn("scores", niche_res)
+        self.assertIn("capital_tie_up_ratio", niche_res)
+
+        # 4. run_confirmed_morphos_simulation
+        sim_res = mcp_bridge.execute_tool(
+            "run_confirmed_morphos_simulation",
+            {
+                "plan_data": {
+                    "quote_id": "QUOTE-NONEXISTENT",
+                    "sku": "BOX-01",
+                    "quantity": 1000,
+                    "moq": 1000,
+                    "base_unit_price_vnd": 65000,
+                    "initial_cash_vnd": 50000000,
+                    "payment_schedule": [{"day": 0, "amount_vnd": 65000000}],
+                }
+            },
+        )
+        self.assertEqual(sim_res["status"], "DATA_INCOMPLETE")
+
+        # 5. compute_counterfactual_adjustments_tool (với morphos_result trực tiếp)
+        cf_res = mcp_bridge.execute_tool(
+            "compute_counterfactual_adjustments_tool",
+            {
+                "plan_data": {
+                    "quantity": 1000,
+                    "moq": 1000,
+                    "unit_price_vnd": 65000,
+                    "initial_cash_vnd": 40000000,
+                    "min_reserve_vnd": 0,
+                    "payment_schedule": [
+                        {"day": 0, "amount_vnd": 35000000},
+                        {"day": 14, "amount_vnd": 30000000},
+                    ],
+                    "expected_inflows": [],
+                },
+                "morphos_result": {
+                    "status": "REJECTED",
+                    "ending_cash_balance_vnd": -25000000,
+                    "min_interim_cash_vnd": -25000000,
+                    "payment_schedule": [
+                        {"day": 0, "amount_vnd": 35000000},
+                        {"day": 14, "amount_vnd": 30000000},
+                    ],
+                    "expected_inflows": [],
+                },
+            },
+        )
+        self.assertIn("solver_status", cf_res)
+        self.assertIn("recommended_adjustments", cf_res)
+
     def test_mcp_unauthorized_tool_blocked(self):
         """Thử gọi công cụ ngoài allowlist -> Bị từ chối với PermissionError."""
         with self.assertRaises(PermissionError):

@@ -25,7 +25,7 @@ from backend.config import (
 )
 from backend.database.db_manager import db
 from backend.ai.gemini_gateway import gateway
-from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT, QUOTE_EXTRACTION_PROMPT, MARKET_SYNTHESIS_PROMPT
+from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT
 from backend.ai.schemas import (
     SystemHealthResponse,
     HealthState,

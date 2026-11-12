@@ -39,7 +39,7 @@ def search_market_rag(
     Truy xuất bằng chứng thị trường, khách hàng và ngành hàng từ Data Hub bằng Hybrid RAG (FTS5 BM25 + Gemini Vector Embeddings).
     Luôn trả về đoạn nguồn nguyên văn (verbatim_quote), nguồn tham chiếu, kỳ dữ liệu và nhãn phân loại (actual/assumption/synthetic).
     """
-    chunks = hybrid_search(workspace_id="default", query=query, top_k=top_k)
+    chunks = hybrid_search(workspace_id="default", query=query, version_id=version_id, top_k=top_k)
 
     records = []
     for c in chunks:
@@ -48,8 +48,9 @@ def search_market_rag(
             "verbatim_quote": c.get("content", ""),
             "source_ref": c.get("filename", "Data Hub Document"),
             "page_number": c.get("page_number", 1),
-            "period": "2026",
-            "data_label": "actual" if "doc" in c.get("filename", "").lower() else "assumption",
+            "period": c.get("period", ""),
+            "data_label": c.get("data_label", "assumption"),
+            "provenance": c.get("provenance", "user_upload"),
             "rrf_score": c.get("rrf_score", 0.0),
             "bm25_rank": c.get("bm25_rank"),
             "vector_rank": c.get("vector_rank"),
