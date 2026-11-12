@@ -472,7 +472,7 @@ def extract_quote(request: QuoteExtractionRequest):
     result = extract_quote_fields_rule_based(request.raw_text)
     result.document_name = request.document_name
     db.log_audit_event(
-        actor="GEMINI_AI",
+        actor="RULE_PARSER",
         action_type="EXTRACT_QUOTE_FIELDS",
         payload_summary=f"Trích xuất {len(result.fields)} trường từ tài liệu {request.document_name}",
     )

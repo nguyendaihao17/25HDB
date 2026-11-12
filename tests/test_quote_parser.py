@@ -1,0 +1,121 @@
+"""
+tests/test_quote_parser.py — Kiểm thử toàn diện Parser báo giá (Phase 1 / B2, B3, B11).
+"""
+
+import time
+import unittest
+from fastapi.testclient import TestClient
+from backend.main import app
+from backend.engines.quote_validator import (
+    parse_vnd_int,
+    extract_quote_fields_rule_based,
+    cross_validate_quote,
+)
+
+client = TestClient(app)
+
+
+class TestQuoteParser(unittest.TestCase):
+    def test_parse_vnd_int_variations(self):
+        """Hàm parse_vnd_int xử lý 1.000, 1,000, 65.000.000 và từ chối các định dạng mơ hồ/rỗng."""
+        self.assertEqual(parse_vnd_int("1.000"), 1000)
+        self.assertEqual(parse_vnd_int("1,000"), 1000)
+        self.assertEqual(parse_vnd_int("65.000.000"), 65000000)
+        self.assertEqual(parse_vnd_int("65,000,000"), 65000000)
+        self.assertEqual(parse_vnd_int("65000"), 65000)
+
+        # Từ chối chuỗi rỗng, dấu chấm đơn lẻ hoặc thập phân mơ hồ
+        self.assertIsNone(parse_vnd_int(""))
+        self.assertIsNone(parse_vnd_int("."))
+        self.assertIsNone(parse_vnd_int("   "))
+        self.assertIsNone(parse_vnd_int("12.34"))
+        self.assertIsNone(parse_vnd_int("12,5"))
+        self.assertIsNone(parse_vnd_int("65,000.00"))
+
+    def test_standard_quote_extracts_days_0_and_14(self):
+        """Định dạng chuẩn ra đúng ngày 0 và 14 (ngày lấy trọn chữ số, không cụt 1 ký tự)."""
+        raw = (
+            "Mã SP: BOX-CARTON-E01\n"
+            "Sản phẩm: Hộp carton sóng E\n"
+            "Số lượng đặt: 1.000 hộp\n"
+            "MOQ: 1.000\n"
+            "Đơn giá: 65.000 VND\n"
+            "Hiệu lực báo giá: Ngày 14\n"
+            "Đợt 1 (Ngày 0): 35.000.000 VND đặt cọc\n"
+            "Đợt 2: Ngày 14 thanh toán 30.000.000 VND\n"
+            "Giá 60.000.000 VND nếu trả ngay\n"
+        )
+        res = extract_quote_fields_rule_based(raw)
+        self.assertEqual(res.fields["quote_valid_until_day"].value, 14)
+        sched = res.fields["payment_schedule"].value
+        self.assertEqual(len(sched), 2)
+        self.assertEqual(sched[0]["day"], 0)
+        self.assertEqual(sched[0]["amount_vnd"], 35000000)
+        self.assertEqual(sched[1]["day"], 14)
+        self.assertEqual(sched[1]["amount_vnd"], 30000000)
+
+    def test_spot_price_line_does_not_become_unit_price(self):
+        """Dòng 'Giá 60.000.000 VND nếu trả ngay' không thành đơn giá mà tách thành spot_total_price_vnd."""
+        raw = (
+            "Mã SP: BOX-01\n"
+            "Sản phẩm: Hộp quà\n"
+            "Số lượng đặt: 1,000 hộp\n"
+            "MOQ: 1000\n"
+            "Đơn giá: 65.000 VND\n"
+            "Hiệu lực: Ngày 14\n"
+            "Đợt 1 (Ngày 0): 35.000.000 VND\n"
+            "Đợt 2 (Ngày 14): 30.000.000 VND\n"
+            "Giá 60.000.000 VND nếu trả ngay\n"
+        )
+        res = extract_quote_fields_rule_based(raw)
+        self.assertEqual(res.fields["base_unit_price_vnd"].value, 65000)
+        self.assertIn("spot_total_price_vnd", res.fields)
+        self.assertEqual(res.fields["spot_total_price_vnd"].value, 60000000)
+
+    def test_malformed_quantity_marks_missing_not_500(self):
+        """'Số lượng đặt: .' -> trường thiếu (missing_required_fields), không gây lỗi 500."""
+        raw = (
+            "Mã SP: BOX-01\n"
+            "Số lượng đặt: .\n"
+            "Đơn giá: 65.000 VND\n"
+        )
+        res = extract_quote_fields_rule_based(raw)
+        self.assertNotIn("quantity", res.fields)
+        self.assertIn("quantity", res.missing_required_fields)
+
+        # Test qua endpoint REST API
+        resp = client.post("/api/quotes/extract", json={"raw_text": raw})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertIn("quantity", data["missing_required_fields"])
+
+    def test_pathological_4kb_text_processes_in_less_than_half_second(self):
+        """Chuỗi bệnh lý 4KB xử lý < 0.5s (chống ReDoS)."""
+        # Tạo chuỗi 4KB gồm nhiều dòng phức tạp không khớp hoặc lặp lại
+        pathological_line = "Đợt 1 : : : Ngày ????????????????? 9999999999999999999999999 VND VND VND ??? \n"
+        raw_4kb = pathological_line * (4096 // len(pathological_line) + 2)
+        raw_4kb = raw_4kb[:4096]
+
+        t0 = time.perf_counter()
+        res = extract_quote_fields_rule_based(raw_4kb)
+        elapsed = time.perf_counter() - t0
+
+        self.assertLess(elapsed, 0.5, f"Quá trình xử lý mất {elapsed:.4f}s, vượt quá 0.5s")
+
+    def test_audit_actor_is_rule_parser(self):
+        """Kiểm tra actor khi gọi /api/quotes/extract được ghi nhận là RULE_PARSER."""
+        raw = "Mã SP: BOX-TEST\nĐơn giá: 50.000 VND\n"
+        resp = client.post("/api/quotes/extract", json={"raw_text": raw})
+        self.assertEqual(resp.status_code, 200)
+
+        # Lấy sự kiện audit mới nhất
+        audit_res = client.get("/api/audit/events?limit=5")
+        self.assertEqual(audit_res.status_code, 200)
+        events = audit_res.json()
+        latest_extract = next((e for e in events if e.get("action_type") == "EXTRACT_QUOTE_FIELDS"), None)
+        self.assertIsNotNone(latest_extract)
+        self.assertEqual(latest_extract.get("actor"), "RULE_PARSER")
+
+
+if __name__ == "__main__":
+    unittest.main()
