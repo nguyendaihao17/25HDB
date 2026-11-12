@@ -68,6 +68,8 @@ export const BenchmarkLab: React.FC = () => {
     return c.expected_status === filter;
   });
 
+  const passPercentage = Math.round((testSummary.passed / testSummary.total) * 100);
+
   return (
     <div className="p-6 pb-24 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 space-y-5 shadow-fintech">
       {/* Header */}
@@ -89,7 +91,7 @@ export const BenchmarkLab: React.FC = () => {
         <button
           onClick={handleRunAllBenchmarks}
           disabled={isRunning}
-          className="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-all flex items-center space-x-2 shadow-sm disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+          className="px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-all flex items-center space-x-2 shadow-sm disabled:opacity-50 cursor-pointer self-start sm:self-auto btn-press"
         >
           {isRunning ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -100,40 +102,58 @@ export const BenchmarkLab: React.FC = () => {
         </button>
       </div>
 
-      {/* KPI Stats & Filter Pills */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-[#080C12] p-3.5 rounded-xl border border-slate-200 dark:border-slate-800">
-        <div className="flex items-center space-x-4 text-xs font-mono">
-          <div className="flex items-center space-x-1.5">
-            <span className="text-slate-600 dark:text-slate-400">Tổng số ca:</span>
-            <span className="font-bold text-slate-900 dark:text-white tabular-nums">{testSummary.total}</span>
-          </div>
-          <div className="flex items-center space-x-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-            <span className="text-emerald-700 dark:text-emerald-400 font-bold tabular-nums">{testSummary.passed} Đạt (100%)</span>
-          </div>
-          {testSummary.failed > 0 && (
+      {/* KPI Stats, Progress Bar & Filter Pills */}
+      <div className="space-y-3 bg-slate-50 dark:bg-[#080C12] p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center space-x-4 text-xs font-mono">
             <div className="flex items-center space-x-1.5">
-              <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-              <span className="text-rose-600 dark:text-rose-400 font-bold tabular-nums">{testSummary.failed} Thất bại</span>
+              <span className="text-slate-600 dark:text-slate-400">Tổng số ca:</span>
+              <span className="font-bold text-slate-900 dark:text-white tabular-nums">{testSummary.total}</span>
             </div>
-          )}
+            <div className="flex items-center space-x-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              <span className="text-emerald-700 dark:text-emerald-400 font-bold tabular-nums">{testSummary.passed} Đạt (100%)</span>
+            </div>
+            {testSummary.failed > 0 && (
+              <div className="flex items-center space-x-1.5">
+                <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                <span className="text-rose-600 dark:text-rose-400 font-bold tabular-nums">{testSummary.failed} Thất bại</span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center space-x-1 text-xs">
+            <span className="text-slate-500 dark:text-slate-400 text-xs mr-1 hidden sm:inline">Lọc theo:</span>
+            {['ALL', 'CONDITIONAL', 'REJECTED', 'DATA_INCOMPLETE'].map((f) => (
+              <button
+                key={f}
+                onClick={() => setFilter(f)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                  filter === f
+                    ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 font-bold shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-200/60 dark:bg-white/[0.04]'
+                }`}
+              >
+                {f === 'ALL' ? 'Tất cả' : f}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center space-x-1 text-xs">
-          <span className="text-slate-500 dark:text-slate-400 text-xs mr-1 hidden sm:inline">Lọc theo:</span>
-          {['ALL', 'CONDITIONAL', 'REJECTED', 'DATA_INCOMPLETE'].map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
-                filter === f
-                  ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 font-bold shadow-2xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-200/60 dark:bg-white/[0.04]'
-              }`}
-            >
-              {f === 'ALL' ? 'Tất cả' : f}
-            </button>
-          ))}
+        {/* Thanh tiến độ tỷ lệ đạt chuẩn */}
+        <div className="space-y-1 pt-1">
+          <div className="flex justify-between items-center text-[11px]">
+            <span className="text-slate-600 dark:text-slate-400 font-medium">Tiến độ xác thực logic tài chính:</span>
+            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {passPercentage}% ({testSummary.passed}/{testSummary.total} ca đối chứng)
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 transition-all duration-500 rounded-full"
+              style={{ width: `${passPercentage}%` }}
+            />
+          </div>
         </div>
       </div>
 

@@ -199,10 +199,10 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.96 }}
             transition={{ duration: 0.2 }}
-            className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] sm:w-[420px] h-[580px] max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800"
+            className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] sm:w-[420px] h-[580px] max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800"
           >
             {/* Header */}
-            <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-between">
+            <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C12] flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
                 <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md">
                   <Bot className="w-4 h-4" />
@@ -267,7 +267,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
             {/* Context Pill Strip */}
             {currentContext.sku && (
-              <div className="px-3 py-1.5 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[10px] flex items-center justify-between text-slate-600 dark:text-slate-400">
+              <div className="px-3 py-1.5 bg-slate-100 dark:bg-[#080C12] border-b border-slate-200 dark:border-slate-800 text-[10px] flex items-center justify-between text-slate-600 dark:text-slate-400">
                 <div className="flex items-center space-x-1.5 truncate">
                   <span className="text-slate-500">Đang xem:</span>
                   <strong className="text-slate-900 dark:text-slate-200 font-mono">{currentContext.sku}</strong>
@@ -292,7 +292,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
             )}
 
             {/* Messages Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs bg-white dark:bg-slate-900">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs bg-white dark:bg-[#0F1622]">
               {messages.map((m, idx) => (
                 <div
                   key={idx}
@@ -308,7 +308,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                     className={`relative group max-w-[90%] p-3 rounded-2xl leading-relaxed whitespace-pre-wrap break-words ${
                       m.role === 'user'
                         ? 'bg-emerald-600 text-white shadow-md'
-                        : 'bg-slate-100 text-slate-800 border-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 border shadow-sm'
+                        : 'bg-slate-100 text-slate-800 border-slate-200 dark:bg-[#151E2E] dark:text-slate-100 dark:border-slate-700/60 border shadow-sm'
                     }`}
                   >
                     {m.content}
@@ -342,7 +342,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
             {/* Quick Prompt Chips */}
             {messages.length <= 2 && (
-              <div className="p-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
+              <div className="p-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C12]/90">
                 <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mb-1.5 px-1 uppercase tracking-wider">
                   Gợi ý hỏi nhanh:
                 </div>
@@ -351,7 +351,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                     <button
                       key={idx}
                       onClick={() => handleSendMessage(qp.prompt)}
-                      className="p-1.5 text-left rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] transition-all flex items-center space-x-1.5 truncate cursor-pointer shadow-xs"
+                      className="p-1.5 text-left rounded-lg bg-white dark:bg-[#151E2E] hover:bg-slate-100 dark:hover:bg-[#1E293B] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700/60 text-[11px] transition-all flex items-center space-x-1.5 truncate cursor-pointer shadow-xs"
                     >
                       <span>{qp.icon}</span>
                       <span className="truncate">{qp.label}</span>
@@ -362,7 +362,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
             )}
 
             {/* Footer Input */}
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C12]">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -377,12 +377,12 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Hỏi về dòng tiền, MOQ, đàm phán xưởng..."
                   disabled={isLoading}
-                  className="flex-1 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-xs rounded-xl px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 outline-none focus:border-emerald-500 transition-colors shadow-inner"
+                  className="flex-1 bg-white dark:bg-[#151E2E] text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 text-xs rounded-xl px-3.5 py-2.5 border border-slate-300 dark:border-slate-700 outline-none focus:border-emerald-500 transition-colors shadow-inner"
                 />
                 <button
                   type="submit"
                   disabled={!input.trim() || isLoading}
-                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer btn-press"
                   title="Gửi câu hỏi"
                 >
                   <Send className="w-4 h-4" />
