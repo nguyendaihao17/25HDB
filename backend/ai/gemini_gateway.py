@@ -5,6 +5,9 @@ from typing import List, Dict, Any, Optional, Type
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # Model ID chuẩn theo tài liệu Google AI Studio hiện hành (Tuyệt đối không dùng gemini-2.0-flash)
 DEFAULT_GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
@@ -130,14 +133,29 @@ class GeminiProductionGateway:
                 )
             )
 
-        resp = self._client.models.generate_content(
-            model=self.model_id,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=temperature,
-            ),
-        )
+        try:
+            resp = self._client.models.generate_content(
+                model=self.model_id,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=temperature,
+                ),
+            )
+        except Exception as exc:
+            err_msg = str(exc)
+            if "no longer available" in err_msg or "404" in err_msg:
+                self.model_id = "gemini-3.5-flash-lite"
+                resp = self._client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                    ),
+                )
+            else:
+                raise
         return redact_api_key(resp.text or "")
 
     def generate_structured(
@@ -150,16 +168,33 @@ class GeminiProductionGateway:
         """Gọi Gemini với Structured Outputs ép kiểu chặt chẽ theo Pydantic Schema."""
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
-        resp = self._client.models.generate_content(
-            model=self.model_id,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                response_schema=response_schema,
-                temperature=temperature,
-            ),
-        )
+        try:
+            resp = self._client.models.generate_content(
+                model=self.model_id,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    temperature=temperature,
+                ),
+            )
+        except Exception as exc:
+            err_msg = str(exc)
+            if "no longer available" in err_msg or "404" in err_msg:
+                self.model_id = "gemini-3.5-flash-lite"
+                resp = self._client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json",
+                        response_schema=response_schema,
+                        temperature=temperature,
+                    ),
+                )
+            else:
+                raise
         return response_schema.model_validate_json(resp.text)
 
 
