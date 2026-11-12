@@ -1,6 +1,7 @@
 """
 backend/rag/document_ingestor.py — Trích xuất và chia đoạn tài liệu cho RAG.
 Hỗ trợ: PDF (có chữ), XLSX, CSV, TXT/MD.
+Đồng bộ các trường `content_text`, `record_id`, `version_id` cho FTS5 BM25.
 """
 
 import os
@@ -11,10 +12,10 @@ import datetime
 from typing import List, Dict, Any, Tuple, Optional
 
 from pypdf import PdfReader
+from backend.rag.hybrid_retriever import _generate_fallback_768_vector
 
 logger = logging.getLogger(__name__)
 
-# Kích thước chunk mặc định
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 80
 
@@ -88,7 +89,7 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     while start < len(text):
         end = min(start + chunk_size, len(text))
         chunk = text[start:end].strip()
-        if len(chunk) >= 20:  # Bỏ đoạn quá ngắn
+        if len(chunk) >= 20:
             chunks.append(chunk)
         start += chunk_size - overlap
     return chunks
@@ -100,9 +101,10 @@ def ingest_document(
     filename: str,
     content_bytes: bytes,
     embedding_fn=None,
+    version_id: str = "v1.0-production",
 ) -> Dict[str, Any]:
     """
-    Tiếp nhận tài liệu, chia đoạn, tính embedding và lưu vào SQLite.
+    Tiếp nhận tài liệu, chia đoạn, tính embedding và lưu vào SQLite (đồng bộ FTS5).
     """
     pages, disclaimer = parse_file(filename, content_bytes)
     doc_id = f"DOC-{int(datetime.datetime.now().timestamp())}-{abs(hash(filename)) % 10000}"
@@ -111,14 +113,15 @@ def ingest_document(
     char_count = len(all_text)
     page_count = len(pages)
     now_iso = datetime.datetime.now().isoformat()
-    embedding_model = "gemini-embedding-001" if embedding_fn else "deterministic-hash-64d"
+    embedding_model = "gemini-embedding-001" if embedding_fn else "deterministic-768d"
 
     chunk_count = 0
     insert_sql = """
         INSERT INTO market_chunks
-        (workspace_id, document_id, filename, page_number, data_label,
-         topic, content, embedding_json, source_ref, source_url, source_date, created_at)
-        VALUES (?, ?, ?, ?, 'actual', ?, ?, ?, ?, '', ?, ?)
+        (record_id, version_id, workspace_id, document_id, filename, page_number, data_label,
+         topic, metric, content, content_text, embedding_json, source_ref, source_url, source_date,
+         period, region, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'actual', ?, 'Trích xuất văn bản', ?, ?, ?, ?, '', ?, '2026', 'Việt Nam', ?)
     """
 
     with db_manager.transaction() as conn:
@@ -130,6 +133,7 @@ def ingest_document(
 
             for chunk_text_part in chunk_text(p_text):
                 chunk_count += 1
+                rec_id = f"{doc_id}-C{chunk_count}"
 
                 # Sinh embedding
                 vec = []
@@ -139,13 +143,13 @@ def ingest_document(
                         vec = vecs[0] if vecs else []
                     except Exception as e:
                         logger.warning(f"Embedding failed: {e}")
-                        vec = _fallback_embedding(chunk_text_part)
+                        vec = _generate_fallback_768_vector(chunk_text_part).tolist()
                 else:
-                    vec = _fallback_embedding(chunk_text_part)
+                    vec = _generate_fallback_768_vector(chunk_text_part).tolist()
 
                 conn.execute(insert_sql, (
-                    workspace_id, doc_id, filename, page_num,
-                    filename, chunk_text_part, json.dumps(vec),
+                    rec_id, version_id, workspace_id, doc_id, filename, page_num,
+                    filename, chunk_text_part, chunk_text_part, json.dumps(vec),
                     filename, now_iso, now_iso,
                 ))
 
@@ -159,18 +163,3 @@ def ingest_document(
         "embedding_model": embedding_model,
         "disclaimer": disclaimer,
     }
-
-
-def _fallback_embedding(text: str, dim: int = 64) -> List[float]:
-    """Sinh vector biểu diễn cục bộ khi không có Gemini API."""
-    import re
-    import math
-    words = re.findall(r"\w+", text.lower())
-    vec = [0.0] * dim
-    for w in words:
-        idx = hash(w) % dim
-        vec[idx] += 1.0
-    norm = math.sqrt(sum(x * x for x in vec))
-    if norm > 0:
-        vec = [x / norm for x in vec]
-    return vec
