@@ -11,46 +11,60 @@
 ```
 AE/
 ├── .env.example                         # Cấu hình mẫu môi trường
-├── .gitignore                           # Loại trừ venv, dist, *.db
+├── .gitignore                           # Loại trừ venv, dist, *.db, cache
+├── .dockerignore                        # Loại trừ khi đóng gói container
+├── Dockerfile                           # Docker container hóa backend (Python 3.12-slim)
+├── .github/workflows/test.yml           # CI/CD tự động chạy toàn bộ 67 bài kiểm thử
+├── requirements.txt                     # Ghim phiên bản các thư viện chính thức
 ├── README.md                            # Tài liệu hướng dẫn & nghiệm thu
+├── conftest.py                          # Cấu hình Pytest, cô lập DB tạm, bảo toàn DB gốc
 ├── backend/
-│   ├── main.py                          # FastAPI REST API + phục vụ SPA
-│   ├── config.py                        # Model ID validation, Key redaction, DB path
+│   ├── main.py                          # FastAPI REST API + Middleware + phục vụ SPA
+│   ├── config.py                        # Model ID validation, Key redaction, DB path, Limits
+│   ├── middleware.py                    # Request-ID tracing & Rate limiting middleware
 │   ├── database/
-│   │   ├── schema.sql                   # Schema SQLite + FTS5 full-text search
-│   │   └── db_manager.py                # WAL connection manager, transaction handler
+│   │   ├── schema.sql                   # Schema SQLite + FTS5 + Triggers chống sửa/xóa audit
+│   │   └── db_manager.py                # Lazy connection manager, snapshot handler
 │   ├── rag/
-│   │   ├── document_ingestor.py         # Trích xuất PDF, XLSX, CSV, TXT & chunking
-│   │   ├── gemini_embedder.py           # Gọi gemini-embedding-001 (768 chiều, L2 norm)
-│   │   └── hybrid_retriever.py          # BM25 (FTS5) + Cosine Vector + RRF Fusion
+│   │   ├── document_ingestor.py         # Trích xuất PDF, XLSX, CSV, TXT & line chunking an toàn
+│   │   ├── gemini_embedder.py           # Embed batch trước transaction, SHA-256 fallback vector
+│   │   └── hybrid_retriever.py          # BM25 (FTS5) + Cosine Vector + RRF + Ngưỡng tương đồng
 │   ├── mcp_server/
-│   │   ├── server.py                    # FastMCP / MCPServer (4 công cụ trong Allowlist)
-│   │   └── mcp_client_bridge.py         # Cầu nối điều phối công cụ an toàn
+│   │   ├── server.py                    # FastMCP Server (Allowlist 6 công cụ an toàn)
+│   │   └── mcp_client_bridge.py         # Cầu nối điều phối công cụ, xác thực quote_id
 │   ├── engines/
 │   │   ├── market_screener_a.py         # Chức năng A: Sàng lọc ngách 4 tiêu chí
-│   │   ├── quote_validator.py           # QuoteCrossValidator kiểm tra số học
+│   │   ├── quote_validator.py           # Bộ tách báo giá tuyến tính chống ReDoS, kiểm tra số học
 │   │   ├── morphos_engine_b.py          # Động cơ MORPHOS xác định (Chi trước - Thu sau)
-│   │   └── counterfactual_solver.py     # Bộ giải 4 đòn bẩy phản thực
+│   │   └── counterfactual_solver.py     # Bộ giải 4 đòn bẩy phản thực hợp nhất công thức thâm hụt
 │   └── ai/
-│       ├── gemini_gateway.py            # GeminiProductionGateway (google-genai SDK)
-│       ├── schemas.py                   # Pydantic v2 schemas
-│       └── prompts.py                   # System prompt 5 bước & trích xuất báo giá
+│       ├── gemini_gateway.py            # GeminiProductionGateway (google-genai SDK chuẩn)
+│       ├── schemas.py                   # Pydantic v2 schemas xác thực chặt chẽ đầu vào
+│       └── prompts.py                   # System prompt 5 bước & hướng dẫn bọc dữ liệu
 ├── frontend/
 │   ├── package.json                     # React 18, Vite, Tailwind CSS, Recharts
 │   └── src/
 │       ├── App.tsx                      # Điều hướng 4 bước công việc
-│       ├── types.ts                     # Kiểu dữ liệu TypeScript
-│       ├── services/api.ts              # REST client gọi FastAPI
+│       ├── types.ts                     # Kiểu dữ liệu TypeScript đồng bộ
+│       ├── services/api.ts              # REST client gọi FastAPI, xử lý lỗi an toàn
 │       └── components/
 │           ├── layout/Header.tsx        # 4 trạng thái Gemini badge & nút verify
-│           ├── step1_market/            # Data Hub upload, RAG query, Niche radar/bar
-│           ├── step2_quote/             # Giao diện chia đôi màn hình, xác nhận từng trường
-│           ├── step3_morphos/           # Biểu đồ bước dòng tiền, chi phí vốn ngầm, đòn bẩy
+│           ├── chat/AiAdvisorChatbox.tsx# Chatbox với 4 huy hiệu trạng thái (DEMO/FALLBACK/LIVE/BLOCKED)
+│           ├── step1_market/            # Data Hub upload, RAG query, Evidence Data Label & Provenance
+│           ├── step2_quote/             # Giao diện chia đôi màn hình, xác nhận snapshot HITL tại server
+│           ├── step3_morphos/           # Biểu đồ bước dòng tiền, chi phí vốn ngầm, đòn bẩy phản thực
 │           └── validation_lab/          # Phòng thử nghiệm 20 ca đối chứng
 └── tests/
+    ├── test_vietbiz_genesis.py          # Kiểm thử tích hợp tổng thể
+    ├── test_chat_and_config.py          # Kiểm thử Chat an toàn, lọc ngữ cảnh, che mờ key
+    ├── test_counterfactual.py           # Kiểm thử 4 đòn bẩy phản thực thống nhất
+    ├── test_database_schema.py          # Kiểm thử Trigger SQLite append-only và khởi tạo lười
+    ├── test_hybrid_rag.py               # Kiểm thử RAG cô lập workspace, ngưỡng lọc, citation
     ├── test_morphos_20_cases.py         # 20 ca benchmark đối chứng + kiểm tra chi phí vốn ngầm
-    ├── test_counterfactual.py           # Kiểm thử 4 đòn bẩy phản thực
-    └── test_security_and_mcp.py         # Che mờ key, chặn model cũ, chống prompt injection, MCP
+    ├── test_quote_parser.py             # Kiểm thử ReDoS < 0.5s, parse VND, tách đơn giá vs trả ngay
+    ├── test_rag.py                      # Kiểm thử embedding batch, SHA-256 fallback, reembed
+    ├── test_security_and_mcp.py         # Kiểm thử bảo mật endpoint, Allowlist MCP, chống prompt injection
+    └── test_phase8_infra.py             # Kiểm thử Request-ID header, Rate Limiting 429 và tệp hạ tầng
 ```
 
 ---
@@ -67,18 +81,30 @@ AE/
    - `KEY_CONFIGURED_UNVERIFIED`: Đã cấu hình key nhưng chưa kiểm tra.
    - `CONNECTION_VERIFIED`: Đã xác thực kết nối thật tới Google AI Studio.
    - `CONNECTION_ERROR`: Lỗi xác thực hoặc hết hạn mức.
-4. **Hybrid RAG:** Kết hợp SQLite FTS5 BM25 với Cosine Similarity qua công thức Reciprocal Rank Fusion (RRF):
-   $$\text{RRF Score} = \frac{1}{60 + \text{rank}_{\text{BM25}}} + \frac{1}{60 + \text{rank}_{\text{Vector}}}$$
-5. **Cơ chế Human-In-The-Loop:** AI trích xuất chỉ trả về `confirmed=False`. Người dùng bắt buộc tích xác nhận từng trường trước khi đưa dữ liệu vào động cơ MORPHOS.
+4. **Hybrid RAG & Cô Lập Workspace:**
+   - Kết hợp SQLite FTS5 BM25 với Cosine Similarity qua công thức Reciprocal Rank Fusion (RRF):
+     $$\text{RRF Score} = \frac{1}{60 + \text{rank}_{\text{BM25}}} + \frac{1}{60 + \text{rank}_{\text{Vector}}}$$
+   - Cô lập theo `workspace_id`. Dữ liệu hạt giống gắn nhãn `global` và `provenance='seed'`.
+   - Ngưỡng tương đồng `RAG_COSINE_THRESHOLD = 0.40`. Câu hỏi ngoài ngành (ví dụ: vàng, bitcoin) tự động trả về rỗng, đưa trạng thái về `DATA_INCOMPLETE`.
+5. **Cơ chế Human-In-The-Loop (HITL) Server Snapshot:**
+   - AI trích xuất chỉ trả về `confirmed=False`.
+   - Người dùng bấm nút xác nhận -> gửi `POST /api/quotes/confirm` để server lưu snapshot (`quote_id` + SHA256 hash nội dung).
+   - Động cơ MORPHOS và MCP bắt buộc kiểm tra snapshot hợp lệ từ DB trước khi chạy.
 6. **Động cơ MORPHOS Xác Định (VND nguyên đồng):**
    - 100% tính toán trên số nguyên (`int`).
    - Quy tắc Chi trước — Thu sau cùng ngày để phát hiện thâm hụt tức thời.
+   - Khấu trừ tiền mặt nghiêm ngặt qua lịch thanh toán để tránh tính đôi chi phí.
    - 3 trạng thái kết luận: `DATA_INCOMPLETE`, `REJECTED`, `CONDITIONAL`.
-7. **Bộ Giải Phản Thực (Counterfactual Solver):**
-   - Đòn bẩy 1: Mức thanh toán Đợt 1 tối đa tại Ngày 0 (`max_day0_payment`).
-   - Đòn bẩy 2: Ngày sớm nhất có thể thanh toán Đợt 2 an toàn (`earliest_safe_batch2_day`).
-   - Đòn bẩy 3: Dòng tiền thu bổ sung tối thiểu để tránh âm quỹ (`min_required_inflow`).
-   - Đòn bẩy 4: Số lượng đặt tối đa doanh nghiệp có thể tự mua bằng vốn hiện có (`max_affordable_qty`).
+7. **Bộ Giải Phản Thực Thống Nhất (Counterfactual Solver):**
+   - Sử dụng chung công thức thâm hụt tối đa (`max_shortfall`) cho Đòn bẩy 2 và Đòn bẩy 3.
+   - Đòn bẩy 1: Dòng tiền thu bổ sung tối thiểu để tránh âm quỹ.
+   - Đòn bẩy 2: Ngày sớm nhất có thể thanh toán Đợt 2 an toàn (tính theo dòng tiền thu thực tế).
+   - Đòn bẩy 3: Mức thanh toán Đợt 1 tối đa tại Ngày 0.
+   - Đòn bẩy 4: Số lượng đặt tối đa doanh nghiệp có thể tự mua bằng vốn hiện có.
+   - Trạng thái `DATA_INCOMPLETE` trả về `solver_status = "NOT_APPLICABLE"`.
+8. **Nhật Ký Kiểm Toán Bất Biến (Immutable Audit Trail):**
+   - Trigger SQLite chặn tuyệt đối thao tác `UPDATE` và `DELETE` trên bảng `audit_events`.
+   - Cột `seq INTEGER PRIMARY KEY AUTOINCREMENT` bảo đảm tính tuần tự đơn điệu.
 
 ---
 
@@ -94,14 +120,26 @@ pip install -r requirements.txt
 
 # Cài đặt biến môi trường
 Copy-Item .env.example .env
-# Điền GEMINI_API_KEY vào .env (nếu có)
+# Điền GEMINI_API_KEY và ADMIN_TOKEN vào .env (nếu có)
 
 # Khởi chạy server FastAPI
 python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 API Documentation có tại: `http://localhost:8000/docs`
 
-### 3.2. Thiết lập Frontend (React + Vite)
+### 3.2. Chạy với Docker
+```bash
+# Build Docker image cho Backend
+docker build -t vietbiz-genesis-backend:latest .
+
+# Chạy container
+docker run -d -p 8000:8000 --name vietbiz-api \
+  -e ADMIN_TOKEN=your_secure_admin_token \
+  -e GEMINI_API_KEY=your_gemini_api_key \
+  vietbiz-genesis-backend:latest
+```
+
+### 3.3. Thiết lập Frontend (React + Vite)
 ```powershell
 cd frontend
 npm install
@@ -114,12 +152,22 @@ npm run dev
 
 ## 4. Kiểm Thử Hệ Thống (Test Suite)
 
-Chạy toàn bộ 30+ bài kiểm thử tự động (bao gồm 20 tình huống đối chứng):
+Chạy toàn bộ **67 bài kiểm thử tự động** với Pytest:
 ```powershell
-python -m unittest discover -s tests -p "test_*.py" -v
+pytest -v
 ```
 
-Kết quả kiểm thử:
-- `test_morphos_20_cases.py`: 20/20 benchmark cases ĐẠT 100%. Phép tính chi phí vốn ngầm 364 & 365 ngày khớp tuyệt đối.
-- `test_counterfactual.py`: 4/4 đòn bẩy điều chỉnh ĐẠT 100%.
-- `test_security_and_mcp.py`: Che mờ key, chặn model cũ, phát hiện prompt injection, đối chiếu số học QuoteCrossValidator, và MCP Allowlist ĐẠT 100%.
+### Kết quả kiểm thử (67/67 bài ĐẠT 100%):
+- `tests/test_vietbiz_genesis.py`: 6/6 tests passed (Quy trình tích hợp 4 bước).
+- `tests/test_chat_and_config.py`: 10/10 tests passed (Chế độ chat demo không số liệu ảo, lọc injection, quản lý key an toàn).
+- `tests/test_counterfactual.py`: 7/7 tests passed (4 đòn bẩy phản thực thống nhất công thức, xử lý an toàn DATA_INCOMPLETE).
+- `tests/test_database_schema.py`: 9/9 tests passed (Trigger SQLite chống sửa/xóa audit, khởi tạo lười DBManager).
+- `tests/test_hybrid_rag.py`: 4/4 tests passed (Cô lập workspace, BM25 + Vector RRF, ngưỡng liên quan).
+- `tests/test_morphos_20_cases.py`: 6/6 tests passed (20/20 benchmark cases đối chứng ĐẠT 100%, chi phí vốn ngầm 364 & 365 ngày).
+- `tests/test_quote_parser.py`: 6/6 tests passed (Parse tuyến tính ReDoS an toàn < 0.5s, parse VND chuẩn hóa, tách đơn giá vs trả ngay).
+- `tests/test_rag.py`: 7/7 tests passed (Embedding batch, SHA-256 fallback vector deterministic, lọc câu hỏi ngoài ngành).
+- `tests/test_security_and_mcp.py`: 7/7 tests passed (Bảo vệ endpoint cấu hình key, Allowlist MCP, đối chiếu số học).
+- `tests/test_phase8_infra.py`: 5/5 tests passed (X-Request-ID header, Rate Limiter 429, kiểm tra tệp hạ tầng Docker/CI).
+
+> [!NOTE]
+> Mọi bài test đều chạy trên cơ sở dữ liệu tạm thời (`temp_vietbiz.db`). Cơ chế đối chứng tự động trong `conftest.py` đảm bảo tuyệt đối không làm thay đổi số dòng dữ liệu trong cơ sở dữ liệu gốc `data/vietbiz.db`.

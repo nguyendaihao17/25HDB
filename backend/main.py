@@ -23,6 +23,11 @@ from backend.config import (
     ALLOWED_ORIGINS,
     MAX_UPLOAD_BYTES,
 )
+from backend.middleware import (
+    RequestIDMiddleware,
+    RateLimitMiddleware,
+    RATE_LIMIT_RULES,
+)
 from backend.database.db_manager import db
 from backend.ai.gemini_gateway import gateway
 from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT
@@ -81,7 +86,11 @@ app = FastAPI(
     ),
 )
 
-# CORS
+# Middlewares: Request-ID và Rate-Limiting
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(RequestIDMiddleware)
+
+# CORS (Bọc ngoài cùng để phản hồi luôn có CORS header chuẩn)
 is_wildcard = "*" in ALLOWED_ORIGINS
 app.add_middleware(
     CORSMiddleware,

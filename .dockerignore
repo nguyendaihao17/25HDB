@@ -1,0 +1,15 @@
+.venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+frontend/node_modules
+frontend/dist
+.git
+.gitignore
+.env
+.env.zip
+__pycache__.zip
+temp_vietbiz*.db
+*.log

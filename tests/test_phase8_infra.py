@@ -1,0 +1,83 @@
+"""
+tests/test_phase8_infra.py — Kiểm thử Middleware Request-ID, Rate Limiting và Tệp Hạ tầng.
+"""
+
+import os
+import pytest
+from fastapi.testclient import TestClient
+from backend.main import app
+from backend.middleware import (
+    reset_rate_limit_store,
+    set_rate_limiting_enabled,
+    RATE_LIMIT_RULES,
+)
+
+
+@pytest.fixture(autouse=True)
+def clean_rate_limits():
+    """Reset rate limiter state before each test."""
+    reset_rate_limit_store()
+    set_rate_limiting_enabled(True)
+    yield
+    reset_rate_limit_store()
+    set_rate_limiting_enabled(True)
+
+
+def test_request_id_middleware_generated():
+    """Kiểm tra X-Request-ID tự động được tạo và trả về trong response header."""
+    client = TestClient(app)
+    response = client.get("/api/ai/health")
+    assert response.status_code == 200
+    assert "X-Request-ID" in response.headers
+    assert len(response.headers["X-Request-ID"]) > 10
+
+
+def test_request_id_middleware_preserved():
+    """Kiểm tra X-Request-ID từ client gửi lên được giữ nguyên qua pipeline."""
+    client = TestClient(app)
+    custom_id = "custom-trace-uuid-12345"
+    response = client.get("/api/ai/health", headers={"X-Request-ID": custom_id})
+    assert response.status_code == 200
+    assert response.headers.get("X-Request-ID") == custom_id
+
+
+def test_rate_limiter_extract_endpoint():
+    """Kiểm tra rate limit trên /api/quotes/extract (tối đa 20 req/60s)."""
+    client = TestClient(app)
+    # Gửi 20 request hợp lệ
+    payload = {"raw_text": "Báo giá: 100 cái", "sku": "SKU-TEST"}
+    for i in range(20):
+        resp = client.post("/api/quotes/extract", json=payload)
+        assert resp.status_code in (200, 422), f"Request {i+1} failed with {resp.status_code}"
+
+    # Request thứ 21 phải bị chặn 429
+    blocked_resp = client.post("/api/quotes/extract", json=payload)
+    assert blocked_resp.status_code == 429
+    assert "Rate limit exceeded" in blocked_resp.json()["detail"]
+    assert "Retry-After" in blocked_resp.headers
+    assert "X-Request-ID" in blocked_resp.headers
+
+
+def test_rate_limiter_reset():
+    """Kiểm tra sau khi reset rate limit store, client lại có thể gửi request bình thường."""
+    client = TestClient(app)
+    payload = {"raw_text": "Báo giá test", "sku": "SKU-TEST"}
+    for _ in range(20):
+        client.post("/api/quotes/extract", json=payload)
+
+    # Đang bị chặn
+    assert client.post("/api/quotes/extract", json=payload).status_code == 429
+
+    # Reset
+    reset_rate_limit_store()
+
+    # Sau reset, request lại thành công
+    resp = client.post("/api/quotes/extract", json=payload)
+    assert resp.status_code in (200, 422)
+
+
+def test_infra_files_exist():
+    """Kiểm tra sự tồn tại của Dockerfile và GitHub Actions workflow."""
+    assert os.path.isfile("Dockerfile")
+    assert os.path.isfile(".dockerignore")
+    assert os.path.isfile(".github/workflows/test.yml")
