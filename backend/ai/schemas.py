@@ -110,6 +110,29 @@ class QuoteCrossCheckResult(BaseModel):
     detail: str
 
 
+class QuoteConfirmRequest(BaseModel):
+    quote_id: str
+    sku: str
+    product_name: str = ""
+    quantity: int = Field(..., gt=0)
+    unit: str = "hộp"
+    moq: int = Field(..., gt=0)
+    base_unit_price_vnd: int = Field(..., ge=0)
+    quote_valid_until_day: int = Field(..., ge=0)
+    payment_schedule: List[Any] = Field(..., min_length=1, max_length=100)
+    spot_total_price_vnd: Optional[int] = Field(None, ge=0)
+    shipping_fee_vnd: Optional[int] = Field(None, ge=0)
+    tax_vnd: Optional[int] = Field(None, ge=0)
+    other_cost_vnd: Optional[int] = Field(None, ge=0)
+
+
+class QuoteConfirmResponse(BaseModel):
+    status: str
+    quote_id: str
+    content_hash: str
+    message: str
+
+
 class QuoteExtractionRequest(BaseModel):
     workspace_id: str = "default"
     raw_text: str = Field(..., max_length=20_000)
@@ -137,12 +160,12 @@ class NicheCandidateInput(BaseModel):
     name: str
     category: str
     region: str
-    moq: Optional[int] = None
-    unit_price_vnd: Optional[int] = None
-    working_capital_vnd: Optional[int] = None
+    moq: Optional[int] = Field(None, ge=0)
+    unit_price_vnd: Optional[int] = Field(None, ge=0)
+    working_capital_vnd: Optional[int] = Field(None, ge=0)
     industry_growth_positive: Optional[bool] = None
     search_trend_non_declining: Optional[bool] = None
-    competitor_count: Optional[int] = None
+    competitor_count: Optional[int] = Field(None, ge=0)
     competitor_threshold_defined: bool = False
     has_supply_source: Optional[bool] = None
     has_sales_channel: Optional[bool] = None
@@ -176,51 +199,52 @@ class MorphosStatus(str, Enum):
 
 
 class PriceTier(BaseModel):
-    min_qty: int
-    max_qty: Optional[int] = None
-    unit_price_vnd: int
+    min_qty: int = Field(..., gt=0)
+    max_qty: Optional[int] = Field(None, gt=0)
+    unit_price_vnd: int = Field(..., ge=0)
 
 
 class PaymentScheduleItem(BaseModel):
-    day: int
-    amount_vnd: int
-    label: str
+    day: int = Field(..., ge=0)
+    amount_vnd: int = Field(..., ge=0)
+    label: str = ""
 
 
 class ExpectedInflowItem(BaseModel):
-    day: int
-    amount_vnd: int
-    label: str
+    day: int = Field(..., ge=0)
+    amount_vnd: int = Field(..., ge=0)
+    label: str = ""
     is_uncertain: bool = False
 
 
 class MorphosEvaluationRequest(BaseModel):
     workspace_id: str = "default"
+    quote_id: Optional[str] = None
     sku: str = ""
     product_name: str = ""
-    quantity: Optional[int] = None
+    quantity: Optional[int] = Field(None, gt=0)
     unit: str = "hộp"
-    moq: Optional[int] = None
-    base_unit_price_vnd: Optional[int] = None
-    price_tiers: List[PriceTier] = []
-    quote_valid_until_day: Optional[int] = None
-    acceptance_day: int = 0
-    initial_cash_vnd: Optional[int] = None
-    min_reserve_vnd: int = 0
-    payment_schedule: List[PaymentScheduleItem] = []
-    expected_inflows: List[ExpectedInflowItem] = []
-    inflow_realization_rate: float = 1.0
-    inflow_delay_days: int = 0
-    shipping_fee_vnd: Optional[int] = None
-    tax_vnd: Optional[int] = None
-    other_cost_vnd: Optional[int] = None
-    # Trạng thái xác nhận của con người (Bắt buộc)
-    all_required_fields_confirmed: bool = True
+    moq: Optional[int] = Field(None, gt=0)
+    base_unit_price_vnd: Optional[int] = Field(None, ge=0)
+    price_tiers: List[PriceTier] = Field(default_factory=list, max_length=50)
+    quote_valid_until_day: Optional[int] = Field(None, ge=0)
+    acceptance_day: int = Field(default=0, ge=0)
+    initial_cash_vnd: Optional[int] = Field(None, ge=0)
+    min_reserve_vnd: int = Field(default=0, ge=0)
+    payment_schedule: List[PaymentScheduleItem] = Field(default_factory=list, max_length=100)
+    expected_inflows: List[ExpectedInflowItem] = Field(default_factory=list, max_length=100)
+    inflow_realization_rate: float = Field(default=1.0, ge=0.0, le=1.0)
+    inflow_delay_days: int = Field(default=0, ge=0)
+    shipping_fee_vnd: Optional[int] = Field(None, ge=0)
+    tax_vnd: Optional[int] = Field(None, ge=0)
+    other_cost_vnd: Optional[int] = Field(None, ge=0)
+    # Trạng thái xác nhận của con người (Mặc định False!)
+    all_required_fields_confirmed: bool = False
     unconfirmed_field_names: List[str] = []
     # So sánh chi phí vốn ngầm
-    spot_total_price_vnd: Optional[int] = None
-    spot_payment_day: int = 0
-    short_term_loan_rate_annual: float = 0.15
+    spot_total_price_vnd: Optional[int] = Field(None, ge=0)
+    spot_payment_day: int = Field(default=0, ge=0)
+    short_term_loan_rate_annual: float = Field(default=0.15, ge=0.0, le=1.0)
 
 
 class CashflowDaySnapshot(BaseModel):

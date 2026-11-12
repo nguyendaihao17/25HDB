@@ -36,6 +36,8 @@ from backend.ai.schemas import (
     QuoteExtractionRequest,
     QuoteExtractionResponse,
     QuoteCrossCheckResult,
+    QuoteConfirmRequest,
+    QuoteConfirmResponse,
     NicheCandidateInput,
     NicheScoreResponse,
     MorphosEvaluationRequest,
@@ -55,6 +57,7 @@ from backend.engines.market_screener_a import score_niche_candidate
 from backend.engines.quote_validator import (
     extract_quote_fields_rule_based,
     cross_validate_quote,
+    compute_quote_hash,
 )
 from backend.engines.morphos_engine_b import (
     MorphosInput,
@@ -493,6 +496,32 @@ def validate_quote_math(
         raise HTTPException(status_code=400, detail=f"Lỗi tham số: {exc}")
 
 
+@app.post("/api/quotes/confirm", response_model=QuoteConfirmResponse)
+def confirm_quote_endpoint(req: QuoteConfirmRequest):
+    """
+    Lưu snapshot báo giá đã được con người (HITL) xác nhận vào cơ sở dữ liệu.
+    Tạo hash nội dung SHA-256 để chống can thiệp hoặc thay đổi dữ liệu sau xác nhận.
+    """
+    raw_dict = req.model_dump()
+    content_hash = compute_quote_hash(raw_dict)
+    db.save_confirmed_quote(
+        quote_id=req.quote_id,
+        content_hash=content_hash,
+        confirmed_payload_json=req.model_dump_json(),
+    )
+    db.log_audit_event(
+        actor="USER",
+        action_type="CONFIRM_QUOTE",
+        payload_summary=f"Xác nhận báo giá {req.quote_id} (hash: {content_hash[:8]})",
+    )
+    return QuoteConfirmResponse(
+        status="CONFIRMED",
+        quote_id=req.quote_id,
+        content_hash=content_hash,
+        message=f"Báo giá {req.quote_id} đã được xác nhận thành công và lưu snapshot an toàn.",
+    )
+
+
 # ============================================================================
 # 5. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ
 # ============================================================================
@@ -507,17 +536,33 @@ def score_niche(candidate: NicheCandidateInput):
 # 6. ĐỘNG CƠ MORPHOS: KIỂM TRA DÒNG TIỀN VÀ RÀO CẢN
 # ============================================================================
 
-@app.post("/api/morphos/evaluate", response_model=MorphosEvaluationResponse)
-def evaluate_morphos(plan_req: MorphosEvaluationRequest):
+def _build_morphos_input(plan_req: MorphosEvaluationRequest) -> MorphosInput:
     """
-    Chạy toàn bộ phép kiểm tra tài chính xác định MORPHOS trên VND nguyên đồng.
-    Trả về đúng 1 trong 3 trạng thái: DATA_INCOMPLETE, REJECTED, CONDITIONAL.
+    Helper gộp phần dựng MorphosInput từ MorphosEvaluationRequest.
+    Xác minh snapshot đã xác nhận (quote_id + content_hash) từ cơ sở dữ liệu.
     """
     tiers = [
         PriceTier(min_qty=t.min_qty, max_qty=t.max_qty, unit_price_vnd=t.unit_price_vnd)
         for t in plan_req.price_tiers
     ]
-    plan = MorphosInput(
+
+    all_confirmed = False
+    unconfirmed = list(plan_req.unconfirmed_field_names)
+
+    if not plan_req.quote_id or not str(plan_req.quote_id).strip():
+        unconfirmed.append("quote_id (Yêu cầu mã báo giá đã xác nhận qua /api/quotes/confirm)")
+    else:
+        snapshot = db.get_confirmed_quote(plan_req.quote_id)
+        if not snapshot:
+            unconfirmed.append(f"Chưa tìm thấy snapshot xác nhận cho quote_id '{plan_req.quote_id}' trong DB")
+        else:
+            current_hash = compute_quote_hash(plan_req.model_dump())
+            if current_hash != snapshot["content_hash"]:
+                unconfirmed.append("Nội dung báo giá đã bị thay đổi so với bản snapshot đã xác nhận trong DB")
+            else:
+                all_confirmed = True
+
+    return MorphosInput(
         sku=plan_req.sku,
         product_name=plan_req.product_name,
         quantity=plan_req.quantity,
@@ -536,17 +581,29 @@ def evaluate_morphos(plan_req: MorphosEvaluationRequest):
         shipping_fee_vnd=plan_req.shipping_fee_vnd,
         tax_vnd=plan_req.tax_vnd,
         other_cost_vnd=plan_req.other_cost_vnd,
-        all_required_fields_confirmed=plan_req.all_required_fields_confirmed,
-        unconfirmed_field_names=plan_req.unconfirmed_field_names,
+        all_required_fields_confirmed=all_confirmed,
+        unconfirmed_field_names=unconfirmed,
         spot_total_price_vnd=plan_req.spot_total_price_vnd,
         spot_payment_day=plan_req.spot_payment_day,
         short_term_loan_rate_annual=plan_req.short_term_loan_rate_annual,
     )
+
+
+@app.post("/api/morphos/evaluate", response_model=MorphosEvaluationResponse)
+def evaluate_morphos(plan_req: MorphosEvaluationRequest):
+    """
+    Chạy toàn bộ phép kiểm tra tài chính xác định MORPHOS trên VND nguyên đồng.
+    Trả về đúng 1 trong 3 trạng thái: DATA_INCOMPLETE, REJECTED, CONDITIONAL.
+    """
+    plan = _build_morphos_input(plan_req)
     res_dict = evaluate_morphos_plan(plan)
+    
+    subtotal = res_dict.get('merchandise_subtotal_vnd')
+    subtotal_str = f"{subtotal:,} VND" if subtotal is not None else "Chưa xác định"
     db.log_audit_event(
         actor="MORPHOS_ENGINE",
         action_type="EVALUATE_PLAN",
-        payload_summary=f"Đánh giá phương án SKU '{plan.sku}' -> {res_dict['status']} (Tổng tiền hàng: {res_dict.get('merchandise_subtotal_vnd'):,} VND)",
+        payload_summary=f"Đánh giá phương án SKU '{plan.sku}' -> {res_dict['status']} (Tổng tiền hàng: {subtotal_str})",
     )
     
     # Chuyển đổi timeline và milestones sang cấu trúc Pydantic
@@ -615,35 +672,7 @@ def get_counterfactual_adjustments(plan_req: MorphosEvaluationRequest):
     3. min_required_inflow
     4. max_affordable_qty
     """
-    tiers = [
-        PriceTier(min_qty=t.min_qty, max_qty=t.max_qty, unit_price_vnd=t.unit_price_vnd)
-        for t in plan_req.price_tiers
-    ]
-    plan = MorphosInput(
-        sku=plan_req.sku,
-        product_name=plan_req.product_name,
-        quantity=plan_req.quantity,
-        unit=plan_req.unit,
-        moq=plan_req.moq,
-        base_unit_price_vnd=plan_req.base_unit_price_vnd,
-        price_tiers=tiers,
-        quote_valid_until_day=plan_req.quote_valid_until_day,
-        acceptance_day=plan_req.acceptance_day,
-        initial_cash_vnd=plan_req.initial_cash_vnd,
-        min_reserve_vnd=plan_req.min_reserve_vnd,
-        payment_schedule=[(item.day, item.amount_vnd, item.label) for item in plan_req.payment_schedule],
-        expected_inflows=[(item.day, item.amount_vnd, item.label, item.is_uncertain) for item in plan_req.expected_inflows],
-        inflow_realization_rate=plan_req.inflow_realization_rate,
-        inflow_delay_days=plan_req.inflow_delay_days,
-        shipping_fee_vnd=plan_req.shipping_fee_vnd,
-        tax_vnd=plan_req.tax_vnd,
-        other_cost_vnd=plan_req.other_cost_vnd,
-        all_required_fields_confirmed=plan_req.all_required_fields_confirmed,
-        unconfirmed_field_names=plan_req.unconfirmed_field_names,
-        spot_total_price_vnd=plan_req.spot_total_price_vnd,
-        spot_payment_day=plan_req.spot_payment_day,
-        short_term_loan_rate_annual=plan_req.short_term_loan_rate_annual,
-    )
+    plan = _build_morphos_input(plan_req)
     return compute_counterfactual_adjustments(plan)
 
 

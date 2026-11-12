@@ -268,6 +268,33 @@ class DBManager:
         """
         return self.execute(sql, (limit,))
 
+    # ------------------------------------------------------------------------
+    # SNAPSHOT BÁO GIÁ ĐÃ XÁC NHẬN (CONFIRMED_QUOTES)
+    # ------------------------------------------------------------------------
+
+    def save_confirmed_quote(self, quote_id: str, content_hash: str, confirmed_payload_json: str) -> None:
+        """Lưu snapshot báo giá đã được con người xác nhận vào confirmed_quotes."""
+        sql = """
+            INSERT INTO confirmed_quotes (quote_id, content_hash, confirmed_payload_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(quote_id) DO UPDATE SET
+                content_hash = excluded.content_hash,
+                confirmed_payload_json = excluded.confirmed_payload_json,
+                confirmed_at = CURRENT_TIMESTAMP
+        """
+        conn = self._get_connection()
+        try:
+            conn.execute(sql, (quote_id, content_hash, confirmed_payload_json))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get_confirmed_quote(self, quote_id: str) -> Optional[Dict[str, Any]]:
+        """Lấy snapshot báo giá đã xác nhận theo quote_id."""
+        sql = "SELECT quote_id, content_hash, confirmed_payload_json, confirmed_at FROM confirmed_quotes WHERE quote_id = ?"
+        rows = self.execute(sql, (quote_id,))
+        return rows[0] if rows else None
+
 
 # Singleton instance
 db = DBManager()

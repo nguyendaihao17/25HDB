@@ -4,6 +4,8 @@ Trích xuất thông tin báo giá theo từng dòng và kiểm tra tính nhất
 """
 
 import re
+import json
+import hashlib
 from typing import Dict, List, Any, Optional
 
 from backend.ai.schemas import (
@@ -12,6 +14,33 @@ from backend.ai.schemas import (
     QuoteExtractionResponse,
 )
 from backend.config import detect_prompt_injection
+
+
+def compute_quote_hash(data: Dict[str, Any]) -> str:
+    """
+    Tính hash ổn định (SHA256) từ các trường cốt lõi của báo giá để xác thực tính toàn vẹn (HITL Snapshot).
+    """
+    norm_schedule = []
+    raw_schedule = data.get("payment_schedule") or []
+    for item in raw_schedule:
+        if isinstance(item, (list, tuple)):
+            norm_schedule.append({"day": int(item[0]), "amount_vnd": int(item[1])})
+        elif isinstance(item, dict):
+            norm_schedule.append({"day": int(item.get("day", 0)), "amount_vnd": int(item.get("amount_vnd", 0))})
+        elif hasattr(item, "day") and hasattr(item, "amount_vnd"):
+            norm_schedule.append({"day": int(item.day), "amount_vnd": int(item.amount_vnd)})
+    norm_schedule.sort(key=lambda x: (x["day"], x["amount_vnd"]))
+
+    core = {
+        "sku": str(data.get("sku", "")).strip(),
+        "quantity": int(data.get("quantity") or 0),
+        "moq": int(data.get("moq") or 0),
+        "base_unit_price_vnd": int(data.get("base_unit_price_vnd") or 0),
+        "quote_valid_until_day": int(data.get("quote_valid_until_day") or 0),
+        "payment_schedule": norm_schedule,
+    }
+    canonical_json = json.dumps(core, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
 def parse_vnd_int(val_str: Optional[str]) -> Optional[int]:

@@ -55,7 +55,7 @@ class MorphosInput:
     shipping_fee_vnd: Optional[int] = None
     tax_vnd: Optional[int] = None
     other_cost_vnd: Optional[int] = None
-    all_required_fields_confirmed: bool = True
+    all_required_fields_confirmed: bool = False
     unconfirmed_field_names: List[str] = field(default_factory=list)
     spot_total_price_vnd: Optional[int] = None
     spot_payment_day: int = 0
@@ -146,6 +146,17 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
         conditional_notes.append(
             "Chưa có dữ liệu đầy đủ về thuế/phí vận chuyển; kết quả hiện chỉ phản ánh chi phí trong phạm vi đầu vào, không phải tổng chi phí cuối cùng."
         )
+        if scheduled_payment_sum_vnd != merchandise_subtotal_vnd:
+            violations.append(
+                f"Lệch tổng thanh toán: Tổng lịch thanh toán ({scheduled_payment_sum_vnd:,} VND) "
+                f"không khớp với tiền hàng ({merchandise_subtotal_vnd:,} VND)."
+            )
+    else:
+        if scheduled_payment_sum_vnd != total_modeled_cost_vnd:
+            violations.append(
+                f"Lệch tổng thanh toán: Tổng lịch thanh toán ({scheduled_payment_sum_vnd:,} VND) "
+                f"không khớp với tổng chi phí mô phỏng ({total_modeled_cost_vnd:,} VND)."
+            )
 
     # 1. Kiểm tra MOQ
     if plan.quantity < plan.moq:
@@ -279,6 +290,7 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
             "assumed_bank_loan_rate_annual_pct": round(plan.short_term_loan_rate_annual * 100.0, 2),
             "estimated_bank_loan_interest_vnd": loan_interest_365_vnd,
             "net_saving_if_borrow_and_pay_spot_vnd": net_saving_with_loan_vnd,
+            "assumptions": "Giả định: kỳ trả chậm tính đến ngày thanh toán cuối cùng; lãi suất tính trên phần tiền thiếu hụt nếu trả ngay.",
         }
 
     conditional_notes.append(

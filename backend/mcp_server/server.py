@@ -14,7 +14,12 @@ from backend.engines.morphos_engine_b import (
     PriceTier,
     evaluate_morphos_plan,
 )
-from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
+from backend.engines.counterfactual_solver import (
+    compute_counterfactual_adjustments,
+    solve_morphos_counterfactuals,
+)
+from backend.engines.quote_validator import compute_quote_hash
+from backend.database.db_manager import db
 from backend.ai.schemas import NicheCandidateInput
 
 mcp = FastMCP("VietBiz-Genesis-MCP-Server")
@@ -64,6 +69,7 @@ def search_market_rag(
 
 @mcp.tool()
 def evaluate_confirmed_morphos_plan(
+    quote_id: str,
     sku: str,
     quantity: int,
     moq: int,
@@ -71,19 +77,41 @@ def evaluate_confirmed_morphos_plan(
     quote_valid_until_day: int,
     initial_cash_vnd: int,
     payment_schedule: List[Dict[str, Any]],
-    expected_inflows: List[Dict[str, Any]],
-    user_confirmed_all_fields: bool,
+    expected_inflows: List[Dict[str, Any]] = [],
     spot_total_price_vnd: int = 0,
 ) -> Dict[str, Any]:
     """
     Chạy động cơ tính toán dòng tiền xác định MORPHOS trên đơn vị VND nguyên đồng và giải bài toán ngược (Counterfactual Solver).
-    QUY TẮC BẮT BUỘC: Nếu `user_confirmed_all_fields` là False, công cụ sẽ từ chối tính toán và trả về trạng thái DATA_INCOMPLETE.
+    QUY TẮC BẮT BUỘC: Kiểm tra quote_id và snapshot hash trực tiếp trong DB. Nếu thiếu hoặc sai lệch -> DATA_INCOMPLETE.
     """
-    if not user_confirmed_all_fields:
+    if not quote_id or not str(quote_id).strip():
         return {
             "status": "DATA_INCOMPLETE",
-            "reason": "Doanh nghiệp chưa tích xác nhận đầy đủ các trường báo giá trích xuất.",
-            "missing_fields": ["Cần người dùng xác nhận toàn bộ các trường báo giá (confirmed=True)"],
+            "reason": "Thiếu mã báo giá (quote_id). Bắt buộc người dùng phải xác nhận qua hệ thống trước khi đánh giá MORPHOS.",
+            "missing_fields": ["quote_id"],
+        }
+
+    snapshot = db.get_confirmed_quote(quote_id)
+    if not snapshot:
+        return {
+            "status": "DATA_INCOMPLETE",
+            "reason": f"Không tìm thấy snapshot xác nhận cho quote_id '{quote_id}' trong DB.",
+            "missing_fields": ["quote_id hợp lệ đã lưu snapshot"],
+        }
+
+    current_hash = compute_quote_hash({
+        "sku": sku,
+        "quantity": quantity,
+        "moq": moq,
+        "base_unit_price_vnd": unit_price_vnd,
+        "quote_valid_until_day": quote_valid_until_day,
+        "payment_schedule": payment_schedule,
+    })
+    if current_hash != snapshot["content_hash"]:
+        return {
+            "status": "DATA_INCOMPLETE",
+            "reason": "Nội dung báo giá đã bị thay đổi so với bản snapshot đã xác nhận trong DB (sai lệch hash).",
+            "missing_fields": ["Báo giá toàn vẹn"],
         }
 
     # Chuẩn hóa lịch thanh toán
@@ -177,6 +205,7 @@ def search_market_evidence(query: str, workspace_id: str = "default") -> Dict[st
 
 def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any]:
     return evaluate_confirmed_morphos_plan(
+        quote_id=plan_data.get("quote_id", ""),
         sku=plan_data.get("sku", ""),
         quantity=plan_data.get("quantity", 0),
         moq=plan_data.get("moq", 0),
@@ -185,7 +214,6 @@ def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any
         initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
         payment_schedule=plan_data.get("payment_schedule", []),
         expected_inflows=plan_data.get("expected_inflows", []),
-        user_confirmed_all_fields=plan_data.get("all_required_fields_confirmed", True),
         spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
     )
 
@@ -193,12 +221,28 @@ def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any
 @mcp.tool()
 def compute_counterfactual_adjustments_tool(
     plan_data: Dict[str, Any],
+    morphos_result: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Tính toán 4 đòn bẩy điều chỉnh phản thực (Counterfactual Levers: ADJ-01 đến ADJ-04)
     để giải bài toán ngược định lượng khi phương án bị từ chối hoặc thâm hụt tiền mặt.
     """
+    if morphos_result is not None:
+        return solve_morphos_counterfactuals(
+            quantity=plan_data.get("quantity", 0),
+            moq=plan_data.get("moq", 0),
+            unit_price_vnd=plan_data.get("base_unit_price_vnd", plan_data.get("unit_price_vnd", 0)),
+            initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
+            min_reserve_vnd=plan_data.get("min_reserve_vnd", 0),
+            payment_schedule=plan_data.get("payment_schedule", []),
+            expected_inflows=plan_data.get("expected_inflows", []),
+            morphos_result=morphos_result,
+            spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
+            bank_rate_annual=plan_data.get("short_term_loan_rate_annual", 0.15),
+        )
+
     res = evaluate_confirmed_morphos_plan(
+        quote_id=plan_data.get("quote_id", ""),
         sku=plan_data.get("sku", ""),
         quantity=plan_data.get("quantity", 0),
         moq=plan_data.get("moq", 0),
@@ -207,7 +251,6 @@ def compute_counterfactual_adjustments_tool(
         initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
         payment_schedule=plan_data.get("payment_schedule", []),
         expected_inflows=plan_data.get("expected_inflows", []),
-        user_confirmed_all_fields=plan_data.get("all_required_fields_confirmed", True),
         spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
     )
     return res.get("counterfactual_adjustments", {})

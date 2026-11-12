@@ -63,10 +63,18 @@ CREATE TABLE IF NOT EXISTS extraction_telemetry (
 -- 4. BẢNG NHẬT KÝ KIỂM TOÁN BẤT BIẾN (AUDIT EVENTS)
 CREATE TABLE IF NOT EXISTS audit_events (
     event_id TEXT PRIMARY KEY,
-    actor TEXT NOT NULL, -- 'USER' | 'GEMINI_AI' | 'MORPHOS_ENGINE' | 'MCP_SERVER'
+    actor TEXT NOT NULL, -- 'USER' | 'GEMINI_AI' | 'MORPHOS_ENGINE' | 'MCP_SERVER' | 'RULE_PARSER'
     action_type TEXT NOT NULL,
     payload_summary TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 5. BẢNG SNAPSHOT BÁO GIÁ ĐÃ XÁC NHẬN (HUMAN-IN-THE-LOOP CONFIRMATION)
+CREATE TABLE IF NOT EXISTS confirmed_quotes (
+    quote_id TEXT PRIMARY KEY,
+    content_hash TEXT NOT NULL,
+    confirmed_payload_json TEXT NOT NULL,
+    confirmed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Index tối ưu truy vấn
@@ -75,3 +83,4 @@ CREATE INDEX IF NOT EXISTS idx_chunks_record ON market_chunks(record_id);
 CREATE INDEX IF NOT EXISTS idx_telemetry_quote ON extraction_telemetry(quote_id);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_type);
+CREATE INDEX IF NOT EXISTS idx_confirmed_quote_hash ON confirmed_quotes(content_hash);

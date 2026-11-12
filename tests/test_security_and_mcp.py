@@ -74,10 +74,11 @@ class TestSecurityAndMCP(unittest.TestCase):
         self.assertEqual(mismatch_res.discrepancy_vnd, 5_000_000)
 
     def test_mcp_evaluate_confirmed_morphos_plan_requires_user_confirmation(self):
-        """Nếu user_confirmed_all_fields là False -> bắt buộc trả về DATA_INCOMPLETE."""
+        """MCP tool kiểm tra quote_id với DB: không có snapshot -> trả về DATA_INCOMPLETE."""
         unconfirmed_res = mcp_bridge.execute_tool(
             "evaluate_confirmed_morphos_plan",
             {
+                "quote_id": "QUOTE-NONEXISTENT",
                 "sku": "BOX-01",
                 "quantity": 1000,
                 "moq": 1000,
@@ -86,16 +87,33 @@ class TestSecurityAndMCP(unittest.TestCase):
                 "initial_cash_vnd": 40000000,
                 "payment_schedule": [{"day": 0, "amount_vnd": 35000000}],
                 "expected_inflows": [],
-                "user_confirmed_all_fields": False,
             },
         )
         self.assertEqual(unconfirmed_res["status"], "DATA_INCOMPLETE")
-        self.assertIn("chưa tích xác nhận", unconfirmed_res["reason"])
 
-        # Khi user_confirmed_all_fields là True -> thực hiện tính toán
+        # Lưu snapshot đã xác nhận vào DB
+        from backend.database.db_manager import db
+        from backend.engines.quote_validator import compute_quote_hash
+        quote_data = {
+            "quote_id": "QUOTE-CONFIRMED-MCP-01",
+            "sku": "BOX-01",
+            "quantity": 1000,
+            "moq": 1000,
+            "base_unit_price_vnd": 65000,
+            "quote_valid_until_day": 7,
+            "payment_schedule": [
+                {"day": 0, "amount_vnd": 35000000},
+                {"day": 14, "amount_vnd": 30000000},
+            ],
+        }
+        h = compute_quote_hash(quote_data)
+        db.save_confirmed_quote("QUOTE-CONFIRMED-MCP-01", h, "{}")
+
+        # Khi quote_id hợp lệ và khớp snapshot trong DB -> thực hiện tính toán
         confirmed_res = mcp_bridge.execute_tool(
             "evaluate_confirmed_morphos_plan",
             {
+                "quote_id": "QUOTE-CONFIRMED-MCP-01",
                 "sku": "BOX-01",
                 "quantity": 1000,
                 "moq": 1000,
@@ -109,7 +127,6 @@ class TestSecurityAndMCP(unittest.TestCase):
                 "expected_inflows": [
                     {"day": 10, "amount_vnd": 35000000, "is_uncertain": True}
                 ],
-                "user_confirmed_all_fields": True,
                 "spot_total_price_vnd": 60000000,
             },
         )

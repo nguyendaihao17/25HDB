@@ -324,6 +324,7 @@ class TestMorphos20BenchmarkCases(unittest.TestCase):
         self.assertEqual(len(cases), 20, "Phải đủ 20 ca kiểm thử đối chứng")
         
         for case in cases:
+            case["input"].all_required_fields_confirmed = True
             with self.subTest(case_id=case["case_id"]):
                 res = evaluate_morphos_plan(case["input"])
                 self.assertEqual(
@@ -364,6 +365,7 @@ class TestMorphos20BenchmarkCases(unittest.TestCase):
             ],
             spot_total_price_vnd=60_000_000,
             short_term_loan_rate_annual=0.15,
+            all_required_fields_confirmed=True,
         )
         res = evaluate_morphos_plan(plan)
         self.assertEqual(res["status"], STATUS_CONDITIONAL)
@@ -376,6 +378,98 @@ class TestMorphos20BenchmarkCases(unittest.TestCase):
         self.assertEqual(imp["annualized_simple_rate_364_pct"], 520.0)
         self.assertEqual(imp["annualized_simple_rate_365_pct"], 521.43)
         self.assertTrue(115_000 <= imp["estimated_bank_loan_interest_vnd"] <= 115_100)
+
+    def test_morphos_evaluate_data_incomplete_no_500(self):
+        """Khi thiếu dữ liệu hoặc chưa xác nhận -> HTTP 200 + DATA_INCOMPLETE (không bị 500 format string)."""
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        client = TestClient(app)
+
+        # Gửi request rỗng / thiếu trường
+        res = client.post("/api/morphos/evaluate", json={"sku": "BOX-INCOMPLETE"})
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["status"], "DATA_INCOMPLETE")
+        self.assertGreater(len(data["missing_fields"]), 0)
+
+    def test_morphos_schedule_mismatch_rejected(self):
+        """Lịch trả 1.000đ cho lô 65 triệu -> Bị REJECTED vì lệch tổng tiền thanh toán."""
+        plan = MorphosInput(
+            sku="BOX-MISMATCH",
+            product_name="Hộp carton",
+            quantity=1000,
+            unit="hộp",
+            moq=1000,
+            base_unit_price_vnd=65_000,
+            quote_valid_until_day=14,
+            initial_cash_vnd=100_000_000,
+            payment_schedule=[(0, 1_000, "Thanh toán tượng trưng")],  # 1.000đ vs 65.000.000đ
+            all_required_fields_confirmed=True,
+        )
+        res = evaluate_morphos_plan(plan)
+        self.assertEqual(res["status"], STATUS_REJECTED)
+        self.assertTrue(any("lệch tổng" in v.lower() for v in res["violations"]))
+
+    def test_server_hitl_confirmation_flow(self):
+        """Quy trình HITL: confirm quote lưu snapshot -> evaluate thành công; sai hash -> DATA_INCOMPLETE."""
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        client = TestClient(app)
+
+        quote_payload = {
+            "quote_id": "Q-HITL-TEST-99",
+            "sku": "BOX-HITL",
+            "product_name": "Hộp HITL",
+            "quantity": 1000,
+            "unit": "hộp",
+            "moq": 1000,
+            "base_unit_price_vnd": 65_000,
+            "quote_valid_until_day": 14,
+            "payment_schedule": [
+                {"day": 0, "amount_vnd": 35_000_000, "label": "Đợt 1"},
+                {"day": 14, "amount_vnd": 30_000_000, "label": "Đợt 2"},
+            ],
+        }
+
+        # 1. Xác nhận qua /api/quotes/confirm
+        res_conf = client.post("/api/quotes/confirm", json=quote_payload)
+        self.assertEqual(res_conf.status_code, 200)
+        conf_data = res_conf.json()
+        self.assertEqual(conf_data["status"], "CONFIRMED")
+        self.assertTrue(len(conf_data["content_hash"]) > 10)
+
+        # 2. Gọi evaluate với đúng quote_id đã xác nhận
+        eval_payload = dict(quote_payload)
+        eval_payload["initial_cash_vnd"] = 40_000_000
+        eval_payload["expected_inflows"] = [{"day": 10, "amount_vnd": 35_000_000, "label": "Thu nợ", "is_uncertain": True}]
+        res_eval = client.post("/api/morphos/evaluate", json=eval_payload)
+        self.assertEqual(res_eval.status_code, 200)
+        eval_data = res_eval.json()
+        self.assertEqual(eval_data["status"], "CONDITIONAL")
+
+        # 3. Gọi evaluate với quote_id chưa từng xác nhận -> DATA_INCOMPLETE
+        eval_unconfirmed = dict(eval_payload)
+        eval_unconfirmed["quote_id"] = "Q-UNCONFIRMED-UNKNOWN"
+        res_unconf = client.post("/api/morphos/evaluate", json=eval_unconfirmed)
+        self.assertEqual(res_unconf.status_code, 200)
+        self.assertEqual(res_unconf.json()["status"], "DATA_INCOMPLETE")
+
+    def test_niche_negative_moq_rejected_422(self):
+        """Niche candidate có MOQ âm (-1000) phải bị từ chối với HTTP 422."""
+        from fastapi.testclient import TestClient
+        from backend.main import app
+        client = TestClient(app)
+
+        payload = {
+            "sku": "NICHE-BAD-MOQ",
+            "name": "Sản phẩm lỗi",
+            "category": "Bao bì",
+            "region": "Hà Nội",
+            "moq": -1000,
+            "unit_price_vnd": 10000,
+        }
+        res = client.post("/api/niche/score", json=payload)
+        self.assertEqual(res.status_code, 422)
 
 
 if __name__ == "__main__":

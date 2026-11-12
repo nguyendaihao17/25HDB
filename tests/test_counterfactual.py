@@ -32,6 +32,7 @@ class TestCounterfactualSolver(unittest.TestCase):
             initial_cash_vnd=40_000_000,
             min_reserve_vnd=5_000_000,
             payment_schedule=[(0, 50_000_000, "Đợt 1")],
+            all_required_fields_confirmed=True,
         )
         res = compute_counterfactual_adjustments(plan)
         self.assertEqual(res.max_day0_payment_vnd, 35_000_000)
@@ -53,6 +54,7 @@ class TestCounterfactualSolver(unittest.TestCase):
             initial_cash_vnd=40_000_000,
             payment_schedule=[(0, 35_000_000, "Đợt 1"), (14, 30_000_000, "Đợt 2")],
             expected_inflows=[(17, 35_000_000, "Khoản thu về trễ", True)],
+            all_required_fields_confirmed=True,
         )
         res = compute_counterfactual_adjustments(plan)
         self.assertEqual(res.earliest_safe_batch2_day, 17)
@@ -71,6 +73,7 @@ class TestCounterfactualSolver(unittest.TestCase):
             quote_valid_until_day=10,
             initial_cash_vnd=40_000_000,
             payment_schedule=[(0, 60_000_000, "Thanh toán")],
+            all_required_fields_confirmed=True,
         )
         res = compute_counterfactual_adjustments(plan)
         self.assertEqual(res.min_required_inflow_vnd, 20_000_000)
@@ -90,6 +93,7 @@ class TestCounterfactualSolver(unittest.TestCase):
             initial_cash_vnd=40_000_000,
             min_reserve_vnd=5_000_000,
             payment_schedule=[(0, 50_000_000, "Thanh toán")],
+            all_required_fields_confirmed=True,
         )
         res = compute_counterfactual_adjustments(plan)
         self.assertEqual(res.max_affordable_qty, 700)
@@ -165,6 +169,42 @@ class TestCounterfactualSolver(unittest.TestCase):
         self.assertEqual(adj04["lever"], "SWITCH_TO_SPOT_OR_RENEGOTIATE_SURCHARGE")
         self.assertEqual(adj04["net_saving_with_short_term_loan_vnd"], 3_500_000)
         self.assertGreater(adj04["max_fair_installment_total_vnd"], 50_000_000)
+
+    def test_counterfactual_data_incomplete_returns_not_applicable(self):
+        """Khi phương án chưa đầy đủ/chưa xác nhận (DATA_INCOMPLETE) -> solver_status là NOT_APPLICABLE."""
+        plan = MorphosInput(
+            sku="SKU-UNCONFIRMED",
+            product_name="Hộp quà",
+            quantity=1000,
+            moq=1000,
+            base_unit_price_vnd=50_000,
+            all_required_fields_confirmed=False,
+        )
+        res = compute_counterfactual_adjustments(plan)
+        self.assertEqual(res.solver_status, "NOT_APPLICABLE")
+        self.assertEqual(res.adjustments_count, 0)
+
+    def test_adj01_insufficient_inflow_returns_clear_message(self):
+        """Khi các dòng thu không đủ bù đắp thâm hụt -> ADJ-01 trả về 'không đủ khoản thu' và None cho ngày."""
+        morphos_result = {
+            "status": "REJECTED",
+            "negative_milestones": [
+                {"day": 0, "balance_after_vnd": -25_000_000, "description": "Thanh toán đợt 1"}
+            ],
+        }
+        res = solve_morphos_counterfactuals(
+            quantity=1000,
+            moq=1000,
+            unit_price_vnd=50_000,
+            initial_cash_vnd=10_000_000,
+            min_reserve_vnd=5_000_000,
+            payment_schedule=[{"day": 0, "amount_vnd": 35_000_000}],
+            expected_inflows=[{"day": 10, "amount_vnd": 5_000_000}],  # Chỉ có 5tr, thiếu 30tr
+            morphos_result=morphos_result,
+        )
+        adj01 = next(a for a in res["recommended_adjustments"] if a["option_id"] == "ADJ-01")
+        self.assertIsNone(adj01["recommended_payment_day"])
+        self.assertIn("không đủ khoản thu", adj01["description_vi"].lower())
 
 
 if __name__ == "__main__":

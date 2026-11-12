@@ -59,6 +59,7 @@ class MCPClientBridge:
             )
         elif tool_name == "evaluate_confirmed_morphos_plan":
             return evaluate_confirmed_morphos_plan(
+                quote_id=arguments.get("quote_id", ""),
                 sku=arguments.get("sku", ""),
                 quantity=arguments.get("quantity", 0),
                 moq=arguments.get("moq", 0),
@@ -67,7 +68,6 @@ class MCPClientBridge:
                 initial_cash_vnd=arguments.get("initial_cash_vnd", 0),
                 payment_schedule=arguments.get("payment_schedule", []),
                 expected_inflows=arguments.get("expected_inflows", []),
-                user_confirmed_all_fields=arguments.get("user_confirmed_all_fields", False),
                 spot_total_price_vnd=arguments.get("spot_total_price_vnd", 0),
             )
         elif tool_name == "evaluate_niche_4_criteria":

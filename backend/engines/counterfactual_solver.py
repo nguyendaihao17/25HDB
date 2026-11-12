@@ -34,32 +34,66 @@ def solve_morphos_counterfactuals(
     """
     Giải bài toán ngược định lượng khi phương án gặp rào cản (REJECTED hoặc rủi ro cao).
     Mọi phép tính thực hiện trên đơn vị VND nguyên đồng (int).
+    Nếu trạng thái là DATA_INCOMPLETE -> trả về solver_status "NOT_APPLICABLE".
     """
+    if morphos_result.get("status") == "DATA_INCOMPLETE":
+        return {
+            "solver_status": "NOT_APPLICABLE",
+            "adjustments_count": 0,
+            "recommended_adjustments": [],
+            "notes": ["Dữ liệu phương án chưa đầy đủ hoặc chưa được xác nhận (DATA_INCOMPLETE), không thể giải phản thực."],
+        }
+
     adjustments: List[Dict[str, Any]] = []
     deficits = morphos_result.get("negative_milestones", [])
 
-    # Đòn bẩy 1 & 2: Nếu bị thiếu tiền mặt tại một mốc thanh toán
+    # Tính toán max_deficit thống nhất cho ADJ-02 và đòn bẩy 3
+    max_deficit = 0
+    def_day = 0
     if deficits:
-        first_def = deficits[0]
-        def_day = int(first_def["day"])
-        shortfall_vnd = abs(int(first_def["balance_after_vnd"]) - min_reserve_vnd)
+        def_day = int(deficits[0].get("day", 0))
+        for m in deficits:
+            bal = int(m.get("balance_after_vnd", 0))
+            def_amt = min_reserve_vnd - bal
+            if def_amt > max_deficit:
+                max_deficit = def_amt
 
-        # Tìm ngày khoản thu tiếp theo thực sự về tài khoản
-        future_inflows = [inf for inf in expected_inflows if int(inf["day"]) > def_day]
-        earliest_safe_day = min((int(inf["day"]) for inf in future_inflows), default=def_day + 7)
+    # Đòn bẩy 1 & 2: Nếu bị thiếu tiền mặt tại một mốc thanh toán
+    if deficits and max_deficit > 0:
+        shortfall_vnd = max_deficit
+
+        # Tìm ngày khoản thu tích lũy đủ bù đắp thâm hụt (mô phỏng theo số tiền thực tế)
+        future_inflows = [inf for inf in expected_inflows if int(inf.get("day", 0)) > def_day]
+        future_inflows.sort(key=lambda x: int(x.get("day", 0)))
+        
+        cum_inflow = 0
+        earliest_safe_day = None
+        for inf in future_inflows:
+            cum_inflow += int(inf.get("amount_vnd", 0))
+            if cum_inflow >= shortfall_vnd:
+                earliest_safe_day = int(inf.get("day", 0))
+                break
+
+        if earliest_safe_day is not None:
+            adj01_desc = (
+                f"Đàm phán lùi ngày thanh toán mốc Ngày {def_day} sang sau Ngày {earliest_safe_day} "
+                f"(hoặc giảm số tiền chi tại Ngày {def_day} đi ít nhất {shortfall_vnd:,} VND)."
+            )
+        else:
+            adj01_desc = (
+                f"Không đủ khoản thu dự kiến để bù đắp thâm hụt {shortfall_vnd:,} VND cho mốc Ngày {def_day}; "
+                f"cần bổ sung vốn tự có hoặc giãn thanh toán sâu hơn."
+            )
 
         adjustments.append({
             "option_id": "ADJ-01",
             "lever": "RESTRUCTURE_PAYMENT_SCHEDULE",
-            "description_vi": (
-                f"Đàm phán lùi ngày thanh toán mốc Ngày {def_day} sang sau Ngày {earliest_safe_day} "
-                f"(hoặc giảm số tiền chi tại Ngày {def_day} đi ít nhất {shortfall_vnd:,} VND)."
-            ),
+            "description_vi": adj01_desc,
             "required_reduction_vnd": shortfall_vnd,
             "recommended_payment_day": earliest_safe_day,
         })
 
-        total_expected_inflow = sum(int(inf["amount_vnd"]) for inf in expected_inflows)
+        total_expected_inflow = sum(int(inf.get("amount_vnd", 0)) for inf in expected_inflows)
         if total_expected_inflow > 0:
             required_pct = round(min(100.0, (shortfall_vnd / total_expected_inflow) * 100.0), 2)
             adjustments.append({
@@ -124,9 +158,22 @@ def compute_counterfactual_adjustments(
     """
     Hàm wrapper tương thích tính toán 4 đòn bẩy điều chỉnh cụ thể.
     Tích hợp kết quả định lượng từ solve_morphos_counterfactuals.
+    Nếu trạng thái là DATA_INCOMPLETE -> trả về solver_status "NOT_APPLICABLE".
     """
     if morphos_result is None:
         morphos_result = evaluate_morphos_plan(plan)
+
+    if morphos_result.get("status") == "DATA_INCOMPLETE":
+        return CounterfactualResult(
+            solver_status="NOT_APPLICABLE",
+            adjustments_count=0,
+            recommended_adjustments=[],
+            max_day0_payment_vnd=None,
+            earliest_safe_batch2_day=None,
+            min_required_inflow_vnd=None,
+            max_affordable_qty=None,
+            notes=["Dữ liệu phương án chưa đầy đủ hoặc chưa được xác nhận (DATA_INCOMPLETE), không thể giải phản thực."],
+        )
 
     notes: List[str] = []
 
@@ -168,7 +215,7 @@ def compute_counterfactual_adjustments(
                 f"Đòn bẩy 2 (Lùi lịch thanh toán Đợt 2): An toàn nhất từ Ngày {earliest_day} trở đi (khi tích lũy đủ tiền thu)."
             )
         else:
-            notes.append("Đòn bẩy 2: Các dòng thu dự kiến hiện tại không đủ bù đắp Đợt 2 trong khung 60 ngày.")
+            notes.append("Đòn bẩy 2: Các dòng thu dự kiến hiện tại không đủ khoản thu để bù đắp Đợt 2 trong khung mô phỏng.")
 
     # 3. min_required_inflow_vnd
     negative_milestones = morphos_result.get("negative_milestones", [])
