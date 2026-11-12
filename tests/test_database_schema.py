@@ -62,10 +62,11 @@ class TestDatabaseSchema(unittest.TestCase):
             self.assertIn(col, col_names, f"Thiếu cột {col} trong extraction_telemetry")
 
     def test_table_structure_audit_events(self):
-        """Kiểm tra đúng các trường của bảng audit_events."""
+        """Kiểm tra đúng các trường của bảng audit_events bao gồm cột seq tự tăng."""
         cols = db.execute("PRAGMA table_info(audit_events)")
         col_names = [c["name"] for c in cols]
         expected_cols = [
+            "seq",
             "event_id",
             "actor",
             "action_type",
@@ -74,6 +75,41 @@ class TestDatabaseSchema(unittest.TestCase):
         ]
         for col in expected_cols:
             self.assertIn(col, col_names, f"Thiếu cột {col} trong audit_events")
+
+    def test_audit_events_append_only_triggers(self):
+        """Bảo vệ nhật ký kiểm toán append-only: UPDATE và DELETE bị chặn tuyệt đối bằng trigger RAISE."""
+        eid = db.log_audit_event("USER", "TEST_IMMUTABILITY", "Test payload")
+        conn = db._get_connection()
+        try:
+            # 1. Thử UPDATE -> Phải ném ngoại lệ
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "UPDATE audit_events SET payload_summary = 'ALTERED' WHERE event_id = ?",
+                    (eid,),
+                )
+
+            # 2. Thử DELETE -> Phải ném ngoại lệ
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "DELETE FROM audit_events WHERE event_id = ?",
+                    (eid,),
+                )
+        finally:
+            conn.close()
+
+    def test_audit_events_seq_autoincrement_and_ordering(self):
+        """Kiểm tra cột seq tự tăng và kết quả get_audit_events được sắp xếp theo seq DESC."""
+        eid1 = db.log_audit_event("USER", "TEST_SEQ_1", "Payload 1")
+        eid2 = db.log_audit_event("USER", "TEST_SEQ_2", "Payload 2")
+
+        events = db.get_audit_events(limit=10)
+        e1 = next(e for e in events if e["event_id"] == eid1)
+        e2 = next(e for e in events if e["event_id"] == eid2)
+        self.assertGreater(e2["seq"], e1["seq"])
+
+        # Thứ tự phải giảm dần theo seq
+        seqs = [e["seq"] for e in events if "seq" in e and e["seq"] is not None]
+        self.assertEqual(seqs, sorted(seqs, reverse=True))
 
     def test_fts5_triggers_insert_update_delete(self):
         """Kiểm tra FTS5 tự động đồng bộ qua trigger khi thêm, sửa, xóa market_chunks."""

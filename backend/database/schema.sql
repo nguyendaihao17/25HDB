@@ -65,14 +65,28 @@ CREATE TABLE IF NOT EXISTS extraction_telemetry (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 4. BẢNG NHẬT KÝ KIỂM TOÁN BẤT BIẾN (AUDIT EVENTS)
+-- 4. BẢNG NHẬT KÝ KIỂM TOÁN BẤT BIẾN (AUDIT EVENTS - APPEND ONLY)
 CREATE TABLE IF NOT EXISTS audit_events (
-    event_id TEXT PRIMARY KEY,
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id TEXT UNIQUE NOT NULL,
     actor TEXT NOT NULL, -- 'USER' | 'GEMINI_AI' | 'MORPHOS_ENGINE' | 'MCP_SERVER' | 'RULE_PARSER'
     action_type TEXT NOT NULL,
     payload_summary TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Triggers ngăn chặn UPDATE và DELETE trên audit_events
+CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+BEFORE UPDATE ON audit_events
+BEGIN
+    SELECT RAISE(ABORT, 'Audit log is append-only: UPDATE is strictly prohibited');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+BEFORE DELETE ON audit_events
+BEGIN
+    SELECT RAISE(ABORT, 'Audit log is append-only: DELETE is strictly prohibited');
+END;
 
 -- 5. BẢNG SNAPSHOT BÁO GIÁ ĐÃ XÁC NHẬN (HUMAN-IN-THE-LOOP CONFIRMATION)
 CREATE TABLE IF NOT EXISTS confirmed_quotes (

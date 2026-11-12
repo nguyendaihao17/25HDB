@@ -35,20 +35,43 @@ def _generate_seed_vector(dim: int = 768) -> list:
 
 
 class DBManager:
-    """Quản lý kết nối SQLite với WAL mode."""
+    """Quản lý kết nối SQLite với WAL mode và khởi tạo lười (lazy initialization)."""
 
     def __init__(self, db_path: Optional[str] = None):
-        self.db_path = db_path or DB_PATH
-        _ensure_dir(self.db_path)
-        self._init_db()
+        self._db_path = db_path
+        self._initialized_paths: set = set()
 
-    def _get_connection(self) -> sqlite3.Connection:
-        """Tạo kết nối mới với WAL mode và foreign keys."""
+    @property
+    def db_path(self) -> str:
+        if self._db_path:
+            return self._db_path
+        from backend.config import DB_PATH
+        return os.getenv("DB_PATH", DB_PATH)
+
+    @db_path.setter
+    def db_path(self, val: str) -> None:
+        self._db_path = val
+
+    def _ensure_initialized(self) -> None:
+        """Đảm bảo database tại db_path hiện tại đã được khởi tạo schema và seed."""
+        cur_path = os.path.abspath(self.db_path)
+        if cur_path not in self._initialized_paths:
+            _ensure_dir(cur_path)
+            self._init_db()
+            self._initialized_paths.add(cur_path)
+
+    def _get_raw_connection(self) -> sqlite3.Connection:
+        """Tạo kết nối mới trực tiếp tới db_path mà không kích hoạt init đệ quy."""
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA foreign_keys=ON")
         return conn
+
+    def _get_connection(self) -> sqlite3.Connection:
+        """Tạo kết nối mới sau khi đảm bảo DB đã được khởi tạo."""
+        self._ensure_initialized()
+        return self._get_raw_connection()
 
     def _init_db(self) -> None:
         """Khởi tạo schema từ file SQL và nạp dữ liệu thị trường mốc nếu bảng rỗng."""
@@ -59,7 +82,7 @@ class DBManager:
         with open(_SCHEMA_SQL_PATH, "r", encoding="utf-8") as f:
             schema_sql = f.read()
 
-        conn = self._get_connection()
+        conn = self._get_raw_connection()
         try:
             conn.executescript(schema_sql)
             conn.commit()
@@ -94,6 +117,38 @@ class DBManager:
         
         # Cập nhật các bản ghi seed mặc định
         cur.execute("UPDATE market_chunks SET workspace_id = 'global', provenance = 'seed' WHERE record_id LIKE 'MKT-%'")
+
+        # Migration bảng audit_events bổ sung seq tự tăng và triggers append-only
+        audit_cols = [c["name"] for c in cur.execute("PRAGMA table_info(audit_events)").fetchall()]
+        if "seq" not in audit_cols:
+            cur.executescript("""
+                CREATE TABLE IF NOT EXISTS audit_events_new (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT UNIQUE NOT NULL,
+                    actor TEXT NOT NULL,
+                    action_type TEXT NOT NULL,
+                    payload_summary TEXT NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT OR IGNORE INTO audit_events_new (event_id, actor, action_type, payload_summary, created_at)
+                SELECT event_id, actor, action_type, payload_summary, created_at FROM audit_events;
+                DROP TABLE audit_events;
+                ALTER TABLE audit_events_new RENAME TO audit_events;
+            """)
+
+        cur.executescript("""
+            CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+            BEFORE UPDATE ON audit_events
+            BEGIN
+                SELECT RAISE(ABORT, 'Audit log is append-only: UPDATE is strictly prohibited');
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+            BEFORE DELETE ON audit_events
+            BEGIN
+                SELECT RAISE(ABORT, 'Audit log is append-only: DELETE is strictly prohibited');
+            END;
+        """)
         conn.commit()
 
     def _seed_default_market_records(self, conn: sqlite3.Connection) -> None:
@@ -261,11 +316,11 @@ class DBManager:
             conn.close()
 
     def get_audit_events(self, limit: int = 50) -> List[Dict[str, Any]]:
-        """Lấy danh sách sự kiện kiểm toán gần nhất."""
+        """Lấy danh sách sự kiện kiểm toán sắp xếp theo seq tự tăng giảm dần."""
         sql = """
-            SELECT event_id, actor, action_type, payload_summary, created_at
+            SELECT seq, event_id, actor, action_type, payload_summary, created_at
             FROM audit_events
-            ORDER BY created_at DESC
+            ORDER BY seq DESC
             LIMIT ?
         """
         return self.execute(sql, (limit,))
