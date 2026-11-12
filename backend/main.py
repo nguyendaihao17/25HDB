@@ -485,6 +485,13 @@ frontend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../front
 if os.path.exists(dist_dir) and os.path.exists(os.path.join(dist_dir, "index.html")):
     app.mount("/assets", StaticFiles(directory=os.path.join(dist_dir, "assets")), name="assets")
 
+    @app.get("/logo.jpg")
+    def serve_logo():
+        logo_path = os.path.join(dist_dir, "logo.jpg")
+        if os.path.exists(logo_path):
+            return FileResponse(logo_path, media_type="image/jpeg")
+        return JSONResponse(status_code=404, content={"detail": "Logo not found"})
+
     @app.get("/")
     def serve_index():
         return FileResponse(os.path.join(dist_dir, "index.html"))

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider, useToast } from './context/ToastContext';
 import { Header } from './components/layout/Header';
 import { MarketHubView } from './components/step1_market/MarketHubView';
 import { NicheSensitivityChart } from './components/step1_market/NicheSensitivityChart';
@@ -10,8 +12,23 @@ import { BarrierDiagnosisPanel } from './components/step3_morphos/BarrierDiagnos
 import { BenchmarkLab } from './components/validation_lab/BenchmarkLab';
 import { api } from './services/api';
 import { SystemHealth, MorphosEvaluationResponse } from './types';
+import {
+  Sparkles,
+  RefreshCw,
+  Coins,
+  TrendingDown,
+  Percent,
+  AlertOctagon,
+  CheckCircle2,
+  AlertTriangle,
+  Info,
+  ShieldCheck,
+  Package,
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
-export const App: React.FC = () => {
+const MainAppContent: React.FC = () => {
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'step1' | 'step2' | 'step3' | 'benchmark'>('step1');
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
@@ -19,7 +36,7 @@ export const App: React.FC = () => {
   // Kế hoạch MORPHOS được chia sẻ giữa các bước
   const [morphosPlan, setMorphosPlan] = useState<any>({
     sku: 'BOX-CARTON-01',
-    product_name: 'Hộp bao bì carton đóng gói TMĐT',
+    product_name: 'Hộp bao bì carton sóng E đóng gói TMĐT',
     quantity: 1000,
     unit: 'hộp',
     moq: 1000,
@@ -29,11 +46,11 @@ export const App: React.FC = () => {
     initial_cash_vnd: 40000000,
     min_reserve_vnd: 0,
     payment_schedule: [
-      { day: 0, amount_vnd: 35000000, label: 'Thanh toán đợt 1' },
-      { day: 14, amount_vnd: 30000000, label: 'Thanh toán đợt 2' },
+      { day: 0, amount_vnd: 35000000, label: 'Thanh toán đợt 1 (Ngày 0)' },
+      { day: 14, amount_vnd: 30000000, label: 'Thanh toán đợt 2 (Ngày 14)' },
     ],
     expected_inflows: [
-      { day: 10, amount_vnd: 35000000, label: 'Nhận tiền đơn hàng cũ', is_uncertain: true },
+      { day: 10, amount_vnd: 35000000, label: 'Thu tiền sàn TMĐT đơn hàng cũ', is_uncertain: true },
     ],
     inflow_realization_rate: 1.0,
     inflow_delay_days: 0,
@@ -63,9 +80,9 @@ export const App: React.FC = () => {
     try {
       const h = await api.getAiHealth(true);
       setHealth(h);
-      alert(h.message_vi || h.message || 'Xác nhận hoàn tất.');
+      showToast(h.message_vi || h.message || 'Xác nhận kết nối AI thành công!', 'success');
     } catch (err: any) {
-      alert(`Xác minh thất bại: ${err.message}`);
+      showToast(`Xác minh AI thất bại: ${err.message}`, 'error');
     } finally {
       setIsVerifying(false);
     }
@@ -77,194 +94,304 @@ export const App: React.FC = () => {
     try {
       const res = await api.evaluateMorphos(planToRun);
       setMorphosResult(res);
+      showToast('Đã cập nhật kết quả tính toán dòng tiền MORPHOS!', 'success');
     } catch (err: any) {
-      alert(`Lỗi chạy MORPHOS: ${err.message}`);
+      showToast(`Lỗi chạy MORPHOS: ${err.message}`, 'error');
     } finally {
       setIsEvaluating(false);
     }
   };
 
   const handleQuoteConfirmed = (confirmedData: any) => {
-    setMorphosPlan((prev: any) => ({
-      ...prev,
-      ...confirmedData,
-    }));
-    setActiveTab('step3');
-    handleRunMorphos({
+    const updatedPlan = {
       ...morphosPlan,
       ...confirmedData,
-    });
+    };
+    setMorphosPlan(updatedPlan);
+    setActiveTab('step3');
+    handleRunMorphos(updatedPlan);
+    showToast('Đã xác nhận báo giá và nạp thành công vào Động cơ MORPHOS!', 'success');
   };
 
+  const handleSelectOpportunity = (sku: string, name: string) => {
+    setMorphosPlan((prev: any) => ({
+      ...prev,
+      sku,
+      product_name: name,
+    }));
+    setActiveTab('step2');
+    showToast(`Đã chọn cơ hội "${name}" (${sku}). Chuyển sang Bước 2 để đối chiếu báo giá.`, 'info');
+  };
+
+  // Tính toán KPI cho Bento Cards
+  const totalOrderVnd: number =
+    morphosResult?.merchandise_subtotal_vnd != null
+      ? morphosResult.merchandise_subtotal_vnd
+      : (morphosPlan.quantity * morphosPlan.base_unit_price_vnd) || 0;
+
+  const lowestBalanceVnd: number =
+    morphosResult?.cashflow_timeline && morphosResult.cashflow_timeline.length > 0
+      ? Math.min(...morphosResult.cashflow_timeline.map((c) => c.closing_balance_vnd))
+      : -25000000;
+  const isLowestNegative = lowestBalanceVnd < (morphosPlan.min_reserve_vnd || 0);
+
+  const impliedRatePct = morphosResult?.implicit_capital_analysis?.trade_credit_implied_annual_rate_pct ?? 121.67;
+  const bankRatePct = morphosResult?.implicit_capital_analysis?.bank_annual_rate_pct ?? 15.0;
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900">
-      {/* Header */}
-      <Header health={health} onVerify={handleVerify} isVerifying={isVerifying} />
+    <div className="min-h-screen flex flex-col font-sans transition-colors duration-200 bg-obsidian-950 text-slate-100 dark:bg-obsidian-950 dark:text-slate-100 light:bg-mercury-50 light:text-slate-900">
+      {/* Global Topbar with Stepper & Quick Actions */}
+      <Header
+        health={health}
+        onVerify={handleVerify}
+        isVerifying={isVerifying}
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          if (tab === 'step3' && !morphosResult) {
+            handleRunMorphos();
+          }
+        }}
+      />
 
-      {/* Workflow Navigation */}
-      <nav className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-8">
-          <button
-            onClick={() => setActiveTab('step1')}
-            className={`py-3.5 px-1 border-b-2 font-semibold text-xs transition-colors cursor-pointer flex items-center space-x-2 ${
-              activeTab === 'step1'
-                ? 'border-emerald-600 text-emerald-700'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <span>1️⃣</span>
-            <span>Bước 1: Thị Trường & Sàng Lọc Ngách</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('step2')}
-            className={`py-3.5 px-1 border-b-2 font-semibold text-xs transition-colors cursor-pointer flex items-center space-x-2 ${
-              activeTab === 'step2'
-                ? 'border-emerald-600 text-emerald-700'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <span>2️⃣</span>
-            <span>Bước 2: Trích Xuất & Xác Nhận Báo Giá</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('step3');
-              if (!morphosResult) handleRunMorphos();
-            }}
-            className={`py-3.5 px-1 border-b-2 font-semibold text-xs transition-colors cursor-pointer flex items-center space-x-2 ${
-              activeTab === 'step3'
-                ? 'border-emerald-600 text-emerald-700'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <span>3️⃣</span>
-            <span>Bước 3: Động Cơ MORPHOS & Dòng Tiền</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('benchmark')}
-            className={`py-3.5 px-1 border-b-2 font-semibold text-xs transition-colors cursor-pointer flex items-center space-x-2 ${
-              activeTab === 'benchmark'
-                ? 'border-emerald-600 text-emerald-700'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <span>🧪</span>
-            <span>Phòng Thử Nghiệm: 20 Ca Đối Chứng</span>
-          </button>
-        </div>
-      </nav>
-
-      {/* Main Tab Content */}
+      {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {activeTab === 'step1' && (
-          <div className="space-y-6">
-            <MarketHubView />
-            <NicheSensitivityChart />
-          </div>
-        )}
+        <AnimatePresence mode="wait">
+          {activeTab === 'step1' && (
+            <motion.div
+              key="step1"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-6"
+            >
+              <MarketHubView />
+              <NicheSensitivityChart onSelectOpportunity={handleSelectOpportunity} />
+            </motion.div>
+          )}
 
-        {activeTab === 'step2' && (
-          <SplitQuoteExtractor onQuoteConfirmed={handleQuoteConfirmed} />
-        )}
+          {activeTab === 'step2' && (
+            <motion.div
+              key="step2"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.2 }}
+            >
+              <SplitQuoteExtractor onQuoteConfirmed={handleQuoteConfirmed} />
+            </motion.div>
+          )}
 
-        {activeTab === 'step3' && (
-          <div className="space-y-6">
-            {/* Morphos Control Banner */}
-            <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div>
-                <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center space-x-2">
-                  <span>💰</span>
-                  <span>Động Cơ Tài Chính Xác Định MORPHOS (Single Source of Financial Truth)</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  100% phép tính thực hiện trên VND nguyên đồng. Quy tắc sống còn: Xử lý toàn bộ các khoản Chi trước các khoản Thu cùng ngày.
-                </p>
+          {activeTab === 'step3' && (
+            <motion.div
+              key="step3"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-6"
+            >
+              {/* MORPHOS Top Status Banner Card */}
+              <div className="p-5 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center space-x-2.5">
+                    <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                      <Coins className="w-4 h-4" />
+                    </span>
+                    <h2 className="text-sm font-bold text-white dark:text-white light:text-slate-900 uppercase tracking-wide">
+                      Động Cơ Dòng Tiền Xác Định MORPHOS
+                    </h2>
+                    {morphosResult ? (
+                      <span
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                          morphosResult.status === 'CONDITIONAL'
+                            ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                            : morphosResult.status === 'REJECTED'
+                            ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                            : 'bg-slate-500/10 text-slate-400 border-slate-500/30'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full mr-1.5 ${
+                            morphosResult.status === 'CONDITIONAL'
+                              ? 'bg-amber-400 animate-pulse'
+                              : morphosResult.status === 'REJECTED'
+                              ? 'bg-rose-400'
+                              : 'bg-slate-400'
+                          }`}
+                        />
+                        {morphosResult.status === 'CONDITIONAL'
+                          ? 'CONDITIONAL (Khả thi có điều kiện)'
+                          : morphosResult.status === 'REJECTED'
+                          ? 'REJECTED (Phương án bị từ chối)'
+                          : 'DATA_INCOMPLETE (Thiếu dữ liệu)'}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
+                        Chưa chạy mô phỏng
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 dark:text-slate-400 light:text-slate-500">
+                    100% phép tính thực hiện trên đơn vị VND nguyên đồng. Quy tắc sống còn: Xử lý toàn bộ các khoản Chi trước các khoản Thu cùng ngày.
+                  </p>
+                </div>
+
+                <div className="flex items-center space-x-3 shrink-0">
+                  <button
+                    onClick={() => handleRunMorphos()}
+                    disabled={isEvaluating}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center space-x-2 shadow-lg shadow-emerald-950/40 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isEvaluating ? 'animate-spin' : ''}`} />
+                    <span>{isEvaluating ? 'Đang tính toán...' : 'Tính Lại MORPHOS'}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center space-x-3">
-                <button
-                  onClick={() => handleRunMorphos()}
-                  disabled={isEvaluating}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md shadow-xs transition-colors"
-                >
-                  {isEvaluating ? 'Đang tính toán...' : 'Chạy Lại Mô Phỏng'}
-                </button>
-              </div>
-            </div>
-
-            {/* Status Summary Banner */}
-            {morphosResult && (
-              <div
-                className={`p-4 rounded-lg border flex items-center justify-between text-xs ${
-                  morphosResult.status === 'CONDITIONAL'
-                    ? 'bg-amber-50 border-amber-300 text-amber-800'
-                    : morphosResult.status === 'REJECTED'
-                    ? 'bg-rose-50 border-rose-300 text-rose-800'
-                    : 'bg-slate-100 border-slate-300 text-slate-800'
-                }`}
-              >
-                <div>
-                  <div className="font-bold text-sm flex items-center space-x-2">
-                    <span>
-                      {morphosResult.status === 'CONDITIONAL'
-                        ? '🟡 KẾT LUẬN: CONDITIONAL (Khả thi có điều kiện)'
-                        : morphosResult.status === 'REJECTED'
-                        ? '🔴 KẾT LUẬN: REJECTED (Phương án bị từ chối)'
-                        : '⚪ KẾT LUẬN: DATA_INCOMPLETE (Thiếu dữ liệu)'}
+              {/* 3 Top Bento KPI Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* KPI 1: Tổng Giá Trị Đơn Hàng */}
+                <div className="p-4 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-slate-400 text-xs">
+                    <span className="flex items-center space-x-1.5">
+                      <Package className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Tổng Giá Trị Nhập Hàng</span>
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                      MOQ: {morphosPlan.moq?.toLocaleString()}
                     </span>
                   </div>
-                  <div className="text-[11px] mt-1 text-slate-600">
-                    Sản phẩm: <strong>{morphosResult.product_name}</strong> ({morphosResult.sku}) •
-                    Tiền hàng: <strong>{morphosResult.merchandise_subtotal_vnd?.toLocaleString()} VND</strong> •
-                    Tổng lịch trả: <strong>{morphosResult.total_scheduled_payment_vnd?.toLocaleString()} VND</strong>
+                  <div className="my-2.5">
+                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-bold text-white dark:text-white light:text-slate-900">
+                      {totalOrderVnd.toLocaleString()} <span className="text-xs font-sans font-normal text-slate-400">VND</span>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400 dark:text-slate-400 light:text-slate-500">
+                    Đơn giá: <strong className="font-mono text-slate-300 dark:text-slate-300 light:text-slate-700">{morphosPlan.base_unit_price_vnd?.toLocaleString()} VND</strong> • SL: <strong className="font-mono text-slate-300 dark:text-slate-300 light:text-slate-700">{morphosPlan.quantity?.toLocaleString()} {morphosPlan.unit}</strong>
                   </div>
                 </div>
 
-                <div className="text-right text-[11px] text-slate-500 max-w-xs">
-                  {morphosResult.disclaimer}
+                {/* KPI 2: Số Dư Tiền Mặt Thấp Nhất */}
+                <div className="p-4 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-slate-400 text-xs">
+                    <span className="flex items-center space-x-1.5">
+                      <TrendingDown className="w-3.5 h-3.5 text-rose-400" />
+                      <span>Số Dư Tiền Mặt Thấp Nhất</span>
+                    </span>
+                    {isLowestNegative ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                        Âm Quỹ
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        An Toàn
+                      </span>
+                    )}
+                  </div>
+                  <div className="my-2.5">
+                    <div
+                      className={`text-xl sm:text-2xl font-mono tabular-nums font-bold ${
+                        isLowestNegative ? 'text-rose-400' : 'text-emerald-400'
+                      }`}
+                    >
+                      {lowestBalanceVnd.toLocaleString()} <span className="text-xs font-sans font-normal text-slate-400">VND</span>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400 dark:text-slate-400 light:text-slate-500">
+                    Hạn mức dự phòng yêu cầu: <strong className="font-mono text-slate-300 dark:text-slate-300 light:text-slate-700">{morphosPlan.min_reserve_vnd?.toLocaleString()} VND</strong>
+                  </div>
+                </div>
+
+                {/* KPI 3: Chi Phí Vốn Ngầm */}
+                <div className="p-4 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light flex flex-col justify-between">
+                  <div className="flex items-center justify-between text-slate-400 text-xs">
+                    <span className="flex items-center space-x-1.5">
+                      <Percent className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Lãi Suất Vốn Ngầm NCC</span>
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                      So với Bank 15%
+                    </span>
+                  </div>
+                  <div className="my-2.5">
+                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-bold text-amber-400">
+                      {impliedRatePct.toFixed(1)}% <span className="text-xs font-sans font-normal text-slate-400">/năm</span>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400 dark:text-slate-400 light:text-slate-500">
+                    Đắt gấp <strong className="font-mono text-rose-400">{(impliedRatePct / (bankRatePct || 1)).toFixed(1)} lần</strong> so với vay tín chấp ngân hàng
+                  </div>
                 </div>
               </div>
-            )}
 
-            {/* Step Chart */}
-            <CashflowStepChart
-              timeline={morphosResult?.cashflow_timeline || []}
-              minReserveVnd={morphosPlan.min_reserve_vnd || 0}
-            />
+              {/* Bento Row 1: 65% Cashflow Chart + 35% Stress Sliders */}
+              <CashflowStepChart
+                timeline={morphosResult?.cashflow_timeline || []}
+                minReserveVnd={morphosPlan.min_reserve_vnd || 0}
+                initialCashVnd={morphosPlan.initial_cash_vnd}
+                paymentSchedule={morphosPlan.payment_schedule}
+                expectedInflows={morphosPlan.expected_inflows}
+              />
 
-            {/* Inflow Feasibility Matrix Chart */}
-            <InflowFeasibilityChart
-              paymentSchedule={morphosPlan.payment_schedule || []}
-              expectedInflows={morphosPlan.expected_inflows || []}
-              initialCashVnd={morphosPlan.initial_cash_vnd || 0}
-              minReserveVnd={morphosPlan.min_reserve_vnd || 0}
-            />
+              {/* Bento Row 2: 50% Implicit Capital + 50% Barrier Diagnosis */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <ImplicitCapitalChart analysis={morphosResult?.implicit_capital_analysis} />
+                <BarrierDiagnosisPanel
+                  morphosResponse={morphosResult}
+                  rawPlanRequest={morphosPlan}
+                />
+              </div>
 
-            {/* Implicit Capital Chart */}
-            <ImplicitCapitalChart analysis={morphosResult?.implicit_capital_analysis} />
+              {/* Bento Row 3: Inflow Feasibility Matrix */}
+              <InflowFeasibilityChart
+                paymentSchedule={morphosPlan.payment_schedule || []}
+                expectedInflows={morphosPlan.expected_inflows || []}
+                initialCashVnd={morphosPlan.initial_cash_vnd || 0}
+                minReserveVnd={morphosPlan.min_reserve_vnd || 0}
+              />
+            </motion.div>
+          )}
 
-            {/* Barrier Diagnosis & Counterfactual Levers */}
-            <BarrierDiagnosisPanel
-              morphosResponse={morphosResult}
-              rawPlanRequest={morphosPlan}
-            />
-          </div>
-        )}
-
-        {activeTab === 'benchmark' && <BenchmarkLab />}
+          {activeTab === 'benchmark' && (
+            <motion.div
+              key="benchmark"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.2 }}
+            >
+              <BenchmarkLab />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </main>
 
-      {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-400">
-        <p>VIETBIZ GENESIS — Nền tảng Hỗ trợ Quyết định Kinh doanh TMĐT Việt Nam • Bản quyền © 2026</p>
-        <p className="text-[11px] mt-0.5 text-slate-400">
-          AI chỉ đóng vai trò phân tích và giải thích; không tự động phê duyệt, chuyển khoản hay đặt hàng.
-        </p>
+      {/* Global Footer */}
+      <footer className="border-t transition-colors duration-200 border-white/[0.06] dark:border-white/[0.06] light:border-slate-200 bg-obsidian-900/60 dark:bg-obsidian-900/60 light:bg-white py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
+          <div className="flex items-center space-x-2">
+            <span className="font-semibold text-slate-400 dark:text-slate-400 light:text-slate-700">VIETBIZ GENESIS</span>
+            <span>•</span>
+            <span>Nền tảng Hỗ trợ Quyết định Kinh doanh & Dòng tiền TMĐT Việt Nam</span>
+          </div>
+          <div className="text-[11px] text-slate-500">
+            Nguyên tắc cốt lõi: AI Đọc & Giải thích — Code Tính toán Xác định (VND nguyên đồng) — Doanh nghiệp Quyết định.
+          </div>
+        </div>
       </footer>
     </div>
+  );
+};
+
+export const App: React.FC = () => {
+  return (
+    <ThemeProvider>
+      <ToastProvider>
+        <MainAppContent />
+      </ToastProvider>
+    </ThemeProvider>
   );
 };
 

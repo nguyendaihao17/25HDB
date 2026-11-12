@@ -6,226 +6,385 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
+  Legend,
   ResponsiveContainer,
-  Cell,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
 } from 'recharts';
-import { api } from '../../services/api';
-import { NicheScoreResponse } from '../../types';
+import {
+  Sliders,
+  TrendingUp,
+  Award,
+  ArrowRight,
+  Sparkles,
+  BarChart3,
+  Layers,
+  Check,
+} from 'lucide-react';
+import { useToast } from '../../context/ToastContext';
 
-export const NicheSensitivityChart: React.FC = () => {
-  // Trọng số 4 tiêu chí (mặc định bằng nhau: 0.25)
-  const [weights, setWeights] = useState({
-    demand: 25,
-    competition: 25,
-    capability: 25,
-    capital: 25,
-  });
+interface Opportunity {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  region: string;
+  moq: number;
+  unit_price_vnd: number;
+  scores: {
+    demand: number; // 0-3
+    competition: number; // 0-3
+    capability: number; // 0-3
+    capital: number; // 0-3
+  };
+  highlight: string;
+}
 
-  const [candidate, setCandidate] = useState({
+const PRESET_OPPORTUNITIES: Opportunity[] = [
+  {
+    id: 'opp-1',
     sku: 'BOX-CARTON-E01',
     name: 'Hộp carton sóng E đóng gói TMĐT',
-    category: 'Bao bì đóng gói',
+    category: 'Bao bì vận chuyển',
     region: 'TP.HCM',
     moq: 1000,
     unit_price_vnd: 12000,
-    working_capital_vnd: 50000000,
-    industry_growth_positive: true,
-    search_trend_non_declining: true,
-    competitor_count: 12,
-    competitor_threshold_defined: true,
-    has_supply_source: true,
-    has_sales_channel: true,
+    scores: { demand: 3, competition: 2, capability: 3, capital: 3 },
+    highlight: 'Nhu cầu đóng gói TMĐT cực cao, dễ tìm nguồn xưởng, vốn giam MOQ vừa phải.',
+  },
+  {
+    id: 'opp-2',
+    sku: 'BAG-PE-PRO02',
+    name: 'Túi niêm phong PE dán miệng chống thấm',
+    category: 'Vật liệu đóng gói',
+    region: 'Toàn quốc',
+    moq: 5000,
+    unit_price_vnd: 850,
+    scores: { demand: 3, competition: 1, capability: 3, capital: 2 },
+    highlight: 'Đơn giá rẻ nhưng cạnh tranh giá gắt gao trên sàn, MOQ yêu cầu từ 5.000 túi.',
+  },
+  {
+    id: 'opp-3',
+    sku: 'BOX-GIFT-LUX03',
+    name: 'Hộp quà nắp nam châm âm dương cao cấp',
+    category: 'Hộp quà tặng',
+    region: 'Hà Nội',
+    moq: 500,
+    unit_price_vnd: 45000,
+    scores: { demand: 2, competition: 3, capability: 2, capital: 1 },
+    highlight: 'Biên lợi nhuận cao, ít đối thủ trực tiếp nhưng vốn giam lớn, phụ thuộc mùa vụ lễ Tết.',
+  },
+];
+
+interface NicheSensitivityChartProps {
+  onSelectOpportunity?: (sku: string, name: string) => void;
+}
+
+export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
+  onSelectOpportunity,
+}) => {
+  const { showToast } = useToast();
+  const [selectedId, setSelectedId] = useState<string>('opp-1');
+  const [chartType, setChartType] = useState<'bar' | 'radar'>('bar');
+
+  // Trọng số 4 tiêu chí (0 - 100%)
+  const [weights, setWeights] = useState({
+    demand: 30,
+    competition: 25,
+    capability: 25,
+    capital: 20,
   });
 
-  const [scoreResult, setScoreResult] = useState<NicheScoreResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const calculateWeightedScore = (opp: Opportunity) => {
+    const totalW = weights.demand + weights.competition + weights.capability + weights.capital;
+    if (totalW === 0) return 0;
+    const s = opp.scores;
+    const weighted =
+      (s.demand * weights.demand +
+        s.competition * weights.competition +
+        s.capability * weights.capability +
+        s.capital * weights.capital) /
+      (3 * totalW);
+    return Math.round(weighted * 100);
+  };
 
-  const handleScore = async () => {
-    setIsLoading(true);
-    try {
-      const res = await api.scoreNiche(candidate);
-      setScoreResult(res);
-    } catch (e: any) {
-      alert(`Lỗi: ${e.message}`);
-    } finally {
-      setIsLoading(false);
+  // Data for Grouped Bar Chart
+  const barChartData = [
+    {
+      criteria: 'Nhu Cầu (0-3)',
+      'Hộp carton E': PRESET_OPPORTUNITIES[0].scores.demand,
+      'Túi PE niêm phong': PRESET_OPPORTUNITIES[1].scores.demand,
+      'Hộp quà cao cấp': PRESET_OPPORTUNITIES[2].scores.demand,
+    },
+    {
+      criteria: 'Cạnh Tranh (0-3)',
+      'Hộp carton E': PRESET_OPPORTUNITIES[0].scores.competition,
+      'Túi PE niêm phong': PRESET_OPPORTUNITIES[1].scores.competition,
+      'Hộp quà cao cấp': PRESET_OPPORTUNITIES[2].scores.competition,
+    },
+    {
+      criteria: 'Năng Lực (0-3)',
+      'Hộp carton E': PRESET_OPPORTUNITIES[0].scores.capability,
+      'Túi PE niêm phong': PRESET_OPPORTUNITIES[1].scores.capability,
+      'Hộp quà cao cấp': PRESET_OPPORTUNITIES[2].scores.capability,
+    },
+    {
+      criteria: 'Vốn MOQ (0-3)',
+      'Hộp carton E': PRESET_OPPORTUNITIES[0].scores.capital,
+      'Túi PE niêm phong': PRESET_OPPORTUNITIES[1].scores.capital,
+      'Hộp quà cao cấp': PRESET_OPPORTUNITIES[2].scores.capital,
+    },
+  ];
+
+  // Data for Radar Chart
+  const activeOpp = PRESET_OPPORTUNITIES.find((o) => o.id === selectedId) || PRESET_OPPORTUNITIES[0];
+  const radarChartData = [
+    { subject: 'Nhu Cầu', score: activeOpp.scores.demand, fullMark: 3 },
+    { subject: 'Ít Cạnh Tranh', score: activeOpp.scores.competition, fullMark: 3 },
+    { subject: 'Năng Lực Vận Hành', score: activeOpp.scores.capability, fullMark: 3 },
+    { subject: 'An Toàn Vốn (MOQ)', score: activeOpp.scores.capital, fullMark: 3 },
+  ];
+
+  const handleSelect = (opp: Opportunity) => {
+    setSelectedId(opp.id);
+    if (onSelectOpportunity) {
+      onSelectOpportunity(opp.sku, opp.name);
+      showToast(`Đã chọn cơ hội "${opp.name}" & nạp sang MORPHOS`, 'success');
     }
   };
 
-  // Tính điểm có trọng số
-  const getWeightedTotal = () => {
-    if (!scoreResult || !scoreResult.all_four_criteria_complete) return null;
-    const s = scoreResult.scores;
-    const w = weights;
-    const totalWeight = w.demand + w.competition + w.capability + w.capital;
-    if (totalWeight === 0) return 0;
-
-    const weighted =
-      ((s.demand || 0) * (w.demand / totalWeight) +
-        (s.competition || 0) * (w.competition / totalWeight) +
-        (s.capability || 0) * (w.capability / totalWeight) +
-        (s.capital || 0) * (w.capital / totalWeight)) /
-      3.0; // chuẩn hóa về thang 100%
-    return (weighted * 100).toFixed(1);
-  };
-
-  const chartData = scoreResult
-    ? [
-        {
-          name: 'Nhu Cầu (Demand)',
-          score: scoreResult.scores.demand ?? 0,
-          weight: weights.demand,
-          max: 3,
-        },
-        {
-          name: 'Cạnh Tranh (Competition)',
-          score: scoreResult.scores.competition ?? 0,
-          weight: weights.competition,
-          max: 3,
-        },
-        {
-          name: 'Năng Lực (Capability)',
-          score: scoreResult.scores.capability ?? 0,
-          weight: weights.capability,
-          max: 3,
-        },
-        {
-          name: 'Vốn (Capital Tie-up)',
-          score: scoreResult.scores.capital ?? 0,
-          weight: weights.capital,
-          max: 3,
-        },
-      ]
-    : [];
-
   return (
-    <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-sm space-y-6">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+    <div className="p-5 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-4">
         <div>
-          <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider flex items-center space-x-2">
-            <span>📊</span>
-            <span>Chức Năng A: Sàng Lọc Ngách 4 Tiêu Chí & Phân Tích Độ Nhạy Trọng Số</span>
+          <h3 className="text-sm font-bold text-white dark:text-white light:text-slate-900 tracking-tight flex items-center space-x-2">
+            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              <BarChart3 className="w-4 h-4" />
+            </span>
+            <span>So Sánh Cơ Hội Kinh Doanh & Phân Tích Độ Nhạy Trọng Số</span>
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Mỗi tiêu chí chấm từ 0 đến 3 điểm (tối đa 12 điểm). Điều chỉnh thanh trượt trọng số để xem mức độ ảnh hưởng của từng tiêu chí.
+          <p className="text-xs text-slate-400 dark:text-slate-400 light:text-slate-500 mt-0.5">
+            Đánh giá 3 ngách theo khung 4 tiêu chí chuẩn hóa: Nhu cầu (Demand), Cạnh tranh (Competition), Năng lực (Capability), Vốn MOQ (Capital).
           </p>
         </div>
-        <button
-          onClick={handleScore}
-          disabled={isLoading}
-          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md shadow-xs transition-colors"
-        >
-          {isLoading ? 'Đang chấm điểm...' : 'Chấm Điểm Ngách Này'}
-        </button>
+
+        {/* Chart View Toggle */}
+        <div className="flex items-center space-x-1 bg-obsidian-900 dark:bg-obsidian-900 light:bg-slate-100 p-1 rounded-xl border border-white/[0.06] self-start sm:self-auto text-xs">
+          <button
+            onClick={() => setChartType('bar')}
+            className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+              chartType === 'bar'
+                ? 'bg-obsidian-800 dark:bg-obsidian-800 light:bg-white text-white dark:text-white light:text-slate-900 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Cột Nhóm So Sánh
+          </button>
+          <button
+            onClick={() => setChartType('radar')}
+            className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+              chartType === 'radar'
+                ? 'bg-obsidian-800 dark:bg-obsidian-800 light:bg-white text-white dark:text-white light:text-slate-900 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Radar Ngách Chọn
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: Weight Sliders & Inputs */}
-        <div className="space-y-4">
-          <h4 className="text-xs font-bold text-slate-700 uppercase">Thanh Trượt Trọng Số Ưu Tiên (%)</h4>
-          <div className="space-y-3 bg-slate-50 p-4 rounded-md border border-slate-200 text-xs">
-            <div>
-              <div className="flex justify-between font-medium text-slate-700 mb-1">
-                <span>Trọng số Nhu Cầu:</span>
-                <span className="font-bold">{weights.demand}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={weights.demand}
-                onChange={(e) => setWeights({ ...weights, demand: parseInt(e.target.value) })}
-                className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between font-medium text-slate-700 mb-1">
-                <span>Trọng số Cạnh Tranh:</span>
-                <span className="font-bold">{weights.competition}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={weights.competition}
-                onChange={(e) => setWeights({ ...weights, competition: parseInt(e.target.value) })}
-                className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between font-medium text-slate-700 mb-1">
-                <span>Trọng số Năng Lực Cung Ứng:</span>
-                <span className="font-bold">{weights.capability}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={weights.capability}
-                onChange={(e) => setWeights({ ...weights, capability: parseInt(e.target.value) })}
-                className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
-              />
-            </div>
-
-            <div>
-              <div className="flex justify-between font-medium text-slate-700 mb-1">
-                <span>Trọng số Chiếm Dụng Vốn:</span>
-                <span className="font-bold">{weights.capital}%</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={weights.capital}
-                onChange={(e) => setWeights({ ...weights, capital: parseInt(e.target.value) })}
-                className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
-              />
-            </div>
-          </div>
-
-          {scoreResult && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-xs space-y-1">
-              <div className="font-bold text-emerald-800">
-                Tổng điểm thô: {scoreResult.total_score_out_of_12} / 12 điểm
-              </div>
-              <div className="font-bold text-emerald-700">
-                Điểm quy đổi theo trọng số tùy chỉnh: {getWeightedTotal()} / 100%
-              </div>
-              {scoreResult.capital_tie_up_ratio && (
-                <div className="text-slate-600">
-                  Tỷ lệ chiếm dụng vốn MOQ / Vốn lưu động: {(scoreResult.capital_tie_up_ratio * 100).toFixed(1)}%
+      {/* 3 Opportunity Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {PRESET_OPPORTUNITIES.map((opp) => {
+          const isSelected = selectedId === opp.id;
+          const weightedPct = calculateWeightedScore(opp);
+          return (
+            <div
+              key={opp.id}
+              onClick={() => setSelectedId(opp.id)}
+              className={`p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 ${
+                isSelected
+                  ? 'bg-obsidian-800/90 dark:bg-obsidian-800/90 light:bg-white border-emerald-500/50 shadow-glass-glow'
+                  : 'bg-obsidian-850/60 dark:bg-obsidian-850/60 light:bg-slate-50 border-white/[0.06] hover:border-white/20'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded font-bold bg-white/[0.06] text-slate-300">
+                    {opp.sku}
+                  </span>
+                  <div className="flex items-center space-x-1">
+                    <span className="text-xs font-mono font-bold text-emerald-400">
+                      {weightedPct}%
+                    </span>
+                    <span className="text-[10px] text-slate-400">Điểm</span>
+                  </div>
                 </div>
-              )}
+
+                <h4 className="text-xs font-bold text-white dark:text-white light:text-slate-900 leading-snug">
+                  {opp.name}
+                </h4>
+                <p className="text-[11px] text-slate-400 dark:text-slate-400 light:text-slate-600 mt-1 leading-relaxed">
+                  {opp.highlight}
+                </p>
+              </div>
+
+              <div className="pt-2 border-t border-white/[0.04] space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono">
+                  <span>MOQ: {opp.moq.toLocaleString()}</span>
+                  <span>Đơn giá: {opp.unit_price_vnd.toLocaleString()} VND</span>
+                </div>
+
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleSelect(opp);
+                  }}
+                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center space-x-1.5 cursor-pointer ${
+                    isSelected
+                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md'
+                      : 'bg-white/10 dark:bg-white/10 light:bg-slate-200 hover:bg-white/20 text-slate-200 dark:text-slate-200 light:text-slate-800'
+                  }`}
+                >
+                  <span>Chọn & Sang MORPHOS</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          )}
+          );
+        })}
+      </div>
+
+      {/* Interactive Visual & Sensitivity Sliders Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+        {/* Chart View (7 cols) */}
+        <div className="lg:col-span-7 h-72 rounded-xl p-3 bg-obsidian-900/60 dark:bg-obsidian-900/60 light:bg-slate-50 border border-white/[0.04]">
+          <ResponsiveContainer width="100%" height="100%">
+            {chartType === 'bar' ? (
+              <BarChart data={barChartData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.06)" />
+                <XAxis dataKey="criteria" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <YAxis domain={[0, 3]} tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#111622',
+                    borderColor: 'rgba(255,255,255,0.1)',
+                    borderRadius: '8px',
+                    fontSize: '11px',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11, paddingTop: '4px' }} />
+                <Bar dataKey="Hộp carton E" fill="#10B981" radius={[3, 3, 0, 0]} maxBarSize={24} />
+                <Bar dataKey="Túi PE niêm phong" fill="#6366F1" radius={[3, 3, 0, 0]} maxBarSize={24} />
+                <Bar dataKey="Hộp quà cao cấp" fill="#F59E0B" radius={[3, 3, 0, 0]} maxBarSize={24} />
+              </BarChart>
+            ) : (
+              <RadarChart data={radarChartData} outerRadius="75%">
+                <PolarGrid stroke="rgba(255,255,255,0.1)" />
+                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <PolarRadiusAxis domain={[0, 3]} stroke="rgba(255,255,255,0.1)" tick={{ fontSize: 9 }} />
+                <Radar
+                  name={activeOpp.name}
+                  dataKey="score"
+                  stroke="#10B981"
+                  fill="#10B981"
+                  fillOpacity={0.3}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#111622',
+                    borderColor: 'rgba(255,255,255,0.1)',
+                    borderRadius: '8px',
+                    fontSize: '11px',
+                  }}
+                />
+              </RadarChart>
+            )}
+          </ResponsiveContainer>
         </div>
 
-        {/* Right: Bar Chart */}
-        <div>
-          <h4 className="text-xs font-bold text-slate-700 uppercase mb-3">Biểu Đồ Điểm 4 Tiêu Chí (0 - 3 Điểm)</h4>
-          {scoreResult ? (
-            <div className="h-64 bg-slate-50 p-2 rounded-md border border-slate-200">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} angle={-15} textAnchor="end" />
-                  <YAxis domain={[0, 3]} ticks={[0, 1, 2, 3]} tick={{ fontSize: 10 }} />
-                  <Tooltip />
-                  <Bar dataKey="score" fill="#059669" radius={[4, 4, 0, 0]}>
-                    {chartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.score === 3 ? '#059669' : entry.score === 2 ? '#10b981' : '#f59e0b'} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+        {/* 4 Sensitivity Sliders (5 cols) */}
+        <div className="lg:col-span-5 p-4 rounded-xl bg-obsidian-900/60 dark:bg-obsidian-900/60 light:bg-slate-50 border border-white/[0.04] space-y-3.5 flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-300 dark:text-slate-300 light:text-slate-800 uppercase tracking-wide flex items-center space-x-1.5">
+              <Sliders className="w-3.5 h-3.5 text-amber-400" />
+              <span>Độ Nhạy Trọng Số 4 Tiêu Chí:</span>
+            </span>
+            <button
+              onClick={() => setWeights({ demand: 25, competition: 25, capability: 25, capital: 25 })}
+              className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
+            >
+              Cân bằng 25%
+            </button>
+          </div>
+
+          {/* Slider 1: Nhu Cầu */}
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-slate-400">1. Nhu cầu thị trường (Demand)</span>
+              <span className="font-mono font-bold text-emerald-400">{weights.demand}%</span>
             </div>
-          ) : (
-            <div className="h-64 flex items-center justify-center bg-slate-50 border border-dashed border-slate-300 rounded-md text-xs text-slate-400">
-              Nhấn "Chấm Điểm Ngách Này" để xem biểu đồ 4 tiêu chí
+            <input
+              type="range"
+              min="0"
+              max="50"
+              value={weights.demand}
+              onChange={(e) => setWeights({ ...weights, demand: Number(e.target.value) })}
+              className="w-full accent-emerald-500 h-1.5 bg-white/10 rounded-lg cursor-pointer"
+            />
+          </div>
+
+          {/* Slider 2: Cạnh Tranh */}
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-slate-400">2. Độ trống cạnh tranh (Competition)</span>
+              <span className="font-mono font-bold text-indigo-400">{weights.competition}%</span>
             </div>
-          )}
+            <input
+              type="range"
+              min="0"
+              max="50"
+              value={weights.competition}
+              onChange={(e) => setWeights({ ...weights, competition: Number(e.target.value) })}
+              className="w-full accent-indigo-500 h-1.5 bg-white/10 rounded-lg cursor-pointer"
+            />
+          </div>
+
+          {/* Slider 3: Năng Lực */}
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-slate-400">3. Năng lực & Kênh bán (Capability)</span>
+              <span className="font-mono font-bold text-amber-400">{weights.capability}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="50"
+              value={weights.capability}
+              onChange={(e) => setWeights({ ...weights, capability: Number(e.target.value) })}
+              className="w-full accent-amber-500 h-1.5 bg-white/10 rounded-lg cursor-pointer"
+            />
+          </div>
+
+          {/* Slider 4: Vốn */}
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px]">
+              <span className="text-slate-400">4. Mức an toàn vốn MOQ (Capital)</span>
+              <span className="font-mono font-bold text-rose-400">{weights.capital}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="50"
+              value={weights.capital}
+              onChange={(e) => setWeights({ ...weights, capital: Number(e.target.value) })}
+              className="w-full accent-rose-500 h-1.5 bg-white/10 rounded-lg cursor-pointer"
+            />
+          </div>
         </div>
       </div>
     </div>
