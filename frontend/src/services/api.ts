@@ -12,34 +12,55 @@ import {
 
 const API_BASE = '/api';
 
+async function getErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const text = await res.text();
+    try {
+      const data = JSON.parse(text);
+      return data.detail || data.message || fallback;
+    } catch {
+      return text.trim() || fallback;
+    }
+  } catch {
+    return fallback;
+  }
+}
+
 export const api = {
   // 1. AI Health Check
   async getAiHealth(verify: boolean = false): Promise<SystemHealth> {
     const res = await fetch(`${API_BASE}/ai/health?verify=${verify}`);
-    if (!res.ok) throw new Error('Không thể kiểm tra sức khỏe AI');
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Không thể kiểm tra sức khỏe AI');
+      throw new Error(msg);
+    }
     return res.json();
   },
 
   // 2. MCP Status
   async getMcpStatus(): Promise<McpStatus> {
     const res = await fetch(`${API_BASE}/mcp/status`);
-    if (!res.ok) throw new Error('Không thể kiểm tra máy chủ MCP');
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Không thể kiểm tra máy chủ MCP');
+      throw new Error(msg);
+    }
     return res.json();
   },
 
   // 3. RAG Upload & Query
-  async uploadDocument(file: File, workspaceId: string = 'default') {
+  async uploadDocument(file: File, workspaceId: string = 'default', dataLabel: string = 'assumption') {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('workspace_id', workspaceId);
+    formData.append('data_label', dataLabel);
 
     const res = await fetch(`${API_BASE}/rag/upload`, {
       method: 'POST',
       body: formData,
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || 'Lỗi tải tệp lên');
+      const msg = await getErrorMessage(res, 'Lỗi tải tệp lên');
+      throw new Error(msg);
     }
     return res.json();
   },
@@ -51,8 +72,8 @@ export const api = {
       body: JSON.stringify({ query, workspace_id: workspaceId, top_k: topK }),
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || 'Lỗi truy vấn RAG');
+      const msg = await getErrorMessage(res, 'Lỗi truy vấn RAG');
+      throw new Error(msg);
     }
     return res.json();
   },
@@ -64,7 +85,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ raw_text: rawText, document_name: documentName }),
     });
-    if (!res.ok) throw new Error('Lỗi trích xuất báo giá');
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi trích xuất báo giá');
+      throw new Error(msg);
+    }
     return res.json();
   },
 
@@ -81,7 +105,23 @@ export const api = {
     const res = await fetch(`${API_BASE}/quotes/cross-validate?${params.toString()}`, {
       method: 'POST',
     });
-    if (!res.ok) throw new Error('Lỗi kiểm tra chéo báo giá');
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi kiểm tra chéo báo giá');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async confirmQuote(quoteData: any): Promise<any> {
+    const res = await fetch(`${API_BASE}/quotes/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(quoteData),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi xác nhận snapshot báo giá');
+      throw new Error(msg);
+    }
     return res.json();
   },
 
@@ -92,7 +132,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(candidate),
     });
-    if (!res.ok) throw new Error('Lỗi chấm điểm ngách');
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi chấm điểm ngách');
+      throw new Error(msg);
+    }
     return res.json();
   },
 
@@ -104,8 +147,8 @@ export const api = {
       body: JSON.stringify(plan),
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || 'Lỗi chạy mô phỏng MORPHOS');
+      const msg = await getErrorMessage(res, 'Lỗi chạy mô phỏng MORPHOS');
+      throw new Error(msg);
     }
     return res.json();
   },
@@ -116,7 +159,10 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(plan),
     });
-    if (!res.ok) throw new Error('Lỗi tính đòn bẩy phản thực');
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi tính đòn bẩy phản thực');
+      throw new Error(msg);
+    }
     return res.json();
   },
 
@@ -136,14 +182,8 @@ export const api = {
       body: JSON.stringify({ api_key: apiKey, model_id: modelId }),
     });
     if (!res.ok) {
-      let detail = 'Lỗi cấu hình khóa Gemini';
-      try {
-        const err = await res.json();
-        detail = err.detail || detail;
-      } catch {
-        detail = (await res.text()) || detail;
-      }
-      throw new Error(detail);
+      const msg = await getErrorMessage(res, 'Lỗi cấu hình khóa Gemini');
+      throw new Error(msg);
     }
     return res.json();
   },
@@ -155,8 +195,8 @@ export const api = {
       body: JSON.stringify({ messages, context }),
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || 'Lỗi gửi tin nhắn AI Chatbox');
+      const msg = await getErrorMessage(res, 'Lỗi gửi tin nhắn AI Chatbox');
+      throw new Error(msg);
     }
     return res.json();
   },

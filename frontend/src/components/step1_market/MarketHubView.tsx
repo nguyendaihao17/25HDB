@@ -170,10 +170,28 @@ export const MarketHubView: React.FC = () => {
                   key={c.chunk_id || idx}
                   className="p-4 rounded-xl border border-white/[0.06] bg-obsidian-850/80 dark:bg-obsidian-850/80 light:bg-white text-xs space-y-2 hover:border-emerald-500/30 transition-all"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      [{c.chunk_id || `MKT-00${idx + 1}`}]
-                    </span>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center space-x-1.5 flex-wrap">
+                      <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        [{c.chunk_id || `MKT-00${idx + 1}`}]
+                      </span>
+                      {c.data_label && (
+                        <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border font-semibold ${
+                          c.data_label === 'actual'
+                            ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                            : c.data_label === 'synthetic'
+                            ? 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+                            : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                        }`}>
+                          {c.data_label}
+                        </span>
+                      )}
+                      {c.provenance && (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                          {c.provenance}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[10px] font-mono text-slate-400">
                       RRF: {c.rrf_score.toFixed(4)}
                     </span>

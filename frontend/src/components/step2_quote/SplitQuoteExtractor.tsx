@@ -10,11 +10,10 @@ import {
   Lock,
   Sparkles,
   ArrowRight,
-  Eye,
-  EyeOff,
   Calculator,
   RefreshCw,
-  Edit3,
+  PlusCircle,
+  AlertOctagon,
 } from 'lucide-react';
 
 interface SplitQuoteExtractorProps {
@@ -23,11 +22,11 @@ interface SplitQuoteExtractorProps {
   initialProductName?: string;
 }
 
-const DEFAULT_SAMPLE_QUOTE = `CÔNG TY TNHH SẢN XUẤT BAO BÌ NAM SÀI GÒN
+const SAMPLE_SYNTHETIC_QUOTE = `CÔNG TY TNHH SẢN XUẤT BAO BÌ NAM SÀI GÒN
 Địa chỉ: Lô B2, KCN Hiệp Phước, Nhà Bè, TP. Hồ Chí Minh
 Hotline: 0908 123 456 • Email: baogia@baobinamsaigon.vn
 ------------------------------------------------------------
-BẢNG BÁO GIÁ SẢN XUẤT HỘP CARTON ĐÓNG GÓI TMĐT
+BẢNG BÁO GIÁ SẢN XUẤT HỘP CARTON ĐÓNG GÓI TMĐT (DỮ LIỆU MẪU)
 Kính gửi: Quý Doanh Nghiệp TMĐT
 Ngày báo giá: 10/11/2026 • Số: BG-2026/11-089
 
@@ -44,59 +43,152 @@ Ngày báo giá: 10/11/2026 • Số: BG-2026/11-089
 - Đợt 1 (Ngày 0): Thanh toán đặt cọc 35.000.000 VND (sau khi ký duyệt mẫu)
 - Đợt 2 (Ngày 14): Thanh toán 30.000.000 VND (khi giao hàng tại kho bên mua)`;
 
+interface FieldState {
+  label: string;
+  value: any;
+  confirmed: boolean;
+  confidence: number;
+  snippet: string;
+}
+
 export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   onQuoteConfirmed,
   initialSku,
   initialProductName,
 }) => {
   const { showToast } = useToast();
-  const [rawText, setRawText] = useState<string>(DEFAULT_SAMPLE_QUOTE);
+  // 1. Trạng thái đầu rỗng và chưa xác nhận
+  const [rawText, setRawText] = useState<string>('');
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
+  const [isConfirmingServer, setIsConfirmingServer] = useState<boolean>(false);
   const [maskPii, setMaskPii] = useState<boolean>(true);
   const [hoveredField, setHoveredField] = useState<string | null>(null);
+  const [securityWarnings, setSecurityWarnings] = useState<string[]>([]);
+  const [acceptMismatch, setAcceptMismatch] = useState<boolean>(false);
+  const [quoteId, setQuoteId] = useState<string>(`QUOTE-${Date.now().toString().slice(-6)}`);
+  const [confirmedSnapshotHash, setConfirmedSnapshotHash] = useState<string | null>(null);
 
-  // Field definitions
-  const [fields, setFields] = useState({
-    sku: { label: 'Mã sản phẩm (SKU)', value: initialSku || 'BOX-CARTON-01', confirmed: true, confidence: 99, snippet: 'Mã sản phẩm: BOX-CARTON-01' },
-    product_name: { label: 'Tên sản phẩm', value: initialProductName || 'Hộp bao bì carton sóng E đóng gói TMĐT', confirmed: true, confidence: 98, snippet: 'Tên sản phẩm: Hộp bao bì carton sóng E đóng gói TMĐT' },
-    quantity: { label: 'Số lượng đặt', value: 1000, confirmed: true, confidence: 99, snippet: 'Số lượng đặt hàng: 1.000 hộp' },
-    unit: { label: 'Đơn vị tính', value: 'hộp', confirmed: true, confidence: 97, snippet: 'hộp' },
-    moq: { label: 'Số lượng tối thiểu (MOQ)', value: 1000, confirmed: true, confidence: 99, snippet: 'Số lượng tối thiểu (MOQ): 1.000 hộp' },
-    base_unit_price_vnd: { label: 'Đơn giá (VND)', value: 65000, confirmed: true, confidence: 98, snippet: 'Đơn giá: 65.000 VND/hộp' },
-    quote_valid_until_day: { label: 'Hạn báo giá (Ngày)', value: 7, confirmed: true, confidence: 95, snippet: 'Đến hết Ngày 7' },
+  const [fields, setFields] = useState<Record<string, FieldState>>({
+    sku: { label: 'Mã sản phẩm (SKU)', value: initialSku ?? '', confirmed: false, confidence: 0, snippet: '' },
+    product_name: { label: 'Tên sản phẩm', value: initialProductName ?? '', confirmed: false, confidence: 0, snippet: '' },
+    quantity: { label: 'Số lượng đặt', value: '', confirmed: false, confidence: 0, snippet: '' },
+    unit: { label: 'Đơn vị tính', value: '', confirmed: false, confidence: 0, snippet: '' },
+    moq: { label: 'Số lượng tối thiểu (MOQ)', value: '', confirmed: false, confidence: 0, snippet: '' },
+    base_unit_price_vnd: { label: 'Đơn giá (VND)', value: '', confirmed: false, confidence: 0, snippet: '' },
+    quote_valid_until_day: { label: 'Hạn báo giá (Ngày)', value: '', confirmed: false, confidence: 0, snippet: '' },
   });
 
-  const [paymentSchedule, setPaymentSchedule] = useState([
-    { day: 0, amount_vnd: 35000000, label: 'Đợt 1 Ngày 0: Đặt cọc 35.000.000 VND', snippet: 'Đợt 1 (Ngày 0): Thanh toán đặt cọc 35.000.000 VND' },
-    { day: 14, amount_vnd: 30000000, label: 'Đợt 2 Ngày 14: Giao hàng 30.000.000 VND', snippet: 'Đợt 2 (Ngày 14): Thanh toán 30.000.000 VND' },
-  ]);
-  const [scheduleConfirmed, setScheduleConfirmed] = useState<boolean>(true);
+  const [paymentSchedule, setPaymentSchedule] = useState<Array<{ day: number; amount_vnd: number; label: string; snippet?: string }>>([]);
+  const [scheduleConfirmed, setScheduleConfirmed] = useState<boolean>(false);
 
   // Math Cross-Check
-  const totalMerchandise = Number(fields.quantity.value) * Number(fields.base_unit_price_vnd.value);
-  const totalScheduled = paymentSchedule.reduce((sum, item) => sum + Number(item.amount_vnd), 0);
-  const isMathConsistent = totalMerchandise === totalScheduled;
+  const qtyNum = Number(fields.quantity.value) || 0;
+  const priceNum = Number(fields.base_unit_price_vnd.value) || 0;
+  const totalMerchandise = qtyNum * priceNum;
+  const totalScheduled = paymentSchedule.reduce((sum, item) => sum + (Number(item.amount_vnd) || 0), 0);
+  const hasSchedule = paymentSchedule.length > 0;
+  const isMathConsistent = hasSchedule && totalMerchandise > 0 ? totalMerchandise === totalScheduled : true;
+  const mismatchVnd = Math.abs(totalMerchandise - totalScheduled);
+
+  // 2. Dữ liệu mẫu chỉ nạp qua nút riêng có nhãn synthetic
+  const handleLoadSample = () => {
+    setRawText(SAMPLE_SYNTHETIC_QUOTE);
+    setSecurityWarnings([]);
+    setConfirmedSnapshotHash(null);
+    setAcceptMismatch(false);
+    showToast('Đã nạp văn bản báo giá mẫu (Dữ liệu giả lập - Synthetic). Bấm "Trích Xuất Bằng AI" để bóc tách.', 'info');
+  };
 
   const handleExtract = async () => {
+    if (!rawText.trim()) {
+      showToast('Vui lòng dán nội dung báo giá hoặc bấm "Nạp dữ liệu mẫu" trước.', 'warning');
+      return;
+    }
+
     setIsExtracting(true);
+    setSecurityWarnings([]);
+    setConfirmedSnapshotHash(null);
     try {
       const textToSend = maskPii
         ? rawText.replace(/09\d{8}/g, '[SĐT_ĐÃ_ẨN]').replace(/\S+@\S+\.\S+/g, '[EMAIL_ĐÃ_ẨN]')
         : rawText;
       const res = await api.extractQuote(textToSend);
 
-      // Cập nhật các trường
-      setFields((prev) => ({
-        sku: { ...prev.sku, value: res.fields.sku?.value || prev.sku.value, confirmed: false },
-        product_name: { ...prev.product_name, value: res.fields.product_name?.value || prev.product_name.value, confirmed: false },
-        quantity: { ...prev.quantity, value: res.fields.quantity?.value || prev.quantity.value, confirmed: false },
-        unit: { ...prev.unit, value: res.fields.unit?.value || prev.unit.value, confirmed: false },
-        moq: { ...prev.moq, value: res.fields.moq?.value || prev.moq.value, confirmed: false },
-        base_unit_price_vnd: { ...prev.base_unit_price_vnd, value: res.fields.base_unit_price_vnd?.value || prev.base_unit_price_vnd.value, confirmed: false },
-        quote_valid_until_day: { ...prev.quote_valid_until_day, value: res.fields.quote_valid_until_day?.value || prev.quote_valid_until_day.value, confirmed: false },
-      }));
+      // Hiển thị cảnh báo bảo mật nếu có
+      if (res.security_warnings && res.security_warnings.length > 0) {
+        setSecurityWarnings(res.security_warnings);
+      }
+
+      // 3. Trường không tìm thấy hiển thị "Chưa tìm thấy", dùng ?? thay vì || để không lấy giá trị cũ
+      setFields({
+        sku: {
+          label: 'Mã sản phẩm (SKU)',
+          value: res.fields.sku?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.sku?.confidence_score ?? 0,
+          snippet: res.fields.sku?.source_snippet ?? '',
+        },
+        product_name: {
+          label: 'Tên sản phẩm',
+          value: res.fields.product_name?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.product_name?.confidence_score ?? 0,
+          snippet: res.fields.product_name?.source_snippet ?? '',
+        },
+        quantity: {
+          label: 'Số lượng đặt',
+          value: res.fields.quantity?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.quantity?.confidence_score ?? 0,
+          snippet: res.fields.quantity?.source_snippet ?? '',
+        },
+        unit: {
+          label: 'Đơn vị tính',
+          value: res.fields.unit?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.unit?.confidence_score ?? 0,
+          snippet: res.fields.unit?.source_snippet ?? '',
+        },
+        moq: {
+          label: 'Số lượng tối thiểu (MOQ)',
+          value: res.fields.moq?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.moq?.confidence_score ?? 0,
+          snippet: res.fields.moq?.source_snippet ?? '',
+        },
+        base_unit_price_vnd: {
+          label: 'Đơn giá (VND)',
+          value: res.fields.base_unit_price_vnd?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.base_unit_price_vnd?.confidence_score ?? 0,
+          snippet: res.fields.base_unit_price_vnd?.source_snippet ?? '',
+        },
+        quote_valid_until_day: {
+          label: 'Hạn báo giá (Ngày)',
+          value: res.fields.quote_valid_until_day?.value ?? '',
+          confirmed: false,
+          confidence: res.fields.quote_valid_until_day?.confidence_score ?? 0,
+          snippet: res.fields.quote_valid_until_day?.source_snippet ?? '',
+        },
+      });
+
+      // Lịch thanh toán
+      const rawSchedule = res.fields.payment_schedule?.value;
+      if (Array.isArray(rawSchedule) && rawSchedule.length > 0) {
+        setPaymentSchedule(
+          rawSchedule.map((item: any, idx: number) => ({
+            day: item.day ?? 0,
+            amount_vnd: item.amount_vnd ?? 0,
+            label: item.label ?? `Đợt ${idx + 1}`,
+            snippet: item.source_snippet ?? '',
+          }))
+        );
+      } else {
+        setPaymentSchedule([]);
+      }
       setScheduleConfirmed(false);
-      showToast('AI đã trích xuất các trường. Vui lòng kiểm tra và xác nhận từng trường.', 'info');
+
+      showToast('Đã trích xuất các trường. Vui lòng kiểm tra và xác nhận từng trường.', 'info');
     } catch (err: any) {
       showToast(`Lỗi trích xuất: ${err.message}`, 'error');
     } finally {
@@ -104,59 +196,101 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     }
   };
 
-  const allConfirmed =
-    Object.values(fields).every((f) => f.confirmed) && scheduleConfirmed;
+  const allFieldsConfirmed =
+    Object.values(fields).every((f) => f.confirmed && f.value !== '' && f.value !== null) &&
+    scheduleConfirmed &&
+    paymentSchedule.length > 0;
+
+  // Lệch số học chặn nút chuyển trừ khi người dùng đánh dấu chấp nhận rõ ràng
+  const canProceedTransfer = allFieldsConfirmed && (isMathConsistent || acceptMismatch);
 
   const handleConfirmAll = () => {
     setFields((prev) => {
       const updated: any = {};
       Object.keys(prev).forEach((k) => {
-        updated[k] = { ...prev[k as keyof typeof prev], confirmed: true };
+        updated[k] = { ...prev[k], confirmed: true };
       });
       return updated;
     });
-    setScheduleConfirmed(true);
-    showToast('Đã xác nhận toàn bộ các trường báo giá!', 'success');
+    if (paymentSchedule.length > 0) {
+      setScheduleConfirmed(true);
+    }
+    showToast('Đã đánh dấu xác nhận toàn bộ các trường báo giá!', 'success');
   };
 
-  const handleTransfer = () => {
-    if (!allConfirmed) {
-      showToast('Vui lòng tích xác nhận đầy đủ tất cả các trường báo giá trước khi tiếp tục.', 'warning');
+  // 4. Cờ xác nhận lấy từ POST /quotes/confirm
+  const handleTransfer = async () => {
+    if (!canProceedTransfer) {
+      if (!isMathConsistent && !acceptMismatch) {
+        showToast('Tổng tiền hàng không khớp lịch trả! Bạn phải xác nhận chấp nhận chênh lệch trước khi tiếp tục.', 'error');
+      } else {
+        showToast('Vui lòng kiểm tra và tích xác nhận đầy đủ tất cả các trường báo giá.', 'warning');
+      }
       return;
     }
 
-    if (onQuoteConfirmed) {
-      onQuoteConfirmed({
-        sku: fields.sku.value,
-        product_name: fields.product_name.value,
+    setIsConfirmingServer(true);
+    try {
+      const confirmPayload = {
+        quote_id: quoteId,
+        sku: String(fields.sku.value).trim(),
+        product_name: String(fields.product_name.value).trim(),
         quantity: Number(fields.quantity.value),
-        unit: fields.unit.value,
+        unit: String(fields.unit.value).trim() || 'hộp',
         moq: Number(fields.moq.value),
         base_unit_price_vnd: Number(fields.base_unit_price_vnd.value),
         quote_valid_until_day: Number(fields.quote_valid_until_day.value),
         payment_schedule: paymentSchedule.map((p) => ({
-          day: p.day,
-          amount_vnd: p.amount_vnd,
+          day: Number(p.day),
+          amount_vnd: Number(p.amount_vnd),
           label: p.label,
         })),
-        all_required_fields_confirmed: true,
-      });
-      showToast('Đã chuyển toàn bộ dữ liệu báo giá vào Động cơ MORPHOS!', 'success');
+      };
+
+      // Gửi snapshot lên server lưu trữ HITL
+      const serverConfirmRes = await api.confirmQuote(confirmPayload);
+      setConfirmedSnapshotHash(serverConfirmRes.content_hash);
+
+      if (onQuoteConfirmed) {
+        onQuoteConfirmed({
+          ...confirmPayload,
+          quote_id: quoteId,
+          content_hash: serverConfirmRes.content_hash,
+          all_required_fields_confirmed: serverConfirmRes.status === 'CONFIRMED',
+        });
+      }
+
+      showToast(`Báo giá ${quoteId} đã được server xác thực snapshot (hash: ${serverConfirmRes.content_hash.slice(0, 8)}) và nạp vào MORPHOS!`, 'success');
+    } catch (err: any) {
+      showToast(`Lỗi xác nhận snapshot: ${err.message}`, 'error');
+    } finally {
+      setIsConfirmingServer(false);
     }
   };
 
   return (
     <div className="space-y-4">
-      {/* Top Banner Notice */}
+      {/* Top Banner Notice & Actions */}
       <div className="p-4 rounded-xl border border-white/[0.06] bg-obsidian-850/80 dark:bg-obsidian-850/80 light:bg-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
         <div className="flex items-center space-x-2.5">
           <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="text-slate-300 dark:text-slate-300 light:text-slate-700">
-            <strong>Nguyên tắc Human-in-the-Loop:</strong> AI chỉ đọc & đề xuất giá trị. Doanh nghiệp bắt buộc phải kiểm tra và tích xác nhận trước khi MORPHOS tính toán.
+            <strong>Nguyên tắc Human-in-the-Loop:</strong> AI chỉ đọc & đề xuất. Doanh nghiệp bắt buộc kiểm tra và xác nhận snapshot lên server trước khi MORPHOS tính toán.
           </span>
         </div>
 
-        <div className="flex items-center space-x-3 shrink-0">
+        <div className="flex items-center space-x-2.5 shrink-0 flex-wrap">
+          {/* Nút nạp dữ liệu mẫu synthetic */}
+          <button
+            onClick={handleLoadSample}
+            type="button"
+            className="px-3 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold text-xs transition-colors flex items-center space-x-1 cursor-pointer"
+          >
+            <PlusCircle className="w-3.5 h-3.5" />
+            <span>Nạp Dữ Liệu Mẫu</span>
+            <span className="text-[9px] px-1 py-0.2 rounded bg-purple-500/20 text-purple-200 uppercase font-mono">Synthetic</span>
+          </button>
+
           <label className="flex items-center space-x-1.5 cursor-pointer text-slate-400 hover:text-slate-200">
             <input
               type="checkbox"
@@ -164,12 +298,12 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
               onChange={(e) => setMaskPii(e.target.checked)}
               className="accent-indigo-500 rounded cursor-pointer"
             />
-            <span className="text-[11px]">Ẩn SĐT/Email (Bảo mật PII)</span>
+            <span className="text-[11px]">Ẩn SĐT/Email</span>
           </label>
 
           <button
             onClick={handleExtract}
-            disabled={isExtracting}
+            disabled={isExtracting || !rawText.trim()}
             className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors flex items-center space-x-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -177,6 +311,21 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Cảnh báo bảo mật / Prompt injection warnings */}
+      {securityWarnings.length > 0 && (
+        <div className="p-3.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-300 text-xs flex items-start space-x-2.5">
+          <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <span className="font-bold">Cảnh báo an toàn dữ liệu đầu vào (Prompt Injection):</span>
+            <ul className="list-disc list-inside text-[11px] text-rose-200 space-y-0.5">
+              {securityWarnings.map((w, idx) => (
+                <li key={idx}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {/* Split Screen 50/50 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -186,49 +335,28 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
             <div className="flex items-center space-x-2">
               <FileText className="w-4 h-4 text-amber-400" />
               <h3 className="text-xs font-bold text-white dark:text-white light:text-slate-900 uppercase tracking-wide">
-                1. Văn Bản Báo Giá Gốc Từ Xưởng Sản Xuất
+                1. Văn Bản Báo Giá Gốc Từ Nhà Cung Cấp
               </h3>
             </div>
             <span className="text-[10px] text-slate-400 font-mono">
-              Hover trường bên phải để soi nguồn
+              Hover trường để xem đoạn trích
             </span>
           </div>
 
-          <div className="flex-1 min-h-[360px] p-4 rounded-xl bg-obsidian-950/80 dark:bg-obsidian-950/80 light:bg-slate-50 border border-white/[0.06] light:border-slate-300 font-mono text-[11px] leading-relaxed text-slate-300 dark:text-slate-300 light:text-slate-800 whitespace-pre-wrap overflow-y-auto max-h-[500px]">
-            {rawText.split('\n').map((line, idx) => {
-              // Kiểm tra xem dòng này có khớp với trường đang hover không
-              const isHighlighted =
-                hoveredField &&
-                ((hoveredField === 'sku' && line.includes('BOX-CARTON-01')) ||
-                  (hoveredField === 'product_name' && line.includes('sóng E')) ||
-                  (hoveredField === 'quantity' && line.includes('1.000 hộp')) ||
-                  (hoveredField === 'moq' && line.includes('MOQ')) ||
-                  (hoveredField === 'base_unit_price_vnd' && line.includes('65.000 VND')) ||
-                  (hoveredField === 'quote_valid_until_day' && line.includes('Ngày 7')) ||
-                  (hoveredField === 'payment_schedule' && (line.includes('Đợt 1') || line.includes('Đợt 2'))));
-
-              return (
-                <div
-                  key={idx}
-                  className={`py-0.5 px-1 rounded transition-all duration-150 ${
-                    isHighlighted
-                      ? 'bg-amber-400/25 text-amber-200 border border-amber-400/50 shadow-sm font-semibold'
-                      : ''
-                  }`}
-                >
-                  {line}
-                </div>
-              );
-            })}
-          </div>
+          <textarea
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            placeholder="Dán toàn bộ nội dung văn bản báo giá từ nhà cung cấp vào đây, hoặc bấm 'Nạp Dữ Liệu Mẫu' ở trên..."
+            className="flex-1 min-h-[360px] p-4 rounded-xl bg-obsidian-950/80 dark:bg-obsidian-950/80 light:bg-slate-50 border border-white/[0.06] light:border-slate-300 font-mono text-[11px] leading-relaxed text-slate-300 dark:text-slate-300 light:text-slate-800 resize-none focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          />
 
           <div className="text-[11px] text-slate-500 pt-1 flex items-center justify-between">
-            <span>Xưởng Bao Bì Nam Sài Gòn • TP.HCM</span>
-            <span className="text-[10px] text-emerald-400">✓ Đã xác thực lớp ký tự số hóa</span>
+            <span>Độ dài văn bản: {rawText.length.toLocaleString()} ký tự</span>
+            <span className="text-[10px] text-emerald-400">✓ Giới hạn an toàn &lt; 20.000 ký tự</span>
           </div>
         </div>
 
-        {/* NỬA PHẢI (50%): BẢNG 7 TRƯỜNG AI TRÍCH XUẤT */}
+        {/* NỬA PHẢI (50%): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
         <div className="p-5 rounded-2xl border glass-panel-dark dark:glass-panel-dark light:glass-panel-light flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 mb-3">
@@ -247,10 +375,12 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
               </button>
             </div>
 
-            {/* Fields List */}
+            {/* Danh sách trường */}
             <div className="space-y-2.5">
               {Object.entries(fields).map(([key, f]) => {
                 const isHovered = hoveredField === key;
+                const isNotFound = f.value === '' || f.value === null;
+
                 return (
                   <div
                     key={key}
@@ -261,41 +391,54 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                         ? 'border-amber-400/50 bg-amber-500/[0.06]'
                         : f.confirmed
                         ? 'border-emerald-500/30 bg-emerald-500/[0.03]'
+                        : isNotFound
+                        ? 'border-rose-500/20 bg-rose-500/[0.02]'
                         : 'border-white/[0.06] bg-obsidian-900/50'
                     }`}
                   >
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center space-x-2">
                         <span className="text-slate-400 text-[11px] font-medium">{f.label}</span>
-                        <span className="text-[9px] font-mono px-1 rounded bg-white/10 text-slate-300">
-                          {f.confidence}% tin cậy
-                        </span>
+                        {f.confidence > 0 && (
+                          <span className="text-[9px] font-mono px-1 rounded bg-white/10 text-slate-300">
+                            {f.confidence}% tin cậy
+                          </span>
+                        )}
+                        {f.snippet && (
+                          <span className="text-[10px] text-amber-300/70 truncate max-w-[140px]" title={f.snippet}>
+                            "{f.snippet}"
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-0.5">
                         <input
                           type={typeof f.value === 'number' ? 'number' : 'text'}
-                          value={f.value}
+                          value={isNotFound ? '' : f.value}
+                          placeholder="Chưa tìm thấy"
                           onChange={(e) => {
                             const val = typeof f.value === 'number' ? Number(e.target.value) : e.target.value;
-                            setFields((prev: any) => ({
+                            setFields((prev) => ({
                               ...prev,
                               [key]: { ...prev[key], value: val, confirmed: false },
                             }));
                           }}
-                          className="bg-transparent font-mono font-bold text-slate-100 dark:text-slate-100 light:text-slate-900 focus:outline-none focus:bg-white/10 px-1 rounded w-full text-xs"
+                          className={`bg-transparent font-mono font-bold px-1 rounded w-full text-xs focus:outline-none focus:bg-white/10 ${
+                            isNotFound ? 'text-rose-400 italic' : 'text-slate-100 dark:text-slate-100 light:text-slate-900'
+                          }`}
                         />
                       </div>
                     </div>
 
                     <button
                       onClick={() =>
-                        setFields((prev: any) => ({
+                        setFields((prev) => ({
                           ...prev,
                           [key]: { ...prev[key], confirmed: !prev[key].confirmed },
                         }))
                       }
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition-all cursor-pointer ${
+                      disabled={isNotFound}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                         f.confirmed
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                           : 'bg-white/5 text-slate-400 hover:text-white border border-white/10'
@@ -321,10 +464,13 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400 text-[11px] font-medium">Lịch thanh toán (2 đợt)</span>
+                  <span className="text-slate-400 text-[11px] font-medium">
+                    Lịch thanh toán ({paymentSchedule.length} đợt)
+                  </span>
                   <button
                     onClick={() => setScheduleConfirmed(!scheduleConfirmed)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition-all cursor-pointer ${
+                    disabled={paymentSchedule.length === 0}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       scheduleConfirmed
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                         : 'bg-white/5 text-slate-400 hover:text-white border border-white/10'
@@ -335,51 +481,87 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                   </button>
                 </div>
 
-                <div className="space-y-1 font-mono text-[11px]">
-                  {paymentSchedule.map((p, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-slate-300 px-1 py-0.5 bg-white/[0.02] rounded">
-                      <span>{p.label}</span>
-                      <span className="font-bold tabular-nums">{p.amount_vnd.toLocaleString()} VND</span>
-                    </div>
-                  ))}
-                </div>
+                {paymentSchedule.length === 0 ? (
+                  <div className="text-slate-500 italic text-[11px] py-1">Chưa tìm thấy lịch thanh toán</div>
+                ) : (
+                  <div className="space-y-1 font-mono text-[11px]">
+                    {paymentSchedule.map((p, idx) => (
+                      <div key={idx} className="flex justify-between items-center text-slate-300 px-1 py-0.5 bg-white/[0.02] rounded">
+                        <span>{p.label} (Ngày {p.day})</span>
+                        <span className="font-bold tabular-nums">{(p.amount_vnd || 0).toLocaleString()} VND</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Arithmetic Cross-Check Validator */}
             <div
-              className={`p-3 rounded-xl border text-xs flex items-center justify-between font-mono mt-3 ${
+              className={`p-3 rounded-xl border text-xs flex flex-col space-y-2 font-mono mt-3 ${
                 isMathConsistent
                   ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
                   : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
               }`}
             >
-              <div className="flex items-center space-x-2">
-                <Calculator className="w-4 h-4" />
-                <span className="font-sans text-[11px]">
-                  {isMathConsistent
-                    ? 'Đối chiếu khớp số học: Tiền hàng = Lịch trả'
-                    : 'Lệch số học: Tổng lịch trả không khớp tiền hàng'}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-2">
+                  <Calculator className="w-4 h-4" />
+                  <span className="font-sans text-[11px]">
+                    {isMathConsistent
+                      ? 'Đối chiếu khớp số học: Tiền hàng = Lịch trả'
+                      : `Cảnh báo lệch số học: Chênh lệch ${mismatchVnd.toLocaleString()} VND`}
+                  </span>
+                </div>
+                <span className="font-bold tabular-nums">
+                  {totalScheduled.toLocaleString()} / {totalMerchandise.toLocaleString()} VND
                 </span>
               </div>
-              <span className="font-bold tabular-nums">
-                {totalScheduled.toLocaleString()} / {totalMerchandise.toLocaleString()} VND
-              </span>
+
+              {/* 5. Cảnh báo lệch tổng chặn nút chuyển trừ khi người dùng xác nhận rõ */}
+              {!isMathConsistent && (
+                <div className="pt-1 border-t border-rose-500/20 flex items-center space-x-2 font-sans text-[11px]">
+                  <input
+                    type="checkbox"
+                    id="accept-mismatch"
+                    checked={acceptMismatch}
+                    onChange={(e) => setAcceptMismatch(e.target.checked)}
+                    className="accent-rose-500 rounded cursor-pointer"
+                  />
+                  <label htmlFor="accept-mismatch" className="cursor-pointer text-rose-200">
+                    Tôi đã kiểm tra và xác nhận chấp nhận khoản lệch số học này (sẽ ghi chú vào MORPHOS).
+                  </label>
+                </div>
+              )}
             </div>
+
+            {confirmedSnapshotHash && (
+              <div className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 p-2 rounded-lg border border-emerald-500/20 mt-2">
+                ✓ Snapshot xác thực server: <span className="font-bold">{confirmedSnapshotHash.slice(0, 16)}...</span>
+              </div>
+            )}
           </div>
 
           {/* Action Button: Chuyển sang MORPHOS */}
           <div className="pt-2">
             <button
               onClick={handleTransfer}
-              disabled={!allConfirmed}
+              disabled={!canProceedTransfer || isConfirmingServer}
               className={`w-full py-3 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center space-x-2 shadow-lg cursor-pointer ${
-                allConfirmed
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 ring-2 ring-emerald-500/50 animate-pulse'
+                canProceedTransfer
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 ring-2 ring-emerald-500/50'
                   : 'bg-slate-800 text-slate-500 border border-white/5 cursor-not-allowed'
               }`}
             >
-              <span>{allConfirmed ? 'Nạp vào MORPHOS Thẩm Định Dòng Tiền' : 'Cần Xác Nhận 100% Trường Báo Giá Trước'}</span>
+              <span>
+                {isConfirmingServer
+                  ? 'Đang lưu snapshot xác nhận...'
+                  : canProceedTransfer
+                  ? 'Xác Nhận Snapshot & Nạp Vào MORPHOS'
+                  : !allFieldsConfirmed
+                  ? 'Cần Xác Nhận 100% Trường Trước'
+                  : 'Cần Xác Nhận Chấp Nhận Lệch Số Học'}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

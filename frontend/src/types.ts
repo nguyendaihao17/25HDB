@@ -31,6 +31,8 @@ export interface Citation {
   access_date: string;
   snippet: string;
   claim_supported: string;
+  data_label?: string;
+  provenance?: string;
 }
 
 export interface RAGChunkMatch {
@@ -42,6 +44,8 @@ export interface RAGChunkMatch {
   bm25_rank?: number;
   vector_rank?: number;
   rrf_score: number;
+  data_label?: string;
+  provenance?: string;
 }
 
 export interface RAGQueryResponse {
@@ -60,6 +64,7 @@ export interface ExtractedField {
   source_snippet: string;
   confirmed: boolean;
   required: boolean;
+  confidence_score?: number;
 }
 
 export interface QuoteCrossCheckResult {

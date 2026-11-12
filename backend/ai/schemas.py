@@ -72,6 +72,8 @@ class RAGChunkMatch(BaseModel):
     bm25_rank: Optional[int] = None
     vector_rank: Optional[int] = None
     rrf_score: float
+    data_label: Optional[str] = "assumption"
+    provenance: Optional[str] = "user_upload"
 
 
 class RAGQueryRequest(BaseModel):

@@ -459,6 +459,8 @@ def query_rag(request: RAGQueryRequest):
             bm25_rank=c.get("bm25_rank"),
             vector_rank=c.get("vector_rank"),
             rrf_score=c["rrf_score"],
+            data_label=c.get("data_label", "assumption"),
+            provenance=c.get("provenance", "user_upload"),
         )
         for c in chunks
     ]

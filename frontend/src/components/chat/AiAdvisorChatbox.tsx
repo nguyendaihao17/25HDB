@@ -78,9 +78,20 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [chatStatus, setChatStatus] = useState<'DEMO' | 'FALLBACK' | 'GEMINI LIVE' | 'BLOCKED'>(
+    health?.state === 'CONNECTION_VERIFIED' ? 'GEMINI LIVE' : 'DEMO'
+  );
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (health?.state === 'CONNECTION_VERIFIED') {
+      setChatStatus('GEMINI LIVE');
+    } else {
+      setChatStatus('DEMO');
+    }
+  }, [health?.state]);
 
   useEffect(() => {
     if (isOpen) {
@@ -100,6 +111,16 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
     try {
       const res = await api.sendChatMessage(updatedMessages, currentContext);
+      if (res.status === 'SUCCESS_GEMINI_LIVE') {
+        setChatStatus('GEMINI LIVE');
+      } else if (res.status === 'FALLBACK_EXPERT_ENGINE') {
+        setChatStatus('FALLBACK');
+      } else if (res.status === 'BLOCKED_BY_GUARDRAIL') {
+        setChatStatus('BLOCKED');
+      } else {
+        setChatStatus('DEMO');
+      }
+
       setMessages([
         ...updatedMessages,
         { role: 'assistant', content: res.reply || 'Không có phản hồi từ trợ lý.' },
@@ -188,23 +209,36 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                     <span className="text-xs font-bold text-white dark:text-white light:text-slate-900">
                       VIETBIZ Advisor
                     </span>
-                    <span
-                      className={`inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-mono font-bold ${
-                        isVerified
-                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                          : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                      }`}
-                    >
-                      {health?.model_id || 'gemini-2.5-flash-lite'}
-                    </span>
+                    {/* Status Badge: DEMO / FALLBACK / GEMINI LIVE / BLOCKED */}
+                    {chatStatus === 'GEMINI LIVE' && (
+                      <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span>GEMINI LIVE</span>
+                      </span>
+                    )}
+                    {chatStatus === 'DEMO' && (
+                      <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                        <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+                        <span>DEMO</span>
+                      </span>
+                    )}
+                    {chatStatus === 'FALLBACK' && (
+                      <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-bounce" />
+                        <span>FALLBACK</span>
+                      </span>
+                    )}
+                    {chatStatus === 'BLOCKED' && (
+                      <span className="inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                        <span>BLOCKED</span>
+                      </span>
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-400 flex items-center space-x-1.5">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isVerified ? 'bg-emerald-400' : 'bg-amber-400'
-                      }`}
-                    />
-                    <span>{isVerified ? 'Đã kết nối Gemini Live' : 'Chế độ Cố vấn Nội bộ'}</span>
+                    <span className="font-mono text-[9px] text-slate-500">
+                      {health?.model_id || 'gemini-2.5-flash-lite'}
+                    </span>
                   </div>
                 </div>
               </div>
