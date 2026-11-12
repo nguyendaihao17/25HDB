@@ -12,6 +12,8 @@ import {
 } from 'recharts';
 import { Layers, ShieldCheck, AlertTriangle, ArrowUpDown } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { Card } from '../common/Card';
+import { formatVnd, formatCompactVnd } from '../../utils/formatters';
 
 interface InflowFeasibilityChartProps {
   paymentSchedule: Array<{ day: number; amount_vnd: number; label: string }>;
@@ -93,87 +95,95 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
   };
 
   return (
-    <div className="p-6 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 space-y-4 shadow-fintech">
+    <Card className="space-y-4">
       {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
         <div>
           <div className="flex items-center space-x-2">
-            <span className="p-1.5 rounded-lg bg-teal-500/15 text-teal-700 dark:text-teal-400 border border-teal-500/20">
+            <span className="p-1.5 rounded-lg bg-primary/10 text-primary">
               <Layers className="w-4 h-4" />
             </span>
-            <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 uppercase">
+            <h3 className="text-body font-semibold tracking-tight text-fg uppercase">
               Ma Trận Khả Thi Dòng Tiền Thu Về (Cash Inflow Feasibility)
             </h3>
           </div>
-          <p className="text-sm font-normal text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+          <p className="text-caption text-muted mt-1 leading-relaxed">
             Kiểm tra mức độ nhạy cảm của phương án mua hàng trước hai rủi ro thực tế: Khoản thu bị trễ ngày và Tỷ lệ thu hồi không trọn vẹn.
           </p>
         </div>
 
         {/* Dynamic Sliders Quick Controls */}
-        <div className="flex items-center space-x-3 shrink-0 text-xs">
-          <div className="flex items-center space-x-1.5 bg-slate-100 dark:bg-[#080C12] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Tỷ lệ thu:</span>
+        <div className="flex items-center space-x-3 shrink-0 text-caption">
+          <div className="flex items-center space-x-1.5 bg-bg px-3 py-1.5 rounded-card border border-border">
+            <label htmlFor="feasibility-rate-select" className="text-caption text-muted font-medium cursor-pointer">
+              Tỷ lệ thu:
+            </label>
             <select
+              id="feasibility-rate-select"
+              aria-label="Chọn tỷ lệ thu hồi tiền hàng"
               value={realizationRate}
               onChange={(e) => setRealizationRate(Number(e.target.value))}
-              className="bg-transparent font-semibold text-emerald-700 dark:text-emerald-400 outline-none text-xs cursor-pointer"
+              className="bg-transparent font-semibold text-primary outline-none text-caption cursor-pointer rounded"
             >
-              <option value={100} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">100% (Chuẩn)</option>
-              <option value={80} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">80% (TC-03)</option>
-              <option value={60} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">60% (Căng thẳng)</option>
-              <option value={40} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">40% (Bi quan)</option>
+              <option value={100} className="bg-surface text-fg">100% (Chuẩn)</option>
+              <option value={80} className="bg-surface text-fg">80% (TC-03)</option>
+              <option value={60} className="bg-surface text-fg">60% (Căng thẳng)</option>
+              <option value={40} className="bg-surface text-fg">40% (Bi quan)</option>
             </select>
           </div>
 
-          <div className="flex items-center space-x-1.5 bg-slate-100 dark:bg-[#080C12] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Trễ ngày:</span>
+          <div className="flex items-center space-x-1.5 bg-bg px-3 py-1.5 rounded-card border border-border">
+            <label htmlFor="feasibility-delay-select" className="text-caption text-muted font-medium cursor-pointer">
+              Trễ ngày:
+            </label>
             <select
+              id="feasibility-delay-select"
+              aria-label="Chọn số ngày chậm trễ thanh toán"
               value={delayDays}
               onChange={(e) => setDelayDays(Number(e.target.value))}
-              className="bg-transparent font-semibold text-amber-700 dark:text-amber-400 outline-none text-xs cursor-pointer"
+              className="bg-transparent font-semibold text-warning outline-none text-caption cursor-pointer rounded"
             >
-              <option value={0} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">0 ngày (Đúng hạn)</option>
-              <option value={7} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">+7 ngày (Trễ 1 tuần)</option>
-              <option value={14} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">+14 ngày (Trễ 2 tuần)</option>
+              <option value={0} className="bg-surface text-fg">0 ngày (Đúng hạn)</option>
+              <option value={7} className="bg-surface text-fg">+7 ngày (Trễ 1 tuần)</option>
+              <option value={14} className="bg-surface text-fg">+14 ngày (Trễ 2 tuần)</option>
             </select>
           </div>
         </div>
       </div>
 
-      {/* Composed Chart with explicit wrapper min-height 280px */}
+      {/* Composed Chart */}
       <div className="w-full h-[280px] min-h-[280px]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} vertical={false} />
-            <XAxis dataKey="name" tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }} axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }} />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }} axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }} />
             <YAxis
               yAxisId="left"
-              tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }}
-              tickFormatter={(v) => `${(v / 1000000).toFixed(0)}M`}
+              tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }}
+              tickFormatter={(v) => formatCompactVnd(v)}
               axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }}
             />
             <YAxis
               yAxisId="right"
               orientation="right"
-              tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }}
-              tickFormatter={(v) => `${(v / 1000000).toFixed(0)}M`}
+              tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }}
+              tickFormatter={(v) => formatCompactVnd(v)}
               axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }}
             />
             <Tooltip
               content={({ active, payload, label }) => {
                 if (!active || !payload || !payload.length) return null;
                 return (
-                  <div className="p-3 bg-white dark:bg-[#0F1622] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl backdrop-blur-md text-xs space-y-1.5">
-                    <p className="font-bold text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800 pb-1">{label}</p>
+                  <div className="p-3 bg-surface border border-border rounded-card shadow-lg text-caption space-y-1.5">
+                    <p className="font-semibold text-fg border-b border-border pb-1">{label}</p>
                     {payload.map((entry, idx) => (
                       <div key={idx} className="flex items-center justify-between space-x-3">
-                        <span className="text-slate-600 dark:text-slate-400 text-[11px] flex items-center space-x-1.5">
+                        <span className="text-muted text-caption flex items-center space-x-1.5">
                           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
                           <span>{entry.name === 'outflowVnd' ? 'Chi trả NCC' : entry.name === 'inflowVnd' ? 'Thu dự kiến' : 'Số dư tích lũy'}</span>
                         </span>
-                        <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white">
-                          {Number(entry.value).toLocaleString()} VND
+                        <span className="font-mono tabular-nums font-semibold text-fg">
+                          {formatVnd(Number(entry.value))}
                         </span>
                       </div>
                     ))}
@@ -189,17 +199,17 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
                   ? 'Tiền Thu Dự Kiến Về Tài Khoản'
                   : 'Số Dư Tiền Mặt Sau Cùng'
               }
-              wrapperStyle={{ fontSize: 11, paddingTop: 10 }}
+              wrapperStyle={{ fontSize: 12, paddingTop: 10 }}
             />
-            <Bar yAxisId="left" dataKey="outflowVnd" fill="#F43F5E" radius={[4, 4, 0, 0]} maxBarSize={28} />
-            <Bar yAxisId="left" dataKey="inflowVnd" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={28} />
+            <Bar yAxisId="left" dataKey="outflowVnd" fill="#EF4444" radius={[4, 4, 0, 0]} maxBarSize={28} />
+            <Bar yAxisId="left" dataKey="inflowVnd" fill="#047857" radius={[4, 4, 0, 0]} maxBarSize={28} />
             <Line
               yAxisId="right"
               type="monotone"
               dataKey="netBalanceVnd"
               stroke="#047857"
               strokeWidth={2.5}
-              dot={{ r: 4, fill: '#047857' }}
+              dot={{ r: 3.5, fill: '#047857' }}
             />
           </ComposedChart>
         </ResponsiveContainer>
@@ -207,15 +217,15 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
 
       {/* Stress Test Matrix */}
       <div className="pt-2">
-        <div className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide mb-2 flex items-center space-x-1.5">
-          <ArrowUpDown className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-          <span>Ma Trận Độ Nhạy Thử Tải (Stress Test Feasibility Matrix):</span>
+        <div className="text-caption font-semibold text-fg uppercase tracking-wide mb-2 flex items-center space-x-1.5">
+          <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
+          <span>Ma Trận Độ Nhạy Thử Tải (Stress Test Matrix):</span>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-          <table className="w-full text-xs text-center border-collapse">
+        <div className="overflow-x-auto rounded-card border border-border">
+          <table className="w-full text-caption text-center border-collapse">
             <thead>
-              <tr className="bg-slate-100 text-slate-700 dark:bg-[#080C12] dark:text-slate-300 border-b border-slate-200 dark:border-slate-800 font-mono text-[11px]">
+              <tr className="bg-bg text-muted border-b border-border font-mono text-caption">
                 <th className="py-2.5 px-3 text-left">Tỷ lệ thu \ Trễ hạn</th>
                 {delayOptions.map((d) => (
                   <th key={d} className="py-2.5 px-3">
@@ -224,42 +234,54 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-[11px]">
+            <tbody className="divide-y divide-border font-mono text-caption">
               {rateOptions.map((r) => (
-                <tr key={r} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="py-2.5 px-3 text-left font-bold text-slate-800 dark:text-slate-200">
+                <tr key={r} className="hover:bg-bg/60 transition-colors">
+                  <td className="py-2.5 px-3 text-left font-semibold text-fg">
                     Thu {r}%
                   </td>
                   {delayOptions.map((d) => {
                     const sc = evaluateScenario(r, d);
                     const isSelected = r === realizationRate && d === delayDays;
+                    const isPositive = sc.endingBalance >= 0;
+
                     return (
                       <td
                         key={d}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Kịch bản: Thu ${r}%, Trễ ${d} ngày. Kết quả: ${sc.isFeasible ? 'An toàn' : 'Âm quỹ'}`}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setRealizationRate(r);
+                            setDelayDays(d);
+                          }
+                        }}
                         onClick={() => {
                           setRealizationRate(r);
                           setDelayDays(d);
                         }}
-                        className={`py-2.5 px-3 cursor-pointer transition-all ${
-                          isSelected ? 'ring-2 ring-emerald-500 rounded-lg' : ''
+                        className={`py-2 px-3 cursor-pointer transition-all ${
+                          isSelected ? 'ring-2 ring-primary bg-primary/10' : ''
                         }`}
                       >
                         <span
-                          className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[10px] font-bold border ${
+                          className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-caption font-semibold border transition-transform hover:scale-105 ${
                             sc.isFeasible
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                              ? 'bg-success/15 text-success border-success/30'
+                              : 'bg-danger/15 text-danger border-danger/30'
                           }`}
                         >
                           {sc.isFeasible ? (
                             <>
-                              <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                              <span>An toàn (+{(sc.endingBalance / 1000000).toFixed(1)}M)</span>
+                              <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
+                              <span>{isPositive ? '+' : ''}{formatCompactVnd(sc.endingBalance)}</span>
                             </>
                           ) : (
                             <>
-                              <AlertTriangle className="w-3 h-3 text-rose-600 dark:text-rose-400" />
-                              <span>Âm quỹ (Thâm hụt)</span>
+                              <AlertTriangle className="w-3.5 h-3.5 text-danger shrink-0" />
+                              <span>Âm quỹ ({formatCompactVnd(sc.endingBalance)})</span>
                             </>
                           )}
                         </span>
@@ -271,7 +293,23 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Legend */}
+        <div className="flex items-center space-x-4 pt-2 text-[11px] text-muted">
+          <span className="flex items-center space-x-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-success/80" />
+            <span>Dòng tiền an toàn</span>
+          </span>
+          <span className="flex items-center space-x-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-danger/80" />
+            <span>Âm quỹ tiền mặt</span>
+          </span>
+          <span className="flex items-center space-x-1.5">
+            <span className="w-2.5 h-2.5 rounded border border-primary ring-1 ring-primary" />
+            <span>Kịch bản đang chọn</span>
+          </span>
+        </div>
       </div>
-    </div>
+    </Card>
   );
 };

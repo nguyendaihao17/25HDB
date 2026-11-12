@@ -12,6 +12,9 @@ import {
 import { ImplicitCapitalAnalysis } from '../../types';
 import { Scale, AlertCircle } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { Card } from '../common/Card';
+import { EmptyState } from '../common/EmptyState';
+import { formatPct } from '../../utils/formatters';
 
 interface ImplicitCapitalChartProps {
   analysis?: ImplicitCapitalAnalysis | null;
@@ -21,68 +24,100 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  // Fallback or actual analysis data
-  const data = analysis || {
-    trade_credit_implied_annual_rate_pct: 121.67,
-    bank_annual_rate_pct: 15.0,
-    deferred_is_more_expensive_than_bank: true,
-    summary:
-      'Lãi suất tín dụng thương mại quy đổi từ xưởng là 121.67%/năm, cao hơn 8.1 lần so với lãi suất vay ngắn hạn tham chiếu (15%/năm). Nếu vay ngân hàng 35.000.000 VND để trả ngay tại Ngày 0, doanh nghiệp tiết kiệm ròng được 4.798.630 VND.',
-  };
+  if (!analysis) {
+    return (
+      <Card className="flex flex-col justify-between space-y-4">
+        <div className="border-b border-border pb-3">
+          <div className="flex items-center space-x-2">
+            <span className="p-1.5 rounded-lg bg-primary/10 text-primary">
+              <Scale className="w-4 h-4" />
+            </span>
+            <h3 className="text-body font-semibold tracking-tight text-fg uppercase">
+              Phân Tích Chi Phí Vốn Ngầm vs. Vay Ngắn Hạn
+            </h3>
+          </div>
+        </div>
+        <div className="py-8">
+          <EmptyState
+            icon={<Scale className="w-6 h-6" />}
+            title="Chưa có phân tích chi phí vốn ngầm"
+            description="Dữ liệu so sánh lãi suất vốn ngầm từ xưởng sẽ hiển thị khi Động cơ MORPHOS hoàn tất tính toán."
+          />
+        </div>
+      </Card>
+    );
+  }
 
   const chartData = [
     {
       name: 'Vay Ngân Hàng',
-      rate: data.bank_annual_rate_pct,
-      label: `${data.bank_annual_rate_pct.toFixed(1)}%/năm`,
-      fill: '#0284C7', // Sky Blue
+      rate: analysis.bank_annual_rate_pct,
+      label: `${formatPct(analysis.bank_annual_rate_pct)}/năm`,
+      fill: '#1D4ED8', // Primary Blue
     },
     {
-      name: 'Phí Trả Chậm NCC (Vốn Ngầm)',
-      rate: data.trade_credit_implied_annual_rate_pct,
-      label: `${data.trade_credit_implied_annual_rate_pct.toFixed(1)}%/năm`,
-      fill: '#F43F5E', // Rose Warning
+      name: 'Vốn Ngầm NCC (Trả chậm)',
+      rate: analysis.trade_credit_implied_annual_rate_pct,
+      label: `${formatPct(analysis.trade_credit_implied_annual_rate_pct)}/năm`,
+      fill: '#B91C1C', // Danger Red
     },
   ];
 
+  const ratio = (analysis.trade_credit_implied_annual_rate_pct / (analysis.bank_annual_rate_pct || 1)).toFixed(1);
+
   return (
-    <div className="p-6 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 flex flex-col justify-between space-y-4 shadow-fintech">
+    <Card className="flex flex-col justify-between space-y-4">
       {/* Header */}
-      <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+      <div className="border-b border-border pb-3">
         <div className="flex items-center space-x-2">
-          <span className="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20">
+          <span className="p-1.5 rounded-lg bg-primary/10 text-primary">
             <Scale className="w-4 h-4" />
           </span>
-          <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 uppercase">
+          <h3 className="text-body font-semibold tracking-tight text-fg uppercase">
             Phân Tích Chi Phí Vốn Ngầm vs. Vay Ngắn Hạn
           </h3>
         </div>
-        <p className="text-sm font-normal text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+        <p className="text-caption text-muted mt-1 leading-relaxed">
           Quy đổi mức chênh lệch giữa giá trả chậm và giá trả ngay sang lãi suất năm (%/năm theo chuẩn 365 ngày).
         </p>
       </div>
 
-      {/* Bar Chart with explicit wrapper min-height 280px */}
-      <div className="w-full h-[280px] min-h-[280px]">
+      {/* Horizontal Bar Chart */}
+      <div className="w-full h-[240px] min-h-[240px]">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={chartData} margin={{ top: 15, right: 15, left: -10, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} />
-            <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDark ? '#CBD5E1' : '#475569', fontWeight: 500 }} />
-            <YAxis tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }} tickFormatter={(v) => `${v}%`} />
+          <BarChart
+            layout="vertical"
+            data={chartData}
+            margin={{ top: 15, right: 35, left: 30, bottom: 5 }}
+          >
+            <CartesianGrid
+              strokeDasharray="3 3"
+              horizontal={false}
+              stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}
+            />
+            <XAxis
+              type="number"
+              tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }}
+              tickFormatter={(v) => `${v}%`}
+            />
+            <YAxis
+              type="category"
+              dataKey="name"
+              tick={{ fontSize: 11, fill: isDark ? '#E6EDF3' : '#0F172A', fontWeight: 500 }}
+              width={140}
+            />
             <Tooltip
               contentStyle={{
-                backgroundColor: isDark ? '#0F1622' : '#FFFFFF',
+                backgroundColor: isDark ? '#121821' : '#FFFFFF',
                 borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)',
-                color: isDark ? '#F8FAFC' : '#0F172A',
+                color: isDark ? '#E6EDF3' : '#0F172A',
                 borderRadius: '8px',
-                fontSize: '11px',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                fontSize: '12px',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
               }}
-              itemStyle={{ color: isDark ? '#F1F5F9' : '#1E293B' }}
-              labelStyle={{ color: isDark ? '#F8FAFC' : '#0F172A', fontWeight: 'bold' }}
-              formatter={(val: any) => [`${Number(val).toFixed(2)}%/năm`, 'Lãi suất quy đổi']}
+              formatter={(val: any) => [`${formatPct(Number(val))}/năm`, 'Lãi suất quy đổi']}
             />
-            <Bar dataKey="rate" radius={[6, 6, 0, 0]} maxBarSize={56}>
+            <Bar dataKey="rate" radius={[0, 6, 6, 0]} maxBarSize={36}>
               {chartData.map((entry, index) => (
                 <Cell key={`cell-${index}`} fill={entry.fill} />
               ))}
@@ -92,15 +127,19 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
       </div>
 
       {/* Financial Takeaway Box */}
-      <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#080C12]/90 border border-slate-200 dark:border-slate-800 text-xs space-y-2 shadow-inner">
-        <div className="flex items-center space-x-1.5 font-bold text-amber-700 dark:text-amber-400">
+      <div className="p-3.5 rounded-card bg-bg border border-border text-caption space-y-2">
+        <div className="flex items-center space-x-1.5 font-semibold text-warning">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span className="text-xs font-semibold">Bản chất kinh tế tín dụng thương mại:</span>
+          <span className="text-caption">Bản chất kinh tế tín dụng thương mại:</span>
         </div>
-        <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-xs">
-          {data.summary}
+        <p className="text-fg leading-relaxed text-caption">
+          {analysis.summary ||
+            `Lãi suất vốn ngầm từ phương án trả chậm là ${formatPct(analysis.trade_credit_implied_annual_rate_pct)}/năm, đắt gấp ${ratio} lần so với lãi suất vay tín chấp ngân hàng (${analysis.bank_annual_rate_pct}%/năm).`}
         </p>
+        <div className="text-[11px] text-muted font-mono pt-1 border-t border-border/60">
+          * Giả định: Chu kỳ 365 ngày/năm, tính trên tỷ lệ chiết khấu thanh toán ngay của xưởng.
+        </div>
       </div>
-    </div>
+    </Card>
   );
 };

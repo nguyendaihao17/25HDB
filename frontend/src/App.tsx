@@ -11,6 +11,7 @@ import { CashflowStepChart } from './components/step3_morphos/CashflowStepChart'
 import { ImplicitCapitalChart } from './components/step3_morphos/ImplicitCapitalChart';
 import { InflowFeasibilityChart } from './components/step3_morphos/InflowFeasibilityChart';
 import { BarrierDiagnosisPanel } from './components/step3_morphos/BarrierDiagnosisPanel';
+import { OrderOptionsComparison } from './components/step3_morphos/OrderOptionsComparison';
 import { BenchmarkLab } from './components/validation_lab/BenchmarkLab';
 import { AiAdvisorChatbox } from './components/chat/AiAdvisorChatbox';
 import { EmptyState } from './components/common/EmptyState';
@@ -357,6 +358,13 @@ const MainAppContent: React.FC = () => {
                       initialCashVnd={morphosPlan.initial_cash_vnd}
                       paymentSchedule={morphosPlan.payment_schedule}
                       expectedInflows={morphosPlan.expected_inflows}
+                    />
+
+                    {/* So sánh 4 Phương Án Nhập Hàng Tối Ưu */}
+                    <OrderOptionsComparison
+                      baseTotalVnd={totalOrderVnd ?? (morphosPlan.quantity * morphosPlan.base_unit_price_vnd)}
+                      baseQuantity={morphosPlan.quantity ?? 1000}
+                      moq={morphosPlan.moq ?? 1000}
                     />
 
                     {/* Hàng giữa 2: 50% Chi phí vốn ngầm vs Vay ngắn hạn + 50% Rào cản & Đòn bẩy */}
