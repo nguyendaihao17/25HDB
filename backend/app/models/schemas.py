@@ -16,6 +16,8 @@ class ProviderStatus(str, Enum):
     CONFIGURED = "configured"
     VERIFIED = "verified"
     RATE_LIMITED = "rate_limited"
+    AUTH_ERROR = "auth_error"
+    SERVICE_ERROR = "service_error"
     MISCONFIGURED = "misconfigured"
 
 
@@ -24,9 +26,19 @@ class SystemHealthResponse(BaseModel):
     app_version: str
     gemini_provider_status: ProviderStatus
     model_id: str
+    embedding_model_id: str
     key_masked: str
     spending_cap_usd: float
     current_spent_usd: float
+    mcp_status: str
+    message: str
+
+
+class MCPStatusResponse(BaseModel):
+    mcp_connected: bool
+    status: str
+    server_url: Optional[str] = None
+    allowlisted_tools: List[str]
     message: str
 
 
@@ -82,7 +94,60 @@ class MarketSearchResponse(BaseModel):
 
 
 # ============================================================================
-# 3. TRÍCH XUẤT BÁO GIÁ (HUMAN-IN-THE-LOOP)
+# 3. RAG, TÀI LIỆU & VECTOR STORE
+# ============================================================================
+
+class RAGDocumentItem(BaseModel):
+    document_id: str
+    workspace_id: str
+    filename: str
+    file_type: str
+    version_id: str
+    page_count: int
+    char_count: int
+    uploaded_at: str
+    ocr_disclaimer: str
+
+
+class RAGUploadResponse(BaseModel):
+    document_id: str
+    workspace_id: str
+    filename: str
+    chunks_created: int
+    page_count: int
+    char_count: int
+    embedding_model: str
+    disclaimer: str
+
+
+class RAGQueryRequest(BaseModel):
+    query: str
+    workspace_id: str = "default_workspace"
+    top_k: int = 4
+
+
+class RAGChunkMatch(BaseModel):
+    chunk_id: str
+    document_id: str
+    filename: str
+    page_number: int
+    position_snippet: str
+    content: str
+    similarity_score: float
+
+
+class RAGQueryResponse(BaseModel):
+    query: str
+    workspace_id: str
+    chunks_retrieved: List[RAGChunkMatch]
+    answer: str
+    data_status: str
+    citations: List[EvidenceCitation]
+    model_id: str
+
+
+# ============================================================================
+# 4. TRÍCH XUẤT BÁO GIÁ (HUMAN-IN-THE-LOOP)
 # ============================================================================
 
 class ExtractedField(BaseModel):
@@ -114,7 +179,7 @@ class QuoteExtractionResponse(BaseModel):
 
 
 # ============================================================================
-# 4. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ
+# 5. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ
 # ============================================================================
 
 class NicheCandidateInput(BaseModel):
@@ -153,7 +218,7 @@ class NicheScoreResponse(BaseModel):
 
 
 # ============================================================================
-# 5. ĐỘNG CƠ MORPHOS: CHÂN LÝ TÀI CHÍNH XÁC ĐỊNH (VND NGUYÊN ĐỒNG)
+# 6. ĐỘNG CƠ MORPHOS: CHÂN LÝ TÀI CHÍNH XÁC ĐỊNH (VND NGUYÊN ĐỒNG)
 # ============================================================================
 
 class MorphosStatus(str, Enum):
@@ -254,7 +319,35 @@ class MorphosEvaluationResponse(BaseModel):
 
 
 # ============================================================================
-# 6. COPILOT CHAT & ALLOWLIST TOOLS
+# 7. BIỂU ĐỒ & DỮ LIỆU XÁC ĐỊNH
+# ============================================================================
+
+class ChartDataPoint(BaseModel):
+    x: str
+    y: float
+    label: str
+    outflow: Optional[int] = None
+    inflow: Optional[int] = None
+    is_negative: Optional[bool] = None
+
+
+class ChartResponse(BaseModel):
+    chart_id: str
+    title: str
+    chart_type: str
+    x_axis_label: str
+    y_axis_label: str
+    unit: str
+    period: str
+    source_ref: str
+    source_url: str
+    how_to_read: str
+    data_points: List[Dict[str, Any]]
+    data_table: List[Dict[str, str]]
+
+
+# ============================================================================
+# 8. COPILOT CHAT & ALLOWLIST TOOLS
 # ============================================================================
 
 class ChatRole(str, Enum):
