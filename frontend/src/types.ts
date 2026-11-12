@@ -75,12 +75,21 @@ export interface QuoteCrossCheckResult {
   detail: string;
 }
 
+export interface ClauseRisk {
+  code: string;
+  severity: "info" | "warning" | "high";
+  message: string;
+  evidence: string;
+  source: "rule" | "ai";
+}
+
 export interface QuoteExtractionResponse {
   document_name: string;
   security_warnings: string[];
   fields: Record<string, ExtractedField>;
   missing_required_fields: string[];
   cross_check?: QuoteCrossCheckResult;
+  clause_risks?: ClauseRisk[];
   disclaimer: string;
 }
 

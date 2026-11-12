@@ -42,6 +42,10 @@ class GeminiProductionGateway:
         """Truy cập an toàn tới client Google GenAI."""
         return self._client
 
+    @client.setter
+    def client(self, value: Optional[genai.Client]) -> None:
+        self._client = value
+
     def check_health(self, verify_live: bool = False) -> Dict[str, Any]:
         """Phân biệt rõ 'Đã cấu hình khóa' và 'Đã kiểm tra kết nối thật'."""
         if not self.api_key or self._client is None:
@@ -177,6 +181,51 @@ class GeminiProductionGateway:
                 resp = self._client.models.generate_content(
                     model="gemini-3.5-flash-lite",
                     contents=user_prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json",
+                        response_schema=response_schema,
+                        temperature=temperature,
+                    ),
+                )
+            else:
+                raise
+        if not resp or resp.text is None:
+            raise ValueError("Gemini trả về phản hồi rỗng hoặc bị chặn (resp.text is None).")
+        return response_schema.model_validate_json(resp.text)
+
+    def generate_structured_multimodal(
+        self,
+        image_bytes: bytes,
+        mime_type: str,
+        system_instruction: str,
+        user_prompt: str,
+        response_schema: Type[BaseModel],
+        temperature: float = 0.0,
+    ) -> BaseModel:
+        """Gọi Gemini Multimodal Structured Outputs với ảnh (bytes) và schema Pydantic."""
+        if not self._client:
+            raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
+        
+        image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+        contents = [image_part, user_prompt]
+        
+        try:
+            resp = self._client.models.generate_content(
+                model=self.model_id,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                    temperature=temperature,
+                ),
+            )
+        except Exception as exc:
+            if _is_not_found_error(exc):
+                resp = self._client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=contents,
                     config=types.GenerateContentConfig(
                         system_instruction=system_instruction,
                         response_mime_type="application/json",

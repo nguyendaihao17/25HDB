@@ -249,12 +249,17 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
             payment_schedule=fields["payment_schedule"].value,
         )
 
+    # Đánh giá rủi ro điều khoản (clause risks)
+    from backend.engines.clause_risks import evaluate_clause_risks
+    clause_risks = evaluate_clause_risks(raw_text, fields)
+
     return QuoteExtractionResponse(
         document_name="",
         security_warnings=security_warnings,
         fields=fields,
         missing_required_fields=missing,
         cross_check=cross_check,
+        clause_risks=clause_risks,
     )
 
 

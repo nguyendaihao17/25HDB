@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { ClauseRisk } from '../../types';
 import {
   FileText,
   ShieldCheck,
@@ -13,6 +14,9 @@ import {
   HelpCircle,
   Upload,
   Check,
+  ImageIcon,
+  ShieldAlert,
+  Info,
 } from 'lucide-react';
 import { Button } from '../common/Button';
 import { Card } from '../common/Card';
@@ -73,7 +77,10 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   const [quoteId] = useState<string>(`QUOTE-${Date.now().toString().slice(-6)}`);
   const [confirmedSnapshotHash, setConfirmedSnapshotHash] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [clauseRisks, setClauseRisks] = useState<ClauseRisk[]>([]);
+  const [isProcessingImage, setIsProcessingImage] = useState<boolean>(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [fields, setFields] = useState<Record<string, FieldState>>({
     sku: { label: 'Mã sản phẩm (SKU)', value: initialSku ?? '', confirmed: false, confidence: 0, snippet: '' },
@@ -105,6 +112,109 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     showToast('Đã nạp văn bản báo giá mẫu (Dữ liệu giả lập - Synthetic). Bấm "Trích Xuất Bằng AI" để bóc tách.', 'info');
   };
 
+  const processExtractedResponse = (res: any) => {
+    if (res.security_warnings && res.security_warnings.length > 0) {
+      setSecurityWarnings(res.security_warnings);
+    }
+    setClauseRisks(res.clause_risks || []);
+
+    setFields({
+      sku: {
+        label: 'Mã sản phẩm (SKU)',
+        value: res.fields?.sku?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.sku?.confidence_score ?? 0,
+        snippet: res.fields?.sku?.source_snippet ?? '',
+      },
+      product_name: {
+        label: 'Tên sản phẩm',
+        value: res.fields?.product_name?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.product_name?.confidence_score ?? 0,
+        snippet: res.fields?.product_name?.source_snippet ?? '',
+      },
+      quantity: {
+        label: 'Số lượng đặt',
+        value: res.fields?.quantity?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.quantity?.confidence_score ?? 0,
+        snippet: res.fields?.quantity?.source_snippet ?? '',
+      },
+      unit: {
+        label: 'Đơn vị tính',
+        value: res.fields?.unit?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.unit?.confidence_score ?? 0,
+        snippet: res.fields?.unit?.source_snippet ?? '',
+      },
+      moq: {
+        label: 'Số lượng tối thiểu (MOQ)',
+        value: res.fields?.moq?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.moq?.confidence_score ?? 0,
+        snippet: res.fields?.moq?.source_snippet ?? '',
+      },
+      base_unit_price_vnd: {
+        label: 'Đơn giá (VND)',
+        value: res.fields?.base_unit_price_vnd?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.base_unit_price_vnd?.confidence_score ?? 0,
+        snippet: res.fields?.base_unit_price_vnd?.source_snippet ?? '',
+      },
+      quote_valid_until_day: {
+        label: 'Hạn báo giá (Số ngày)',
+        value: res.fields?.quote_valid_until_day?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.quote_valid_until_day?.confidence_score ?? 0,
+        snippet: res.fields?.quote_valid_until_day?.source_snippet ?? '',
+      },
+    });
+
+    const rawSchedule = res.fields?.payment_schedule?.value;
+    if (Array.isArray(rawSchedule) && rawSchedule.length > 0) {
+      setPaymentSchedule(
+        rawSchedule.map((item: any, idx: number) => ({
+          day: item.day ?? 0,
+          amount_vnd: item.amount_vnd ?? 0,
+          label: item.label ?? `Đợt ${idx + 1}`,
+          snippet: item.source_snippet ?? '',
+        }))
+      );
+    } else {
+      setPaymentSchedule([]);
+    }
+    setScheduleConfirmed(false);
+    setHasExtracted(true);
+  };
+
+  const handleImageFile = async (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Kích thước ảnh vượt quá 5MB. Vui lòng chọn ảnh nhỏ hơn.', 'error');
+      return;
+    }
+    const nameLower = file.name.toLowerCase();
+    const isImg = nameLower.endsWith('.png') || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg') || nameLower.endsWith('.webp');
+    if (!isImg) {
+      showToast('Chỉ chấp nhận định dạng ảnh PNG, JPEG, WEBP; từ chối SVG, GIF.', 'error');
+      return;
+    }
+
+    setIsProcessingImage(true);
+    setSecurityWarnings([]);
+    setConfirmedSnapshotHash(null);
+    try {
+      showToast('Đang gửi ảnh tới Gemini Multimodal để bóc tách báo giá...', 'info');
+      const res = await api.extractQuoteImage(file);
+      processExtractedResponse(res);
+      setRawText(`[ẢNH BÁO GIÁ ĐÃ TẢI LÊN: ${file.name} (${(file.size / 1024).toFixed(1)} KB)]\nTrích xuất trực tiếp bằng Gemini Vision API`);
+      showToast('Đã trích xuất thành công từ ảnh báo giá!', 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Lỗi trích xuất ảnh', 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
   const handleExtract = async () => {
     if (!rawText.trim()) {
       showToast('Vui lòng dán nội dung báo giá hoặc bấm "Nạp dữ liệu mẫu" trước.', 'warning');
@@ -119,79 +229,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         ? rawText.replace(/09\d{8}/g, '[SĐT_ĐÃ_ẨN]').replace(/\S+@\S+\.\S+/g, '[EMAIL_ĐÃ_ẨN]')
         : rawText;
       const res = await api.extractQuote(textToSend);
-
-      if (res.security_warnings && res.security_warnings.length > 0) {
-        setSecurityWarnings(res.security_warnings);
-      }
-
-      setFields({
-        sku: {
-          label: 'Mã sản phẩm (SKU)',
-          value: res.fields.sku?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.sku?.confidence_score ?? 0,
-          snippet: res.fields.sku?.source_snippet ?? '',
-        },
-        product_name: {
-          label: 'Tên sản phẩm',
-          value: res.fields.product_name?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.product_name?.confidence_score ?? 0,
-          snippet: res.fields.product_name?.source_snippet ?? '',
-        },
-        quantity: {
-          label: 'Số lượng đặt',
-          value: res.fields.quantity?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.quantity?.confidence_score ?? 0,
-          snippet: res.fields.quantity?.source_snippet ?? '',
-        },
-        unit: {
-          label: 'Đơn vị tính',
-          value: res.fields.unit?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.unit?.confidence_score ?? 0,
-          snippet: res.fields.unit?.source_snippet ?? '',
-        },
-        moq: {
-          label: 'Số lượng tối thiểu (MOQ)',
-          value: res.fields.moq?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.moq?.confidence_score ?? 0,
-          snippet: res.fields.moq?.source_snippet ?? '',
-        },
-        base_unit_price_vnd: {
-          label: 'Đơn giá (VND)',
-          value: res.fields.base_unit_price_vnd?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.base_unit_price_vnd?.confidence_score ?? 0,
-          snippet: res.fields.base_unit_price_vnd?.source_snippet ?? '',
-        },
-        quote_valid_until_day: {
-          label: 'Hạn báo giá (Số ngày)',
-          value: res.fields.quote_valid_until_day?.value ?? '',
-          confirmed: false,
-          confidence: res.fields.quote_valid_until_day?.confidence_score ?? 0,
-          snippet: res.fields.quote_valid_until_day?.source_snippet ?? '',
-        },
-      });
-
-      const rawSchedule = res.fields.payment_schedule?.value;
-      if (Array.isArray(rawSchedule) && rawSchedule.length > 0) {
-        setPaymentSchedule(
-          rawSchedule.map((item: any, idx: number) => ({
-            day: item.day ?? 0,
-            amount_vnd: item.amount_vnd ?? 0,
-            label: item.label ?? `Đợt ${idx + 1}`,
-            snippet: item.source_snippet ?? '',
-          }))
-        );
-      } else {
-        setPaymentSchedule([]);
-      }
-      setScheduleConfirmed(false);
-      setHasExtracted(true);
-
+      processExtractedResponse(res);
       showToast('Đã trích xuất các trường. Vui lòng kiểm tra và xác nhận từng trường.', 'info');
     } catch (err: any) {
       showToast(`Lỗi trích xuất: ${err.message}`, 'error');
@@ -200,19 +238,24 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     }
   };
 
-  // Drag and drop file text
+  // Drag and drop file text or image
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     const files = e.dataTransfer.files;
     if (files.length > 0) {
       const file = files[0];
-      try {
-        const text = await file.text();
-        setRawText(text);
-        showToast(`Đã nạp tệp: ${file.name}`, 'info');
-      } catch (err) {
-        showToast('Không thể đọc nội dung file văn bản.', 'error');
+      const nameLower = file.name.toLowerCase();
+      if (nameLower.endsWith('.png') || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg') || nameLower.endsWith('.webp') || file.type.startsWith('image/')) {
+        await handleImageFile(file);
+      } else {
+        try {
+          const text = await file.text();
+          setRawText(text);
+          showToast(`Đã nạp tệp: ${file.name}`, 'info');
+        } catch (err) {
+          showToast('Không thể đọc nội dung file văn bản.', 'error');
+        }
       }
     }
   };
@@ -326,6 +369,28 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           >
             <span>Nạp Dữ Liệu Mẫu</span>
             <DataLabelBadge label="synthetic" />
+          </Button>
+
+          {/* Tải ảnh báo giá */}
+          <input
+            type="file"
+            ref={fileInputRef}
+            className="hidden"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                handleImageFile(e.target.files[0]);
+              }
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            isLoading={isProcessingImage}
+            leftIcon={<ImageIcon className="w-3.5 h-3.5 text-info" />}
+          >
+            <span>{isProcessingImage ? 'Đang đọc ảnh...' : 'Tải Ảnh Báo Giá'}</span>
           </Button>
 
           {/* Ẩn PII */}
@@ -684,6 +749,61 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                       </label>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Clause Risks & Blindspot Diagnosis */}
+              {hasExtracted && clauseRisks.length > 0 && (
+                <div className="p-3.5 rounded-card border border-border bg-bg text-caption space-y-2.5 mt-3.5">
+                  <div className="flex items-center justify-between border-b border-border/50 pb-2">
+                    <div className="flex items-center space-x-2">
+                      <ShieldAlert className="w-4 h-4 text-warning" />
+                      <span className="font-semibold text-fg">
+                        Rà soát điều khoản &amp; Rủi ro hợp đồng ({clauseRisks.length})
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-muted font-mono">
+                      Quy tắc xác định + AI
+                    </span>
+                  </div>
+
+                  <div className="space-y-2">
+                    {clauseRisks.map((risk, idx) => {
+                      const isHigh = risk.severity === 'high';
+                      const isWarn = risk.severity === 'warning';
+                      return (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-button border text-caption flex items-start space-x-2.5 ${
+                            isHigh
+                              ? 'bg-danger/10 border-danger/30 text-danger'
+                              : isWarn
+                              ? 'bg-warning/10 border-warning/30 text-warning'
+                              : 'bg-info/10 border-info/30 text-info'
+                          }`}
+                        >
+                          {isHigh ? (
+                            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                          ) : isWarn ? (
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                          ) : (
+                            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                          )}
+                          <div className="flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold">{risk.message}</span>
+                              <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border border-current opacity-80 shrink-0">
+                                {risk.source === 'rule' ? 'Quy tắc' : 'AI'} • {risk.code}
+                              </span>
+                            </div>
+                            {risk.evidence && (
+                              <p className="text-[11px] opacity-85">{risk.evidence}</p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

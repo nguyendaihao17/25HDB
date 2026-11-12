@@ -92,6 +92,22 @@ export const api = {
     return res.json();
   },
 
+  async extractQuoteImage(file: File, workspaceId: string = 'default'): Promise<QuoteExtractionResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('workspace_id', workspaceId);
+
+    const res = await fetch(`${API_BASE}/quotes/extract-image`, {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi trích xuất báo giá từ ảnh');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
   async crossValidateQuote(
     quantity: number,
     unitPriceVnd: number,

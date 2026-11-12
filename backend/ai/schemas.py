@@ -141,12 +141,47 @@ class QuoteExtractionRequest(BaseModel):
     document_name: str = "bao_gia.txt"
 
 
+class ClauseRisk(BaseModel):
+    code: str
+    severity: str = "warning"  # "info" | "warning" | "high"
+    message: str
+    evidence: str = ""
+    source: str = "rule"  # "rule" | "ai"
+
+
+class RawPaymentItem(BaseModel):
+    day: int = Field(default=0, ge=0)
+    amount_vnd: int = Field(default=0, ge=0)
+    label: str = ""
+
+
+class RawImageQuoteExtraction(BaseModel):
+    sku: Optional[str] = None
+    product_name: Optional[str] = None
+    quantity: Optional[int] = None
+    unit: Optional[str] = "hộp"
+    moq: Optional[int] = None
+    base_unit_price_vnd: Optional[int] = None
+    quote_valid_until_day: Optional[int] = None
+    spot_total_price_vnd: Optional[int] = None
+    shipping_fee_vnd: Optional[int] = None
+    tax_vnd: Optional[int] = None
+    other_cost_vnd: Optional[int] = None
+    payment_schedule: List[RawPaymentItem] = []
+    has_vat_clause: bool = False
+    has_shipping_clause: bool = False
+    has_penalty_clause: bool = False
+    has_warranty_clause: bool = False
+    ai_risk_notes: List[str] = []
+
+
 class QuoteExtractionResponse(BaseModel):
     document_name: str
     security_warnings: List[str] = []
     fields: Dict[str, ExtractedField]
     missing_required_fields: List[str]
     cross_check: Optional[QuoteCrossCheckResult] = None
+    clause_risks: List[ClauseRisk] = Field(default_factory=list)
     disclaimer: str = (
         "Mọi trường trích xuất từ AI chỉ là ĐỀ XUẤT (confirmed=False). "
         "Người dùng bắt buộc phải xác nhận từng trường trước khi đưa vào tính toán MORPHOS."
