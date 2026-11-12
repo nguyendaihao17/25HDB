@@ -250,6 +250,35 @@ export interface StressMatrixResponse {
   breaking_point: LiquidityBreakingPoint;
 }
 
+export interface OrderOptionItem {
+  option_id: string; // "ORIGINAL" | "DELAY_PAYMENT" | "REDUCE_QUANTITY" | "SPLIT_SHIPMENT"
+  title: string;
+  tagline: string;
+  description: string;
+  badge_label: string;
+  badge_status: 'recommended' | 'warning' | 'caution' | 'neutral';
+  total_cost_vnd: number;
+  day0_cash_required_vnd: number;
+  schedule_description: string;
+  status: string; // "CONDITIONAL" | "REJECTED" | "DATA_INCOMPLETE"
+  min_balance_vnd: number;
+  ending_balance_vnd: number;
+  trade_credit_implied_annual_rate_pct?: number | null;
+  pros: string;
+  cons: string;
+  is_recommended: boolean;
+  rank: number;
+  rank_score_explanation: string;
+}
+
+export interface OrderOptionsResponse {
+  sku: string;
+  product_name: string;
+  options: OrderOptionItem[];
+  recommended_option_id: string;
+  rank_reason: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'model';
   content: string;

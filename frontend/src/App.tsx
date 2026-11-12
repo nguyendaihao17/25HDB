@@ -399,6 +399,7 @@ const MainAppContent: React.FC = () => {
                       baseTotalVnd={totalOrderVnd ?? (morphosPlan.quantity * morphosPlan.base_unit_price_vnd)}
                       baseQuantity={morphosPlan.quantity ?? 1000}
                       moq={morphosPlan.moq ?? 1000}
+                      rawPlanRequest={morphosPlan}
                     />
 
                     {/* Hàng giữa 2: 50% Chi phí vốn ngầm vs Vay ngắn hạn + 50% Rào cản & Đòn bẩy */}

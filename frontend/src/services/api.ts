@@ -10,6 +10,7 @@ import {
   CounterfactualResult,
   NegotiationMessagesResponse,
   StressMatrixResponse,
+  OrderOptionsResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -205,6 +206,19 @@ export const api = {
     });
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi tính toán ma trận ứng suất');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async getOrderOptions(plan: any): Promise<OrderOptionsResponse> {
+    const res = await fetch(`${API_BASE}/morphos/options`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi tính toán và xếp hạng phương án nhập hàng');
       throw new Error(msg);
     }
     return res.json();

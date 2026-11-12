@@ -55,6 +55,7 @@ from backend.ai.schemas import (
     CounterfactualResult,
     NegotiationMessagesResponse,
     StressMatrixResponse,
+    OrderOptionsResponse,
     ExtractionTelemetryRequest,
     ConfigureApiKeyRequest,
     ChatMessage,
@@ -83,6 +84,7 @@ from backend.engines.morphos_engine_b import (
 from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
 from backend.engines.negotiation_advisor import generate_negotiation_strategies
 from backend.engines.stress_matrix import compute_stress_matrix
+from backend.engines.order_options import generate_and_rank_order_options
 from backend.mcp_server.mcp_client_bridge import mcp_bridge
 
 logging.basicConfig(level=logging.INFO)
@@ -1062,6 +1064,26 @@ def get_stress_matrix(plan_req: MorphosEvaluationRequest):
         actor="STRESS_MATRIX_ENGINE",
         action_type="COMPUTE_STRESS_MATRIX",
         payload_summary=f"Tính ma trận ứng suất cho SKU {plan.sku}",
+    )
+    return res
+
+
+@app.post("/api/morphos/options", response_model=OrderOptionsResponse)
+def get_order_options(plan_req: MorphosEvaluationRequest):
+    """
+    Sinh và xếp hạng tất định 4 phương án nhập hàng:
+    1. ORIGINAL (Phương án gốc theo báo giá)
+    2. DELAY_PAYMENT (Lùi lịch thanh toán đợt 2)
+    3. REDUCE_QUANTITY (Giảm số lượng nhập)
+    4. SPLIT_SHIPMENT (Chia 2 đợt giao nhận theo lô)
+    Bảo đảm 100% phép tính số tiền và xếp hạng được thực hiện trên server bằng MORPHOS.
+    """
+    plan = _build_morphos_input(plan_req)
+    res = generate_and_rank_order_options(plan, gateway=gateway)
+    db.log_audit_event(
+        actor="ORDER_OPTIONS_ENGINE",
+        action_type="RANK_ORDER_OPTIONS",
+        payload_summary=f"Xếp hạng 4 phương án cho SKU {plan.sku}: đề xuất {res.recommended_option_id}",
     )
     return res
 

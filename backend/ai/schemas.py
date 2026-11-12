@@ -420,6 +420,35 @@ class StressMatrixResponse(BaseModel):
     breaking_point: LiquidityBreakingPoint
 
 
+class OrderOptionItem(BaseModel):
+    option_id: str  # "ORIGINAL" | "DELAY_PAYMENT" | "REDUCE_QUANTITY" | "SPLIT_SHIPMENT"
+    title: str
+    tagline: str
+    description: str
+    badge_label: str
+    badge_status: str = "neutral"  # "recommended" | "warning" | "caution" | "neutral"
+    total_cost_vnd: int
+    day0_cash_required_vnd: int
+    schedule_description: str
+    status: str  # "CONDITIONAL" | "REJECTED" | "DATA_INCOMPLETE"
+    min_balance_vnd: int
+    ending_balance_vnd: int
+    trade_credit_implied_annual_rate_pct: Optional[float] = None
+    pros: str
+    cons: str
+    is_recommended: bool = False
+    rank: int = 1
+    rank_score_explanation: str = ""
+
+
+class OrderOptionsResponse(BaseModel):
+    sku: str
+    product_name: str
+    options: List[OrderOptionItem]
+    recommended_option_id: str
+    rank_reason: str
+
+
 # ============================================================================
 # 9. CHATBOX & CẤU HÌNH API KEY TƯƠNG TÁC
 # ============================================================================
