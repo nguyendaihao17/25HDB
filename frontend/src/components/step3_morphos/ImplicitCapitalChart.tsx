@@ -46,18 +46,18 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
   ];
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
+    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col justify-between space-y-4 shadow-sm">
       {/* Header */}
       <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
         <div className="flex items-center space-x-2">
           <span className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
             <Scale className="w-4 h-4" />
           </span>
-          <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wide">
+          <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 uppercase">
             Phân Tích Chi Phí Vốn Ngầm vs. Vay Ngắn Hạn
           </h3>
         </div>
-        <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
           Quy đổi mức chênh lệch giữa giá trả chậm và giá trả ngay sang lãi suất năm (%/năm theo chuẩn 365 ngày).
         </p>
       </div>
@@ -92,12 +92,12 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
       </div>
 
       {/* Financial Takeaway Box */}
-      <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs space-y-2">
+      <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#090D16]/80 border border-slate-200 dark:border-slate-800 text-xs space-y-2 shadow-sm">
         <div className="flex items-center space-x-1.5 font-bold text-amber-600 dark:text-amber-400">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span>Bản chất kinh tế tín dụng thương mại:</span>
+          <span className="text-xs">Bản chất kinh tế tín dụng thương mại:</span>
         </div>
-        <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[11px]">
+        <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-xs">
           {data.summary}
         </p>
         <div className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-800 text-[11px] font-mono">

@@ -42,7 +42,7 @@ export const Header: React.FC<HeaderProps> = ({
   ] as const;
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b backdrop-blur-md transition-colors duration-200 bg-white/95 border-slate-200 dark:bg-slate-950/95 dark:border-slate-800 shadow-sm">
+    <header className="sticky top-0 z-40 w-full border-b backdrop-blur-md transition-colors duration-200 bg-white/95 border-slate-200 dark:bg-[#090D16]/95 dark:border-slate-800/80 shadow-sm">
       {/* Top Navbar */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-4">
@@ -63,21 +63,21 @@ export const Header: React.FC<HeaderProps> = ({
 
             <div>
               <div className="flex items-center space-x-2">
-                <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-slate-100 font-sans">
+                <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-slate-50 font-sans">
                   VIETBIZ <span className="text-amber-600 dark:text-amber-400">GENESIS</span>
                 </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
                   v0.3 PROD
                 </span>
               </div>
-              <p className="text-[11px] text-slate-600 dark:text-slate-300 hidden sm:block truncate max-w-xs md:max-w-md">
+              <p className="text-xs text-slate-600 dark:text-slate-300 hidden sm:block truncate max-w-xs md:max-w-md">
                 Trợ lý AI phân tích cơ hội kinh doanh & thẩm định dòng tiền TMĐT
               </p>
             </div>
           </div>
 
           {/* Quick Start Shortcuts (3 Lối tắt Khởi đầu) */}
-          <div className="hidden xl:flex items-center space-x-1.5 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="hidden xl:flex items-center space-x-1.5 bg-slate-100 dark:bg-[#111827] p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-2 flex items-center space-x-1">
               <Zap className="w-3 h-3 text-amber-500 dark:text-amber-400" />
               <span>Lối tắt:</span>
@@ -156,7 +156,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Theme Toggle (Light / Dark) */}
             <button
               onClick={toggleTheme}
-              className="p-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-850 transition-colors cursor-pointer"
+              className="p-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               aria-label="Chuyển chế độ hiển thị"
               title={theme === 'dark' ? 'Chuyển sang Giao diện Sáng (Light)' : 'Chuyển sang Giao diện Tối (Dark)'}
             >
@@ -170,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Stepper Navigation */}
-        <nav className="flex space-x-1 sm:space-x-2 py-2 overflow-x-auto border-t border-slate-200 dark:border-slate-800 no-scrollbar">
+        <nav className="flex space-x-1 sm:space-x-2 py-2 overflow-x-auto border-t border-slate-200 dark:border-slate-800/80 no-scrollbar">
           {steps.map((s) => {
             const isActive = activeTab === s.id;
             const Icon = s.icon;
@@ -178,22 +178,22 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 key={s.id}
                 onClick={() => onSelectTab(s.id)}
-                className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer ${
+                className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-slate-100 text-slate-900 border border-emerald-600 shadow-sm dark:bg-slate-800 dark:text-slate-100 dark:border-emerald-500/50'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-900'
+                    ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/40 shadow-sm dark:bg-emerald-500/15'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800/60 border border-transparent'
                 }`}
               >
                 <span
                   className={`font-mono text-[10px] px-1.5 py-0.5 rounded font-bold ${
                     isActive
-                      ? 'bg-emerald-600/20 text-emerald-700 dark:text-emerald-400'
+                      ? 'bg-emerald-600/20 text-emerald-800 dark:text-emerald-300'
                       : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                   }`}
                 >
                   {s.num}
                 </span>
-                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`} />
+                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`} />
                 <span className="font-sans">{s.title}</span>
               </button>
             );

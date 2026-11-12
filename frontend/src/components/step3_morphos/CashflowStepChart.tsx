@@ -127,34 +127,34 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
   };
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 space-y-4 shadow-sm">
+    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 space-y-4 shadow-sm">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
         <div>
           <div className="flex items-center space-x-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight flex items-center space-x-2">
+            <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 flex items-center space-x-2">
               <span>📈</span>
               <span>Biểu Đồ Bước Dòng Tiền 14–30 Ngày (Chi Trước — Thu Sau Cùng Ngày)</span>
             </h3>
             {hasDeficit ? (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/30">
                 ÂM QUỸ TIỀN MẶT
               </span>
             ) : (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
                 DÒNG TIỀN AN TOÀN
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Mô phỏng chính xác số dư từng bước theo thứ tự ưu tiên: Mọi khoản chi phải trừ trước khi nguồn thu được ghi nhận trong cùng một ngày.
           </p>
         </div>
 
         <div className="text-right">
-          <div className="text-[10px] uppercase font-mono text-slate-500 dark:text-slate-400">Số dư thấp nhất:</div>
+          <div className="text-[11px] uppercase font-mono text-slate-500 dark:text-slate-400 font-semibold">Số dư thấp nhất:</div>
           <div
-            className={`text-sm font-mono font-bold tabular-nums ${
+            className={`text-base font-mono font-bold tabular-nums ${
               minBalance < minReserveVnd ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
             }`}
           >
@@ -166,7 +166,7 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
       {/* Bento Middle Row: Chart (65%) + Sliders (35%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: 65% Chart with explicit wrapper min-height 280px */}
-        <div className="lg:col-span-8 rounded-xl p-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 relative">
+        <div className="lg:col-span-8 rounded-xl p-3 bg-slate-50 dark:bg-[#090D16]/80 border border-slate-200 dark:border-slate-800 relative shadow-sm">
           <div className="w-full h-[280px] min-h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 15, right: 15, left: 10, bottom: 5 }}>

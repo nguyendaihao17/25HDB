@@ -71,14 +71,14 @@ export const MarketHubView: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Search & Q&A Box */}
-      <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800">
+      <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center space-x-2">
             <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50 tracking-tight">
                 Hỏi Đáp Bằng Chứng Thị Trường (Hybrid RAG)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -137,7 +137,7 @@ export const MarketHubView: React.FC = () => {
       {ragResult && (
         <div className="space-y-4">
           {/* AI Synthesis Box */}
-          <div className="p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 space-y-3">
+          <div className="p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 space-y-3 shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/[0.06] pb-3">
               <div className="flex items-center space-x-2">
                 <span className="text-xs font-bold text-indigo-400 font-mono uppercase tracking-wider flex items-center space-x-1.5">

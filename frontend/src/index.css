@@ -26,7 +26,7 @@
 
 /* Glassmorphism helpers for Light & Dark mode */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.9);
@@ -34,22 +34,22 @@
 }
 
 .dark .glass-panel {
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(17, 24, 39, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.7);
-  box-shadow: none;
+  border: 1px solid rgba(30, 41, 59, 0.8);
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
 }
 
 .glass-panel-dark {
-  background: rgba(15, 23, 42, 0.9);
+  background: rgba(17, 24, 39, 0.92);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.7);
+  border: 1px solid rgba(30, 41, 59, 0.8);
 }
 
 .glass-panel-light {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(226, 232, 240, 0.9);

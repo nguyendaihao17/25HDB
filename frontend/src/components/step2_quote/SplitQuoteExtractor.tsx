@@ -327,19 +327,19 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         </div>
       )}
 
-      {/* Split Screen 50/50 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* NỬA TRÁI (50%): VĂN BẢN BÁO GIÁ NGUỒN */}
-        <div className="p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 flex flex-col space-y-3 shadow-sm">
+      {/* Split Screen 5/7 (Desktop lg:grid-cols-12 gap-6) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* NỬA TRÁI (5 phần): VĂN BẢN BÁO GIÁ NGUỒN */}
+        <div className="lg:col-span-5 p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col space-y-3 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
             <div className="flex items-center space-x-2">
               <FileText className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wide">
-                1. Văn Bản Báo Giá Gốc Từ Nhà Cung Cấp
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50 uppercase tracking-wide">
+                1. Văn Bản Báo Giá Gốc
               </h3>
             </div>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-              Hover trường để xem đoạn trích
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+              Hover trường để xem trích xuất
             </span>
           </div>
 
@@ -347,35 +347,35 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
             placeholder="Dán toàn bộ nội dung văn bản báo giá từ nhà cung cấp vào đây, hoặc bấm 'Nạp Dữ Liệu Mẫu' ở trên..."
-            className="flex-1 min-h-[360px] p-4 rounded-xl bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-300 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:border-slate-700 font-mono text-[11px] leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="flex-1 min-h-[380px] p-4 rounded-xl bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-300 dark:bg-slate-950/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:border-slate-700/80 font-mono text-xs leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-inner"
           />
 
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 flex items-center justify-between">
-            <span>Độ dài văn bản: {rawText.length.toLocaleString()} ký tự</span>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">✓ Giới hạn an toàn &lt; 20.000 ký tự</span>
+          <div className="text-xs text-slate-500 dark:text-slate-400 pt-1 flex items-center justify-between">
+            <span>Độ dài văn bản: <strong className="font-mono text-slate-700 dark:text-slate-300">{rawText.length.toLocaleString()}</strong> ký tự</span>
+            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold">✓ An toàn &lt; 20.000 ký tự</span>
           </div>
         </div>
 
-        {/* NỬA PHẢI (50%): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
-        <div className="p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
+        {/* NỬA PHẢI (7 phần): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
+        <div className="lg:col-span-7 p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col justify-between space-y-4 shadow-sm">
           <div>
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-3">
               <div className="flex items-center space-x-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wide">
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50 uppercase tracking-wide">
                   2. Đối Chiếu & Xác Nhận Từng Trường
                 </h3>
               </div>
 
               <button
                 onClick={handleConfirmAll}
-                className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 hover:underline cursor-pointer"
               >
-                Xác nhận tất cả
+                Xác nhận tất cả trường
               </button>
             </div>
 
-            {/* Danh sách trường */}
+            {/* Danh sách trường trích xuất */}
             <div className="space-y-2.5">
               {Object.entries(fields).map(([key, f]) => {
                 const isHovered = hoveredField === key;
@@ -386,7 +386,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                     key={key}
                     onMouseEnter={() => setHoveredField(key)}
                     onMouseLeave={() => setHoveredField(null)}
-                    className={`p-2.5 rounded-xl border transition-all flex items-center justify-between gap-3 text-xs ${
+                    className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-3 text-xs ${
                       isHovered
                         ? 'border-amber-400/50 bg-amber-500/10'
                         : f.confirmed
@@ -397,25 +397,40 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                     }`}
                   >
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center space-x-2">
-                        <span className="text-slate-600 dark:text-slate-300 text-[11px] font-medium">{f.label}</span>
+                      <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                        <span className="text-slate-700 dark:text-slate-200 text-xs font-medium">{f.label}</span>
+                        {/* Status Badge */}
+                        {f.confirmed ? (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+                            ✓ Đã xác nhận
+                          </span>
+                        ) : isNotFound ? (
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+                            ?? Chưa tìm thấy
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                            Chờ xác nhận
+                          </span>
+                        )}
+
                         {f.confidence > 0 && (
-                          <span className="text-[9px] font-mono px-1 rounded bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-300">
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-300">
                             {f.confidence}% tin cậy
                           </span>
                         )}
                         {f.snippet && (
-                          <span className="text-[10px] text-amber-600 dark:text-amber-300/80 truncate max-w-[140px]" title={f.snippet}>
+                          <span className="text-[10px] text-amber-700 dark:text-amber-300/90 truncate max-w-[160px]" title={f.snippet}>
                             "{f.snippet}"
                           </span>
                         )}
                       </div>
 
-                      <div className="mt-0.5">
+                      <div className="mt-1">
                         <input
                           type={typeof f.value === 'number' ? 'number' : 'text'}
                           value={isNotFound ? '' : f.value}
-                          placeholder="Chưa tìm thấy"
+                          placeholder="?? Chưa tìm thấy"
                           onChange={(e) => {
                             const val = typeof f.value === 'number' ? Number(e.target.value) : e.target.value;
                             setFields((prev) => ({
@@ -423,8 +438,8 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                               [key]: { ...prev[key], value: val, confirmed: false },
                             }));
                           }}
-                          className={`bg-transparent font-mono font-bold px-1 rounded w-full text-xs focus:outline-none focus:bg-slate-200 dark:focus:bg-white/10 ${
-                            isNotFound ? 'text-rose-600 dark:text-rose-400 italic' : 'text-slate-900 dark:text-slate-100'
+                          className={`bg-transparent font-mono font-bold px-1.5 py-0.5 rounded w-full text-xs focus:outline-none focus:bg-slate-200/80 dark:focus:bg-white/10 ${
+                            isNotFound ? 'text-rose-600 dark:text-rose-400 italic placeholder:text-rose-400' : 'text-slate-900 dark:text-slate-50'
                           }`}
                         />
                       </div>
@@ -438,15 +453,15 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                         }))
                       }
                       disabled={isNotFound}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition-all cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer shadow-sm ${
                         isNotFound
-                          ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
+                          ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
                           : f.confirmed
-                          ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-white dark:border-slate-700'
+                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500'
+                          : 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white border border-transparent'
                       }`}
                     >
-                      <CheckCircle2 className={`w-3 h-3 ${f.confirmed ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
+                      <CheckCircle2 className={`w-3.5 h-3.5 ${f.confirmed ? 'text-white' : 'text-slate-400 dark:text-slate-600'}`} />
                       <span>{f.confirmed ? 'Đã duyệt' : 'Xác nhận'}</span>
                     </button>
                   </div>
@@ -457,7 +472,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
               <div
                 onMouseEnter={() => setHoveredField('payment_schedule')}
                 onMouseLeave={() => setHoveredField(null)}
-                className={`p-2.5 rounded-xl border transition-all text-xs space-y-2 ${
+                className={`p-3 rounded-xl border transition-all text-xs space-y-2 ${
                   hoveredField === 'payment_schedule'
                     ? 'border-amber-400/50 bg-amber-500/10'
                     : scheduleConfirmed
@@ -466,31 +481,46 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-600 dark:text-slate-300 text-[11px] font-medium">
-                    Lịch thanh toán ({paymentSchedule.length} đợt)
-                  </span>
+                  <div className="flex items-center space-x-2">
+                    <span className="text-slate-700 dark:text-slate-200 text-xs font-medium">
+                      Lịch thanh toán ({paymentSchedule.length} đợt)
+                    </span>
+                    {scheduleConfirmed ? (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+                        ✓ Đã xác nhận
+                      </span>
+                    ) : paymentSchedule.length === 0 ? (
+                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+                        ?? Chưa tìm thấy
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                        Chờ xác nhận
+                      </span>
+                    )}
+                  </div>
                   <button
                     onClick={() => setScheduleConfirmed(!scheduleConfirmed)}
                     disabled={paymentSchedule.length === 0}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center space-x-1 transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer shadow-sm ${
                       paymentSchedule.length === 0
-                        ? 'opacity-50 cursor-not-allowed bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
+                        ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
                         : scheduleConfirmed
-                        ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-white dark:border-slate-700'
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white border border-transparent'
                     }`}
                   >
-                    <CheckCircle2 className={`w-3 h-3 ${scheduleConfirmed ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
+                    <CheckCircle2 className={`w-3.5 h-3.5 ${scheduleConfirmed ? 'text-white' : 'text-slate-400 dark:text-slate-600'}`} />
                     <span>{scheduleConfirmed ? 'Đã duyệt' : 'Xác nhận'}</span>
                   </button>
                 </div>
 
                 {paymentSchedule.length === 0 ? (
-                  <div className="text-slate-500 italic text-[11px] py-1">Chưa tìm thấy lịch thanh toán</div>
+                  <div className="text-rose-500 dark:text-rose-400 italic text-xs py-1 font-mono">?? Chưa tìm thấy lịch thanh toán trong báo giá</div>
                 ) : (
-                  <div className="space-y-1 font-mono text-[11px]">
+                  <div className="space-y-1.5 font-mono text-xs">
                     {paymentSchedule.map((p, idx) => (
-                      <div key={idx} className="flex justify-between items-center text-slate-700 dark:text-slate-300 px-1 py-0.5 bg-slate-200/50 dark:bg-white/[0.04] rounded">
+                      <div key={idx} className="flex justify-between items-center text-slate-700 dark:text-slate-300 px-2 py-1 bg-slate-200/60 dark:bg-white/[0.04] rounded-lg">
                         <span>{p.label} (Ngày {p.day})</span>
                         <span className="font-bold tabular-nums">{(p.amount_vnd || 0).toLocaleString()} VND</span>
                       </div>

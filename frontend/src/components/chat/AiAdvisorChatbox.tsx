@@ -171,7 +171,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
   return (
     <>
       {/* 1. Single Unified Floating Launcher Button */}
-      <div className="fixed bottom-5 right-5 z-50">
+      <div className="fixed bottom-6 right-6 z-50">
         <AnimatePresence>
           {!isOpen && (
             <motion.button
@@ -206,7 +206,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.96 }}
             transition={{ duration: 0.2 }}
-            className="fixed bottom-5 right-5 sm:right-6 z-50 w-[calc(100vw-2.5rem)] sm:w-[420px] h-[580px] max-h-[85vh] flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-800"
+            className="fixed bottom-6 right-6 z-50 w-[calc(100vw-2.5rem)] sm:w-[420px] h-[580px] max-h-[85vh] flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80"
           >
             {/* Header */}
             <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-between">

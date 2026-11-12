@@ -140,7 +140,7 @@ const MainAppContent: React.FC = () => {
   const bankRatePct = morphosResult?.implicit_capital_analysis?.bank_annual_rate_pct ?? 15.0;
 
   return (
-    <div className="min-h-screen flex flex-col font-sans transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
+    <div className="min-h-screen flex flex-col font-sans transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-50">
       {/* Global Topbar with Stepper & Quick Actions */}
       <Header
         health={health}
@@ -194,18 +194,18 @@ const MainAppContent: React.FC = () => {
               className="space-y-6"
             >
               {/* MORPHOS Top Status Banner Card */}
-              <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+              <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
                 <div className="space-y-1.5">
                   <div className="flex items-center space-x-2.5">
                     <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                       <Coins className="w-4 h-4" />
                     </span>
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wide">
+                    <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 uppercase">
                       Động Cơ Dòng Tiền Xác Định MORPHOS
                     </h2>
                     {morphosResult ? (
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
                           morphosResult.status === 'CONDITIONAL'
                             ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30'
                             : morphosResult.status === 'REJECTED'
@@ -229,12 +229,12 @@ const MainAppContent: React.FC = () => {
                           : 'DATA_INCOMPLETE (Thiếu dữ liệu)'}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/30">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/30">
                         Chưa chạy mô phỏng
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
                     100% phép tính thực hiện trên đơn vị VND nguyên đồng. Quy tắc sống còn: Xử lý toàn bộ các khoản Chi trước các khoản Thu cùng ngày.
                   </p>
                 </div>
@@ -243,7 +243,7 @@ const MainAppContent: React.FC = () => {
                   <button
                     onClick={() => handleRunMorphos()}
                     disabled={isEvaluating}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center space-x-2 shadow-md cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-all flex items-center space-x-2 shadow-sm cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isEvaluating ? 'animate-spin' : ''}`} />
                     <span>{isEvaluating ? 'Đang tính toán...' : 'Tính Lại MORPHOS'}</span>
@@ -251,77 +251,77 @@ const MainAppContent: React.FC = () => {
                 </div>
               </div>
 
-              {/* 3 Top Bento KPI Cards */}
+              {/* 3 Top Bento KPI Cards with prominent text-2xl/text-3xl tabular-nums */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* KPI 1: Tổng Giá Trị Đơn Hàng */}
-                <div className="p-4 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
-                    <span className="flex items-center space-x-1.5">
+                    <span className="flex items-center space-x-1.5 font-medium text-slate-700 dark:text-slate-300">
                       <Package className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
                       <span>Tổng Giá Trị Nhập Hàng</span>
                     </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 font-medium">
                       MOQ: {morphosPlan.moq?.toLocaleString()}
                     </span>
                   </div>
-                  <div className="my-2.5">
-                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-bold text-slate-900 dark:text-white">
-                      {totalOrderVnd.toLocaleString()} <span className="text-xs font-sans font-normal text-slate-500 dark:text-slate-400">VND</span>
+                  <div className="my-3">
+                    <div className="text-2xl sm:text-3xl font-mono tabular-nums font-bold tracking-tight text-slate-900 dark:text-slate-50">
+                      {totalOrderVnd.toLocaleString()} <span className="text-sm font-sans font-normal text-slate-500 dark:text-slate-400">VND</span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
-                    Đơn giá: <strong className="font-mono text-slate-800 dark:text-slate-200">{morphosPlan.base_unit_price_vnd?.toLocaleString()} VND</strong> • SL: <strong className="font-mono text-slate-800 dark:text-slate-200">{morphosPlan.quantity?.toLocaleString()} {morphosPlan.unit}</strong>
+                  <div className="text-xs text-slate-600 dark:text-slate-300">
+                    Đơn giá: <strong className="font-mono text-slate-900 dark:text-slate-200">{morphosPlan.base_unit_price_vnd?.toLocaleString()} VND</strong> • SL: <strong className="font-mono text-slate-900 dark:text-slate-200">{morphosPlan.quantity?.toLocaleString()} {morphosPlan.unit}</strong>
                   </div>
                 </div>
 
                 {/* KPI 2: Số Dư Tiền Mặt Thấp Nhất */}
-                <div className="p-4 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
-                    <span className="flex items-center space-x-1.5">
+                    <span className="flex items-center space-x-1.5 font-medium text-slate-700 dark:text-slate-300">
                       <TrendingDown className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
                       <span>Số Dư Tiền Mặt Thấp Nhất</span>
                     </span>
                     {isLowestNegative ? (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/20">
                         Âm Quỹ
                       </span>
                     ) : (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                         An Toàn
                       </span>
                     )}
                   </div>
-                  <div className="my-2.5">
+                  <div className="my-3">
                     <div
-                      className={`text-xl sm:text-2xl font-mono tabular-nums font-bold ${
+                      className={`text-2xl sm:text-3xl font-mono tabular-nums font-bold tracking-tight ${
                         isLowestNegative ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
-                      {lowestBalanceVnd.toLocaleString()} <span className="text-xs font-sans font-normal text-slate-500 dark:text-slate-400">VND</span>
+                      {lowestBalanceVnd.toLocaleString()} <span className="text-sm font-sans font-normal text-slate-500 dark:text-slate-400">VND</span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
-                    Hạn mức dự phòng yêu cầu: <strong className="font-mono text-slate-800 dark:text-slate-200">{morphosPlan.min_reserve_vnd?.toLocaleString()} VND</strong>
+                  <div className="text-xs text-slate-600 dark:text-slate-300">
+                    Hạn mức dự phòng yêu cầu: <strong className="font-mono text-slate-900 dark:text-slate-200">{morphosPlan.min_reserve_vnd?.toLocaleString()} VND</strong>
                   </div>
                 </div>
 
                 {/* KPI 3: Chi Phí Vốn Ngầm */}
-                <div className="p-4 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
-                    <span className="flex items-center space-x-1.5">
+                    <span className="flex items-center space-x-1.5 font-medium text-slate-700 dark:text-slate-300">
                       <Percent className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                       <span>Lãi Suất Vốn Ngầm NCC</span>
                     </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 font-medium">
                       So với Bank 15%
                     </span>
                   </div>
-                  <div className="my-2.5">
-                    <div className="text-xl sm:text-2xl font-mono tabular-nums font-bold text-amber-600 dark:text-amber-400">
-                      {impliedRatePct.toFixed(1)}% <span className="text-xs font-sans font-normal text-slate-500 dark:text-slate-400">/năm</span>
+                  <div className="my-3">
+                    <div className="text-2xl sm:text-3xl font-mono tabular-nums font-bold tracking-tight text-amber-600 dark:text-amber-400">
+                      {impliedRatePct.toFixed(1)}% <span className="text-sm font-sans font-normal text-slate-500 dark:text-slate-400">/năm</span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                  <div className="text-xs text-slate-600 dark:text-slate-300">
                     Đắt gấp <strong className="font-mono text-rose-600 dark:text-rose-400">{(impliedRatePct / (bankRatePct || 1)).toFixed(1)} lần</strong> so với vay tín chấp ngân hàng
                   </div>
                 </div>

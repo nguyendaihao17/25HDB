@@ -69,7 +69,7 @@ export const BenchmarkLab: React.FC = () => {
   });
 
   return (
-    <div className="glass-panel p-5 pb-24 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 space-y-5 shadow-sm">
+    <div className="glass-panel p-5 pb-24 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 space-y-5 shadow-sm">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
@@ -77,11 +77,11 @@ export const BenchmarkLab: React.FC = () => {
             <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
               <FlaskConical className="w-4 h-4" />
             </span>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
+            <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50">
               Phòng Thử Nghiệm Kiểm Chứng: 20 Ca Biên Tài Chính (TC-01 → TC-20)
             </h3>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Bộ dữ liệu benchmark bao phủ toàn bộ các tình huống khắt khe: Chi trước - Thu sau, thâm hụt tiền mặt, vi phạm MOQ, hết hạn báo giá và rào cản con người xác nhận.
           </p>
         </div>

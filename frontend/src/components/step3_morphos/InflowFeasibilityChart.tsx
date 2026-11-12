@@ -93,7 +93,7 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
   };
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 space-y-4 shadow-sm">
+    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 space-y-4 shadow-sm">
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
         <div>
@@ -101,19 +101,19 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
             <span className="p-1.5 rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
               <Layers className="w-4 h-4" />
             </span>
-            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wide">
+            <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 uppercase">
               Ma Trận Khả Thi Dòng Tiền Thu Về (Cash Inflow Feasibility)
             </h3>
           </div>
-          <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
             Kiểm tra mức độ nhạy cảm của phương án mua hàng trước hai rủi ro thực tế: Khoản thu bị trễ ngày và Tỷ lệ thu hồi không trọn vẹn.
           </p>
         </div>
 
         {/* Dynamic Sliders Quick Controls */}
         <div className="flex items-center space-x-3 shrink-0 text-xs">
-          <div className="flex items-center space-x-1.5 bg-slate-100 dark:bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">Tỷ lệ thu:</span>
+          <div className="flex items-center space-x-1.5 bg-slate-100 dark:bg-[#090D16] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Tỷ lệ thu:</span>
             <select
               value={realizationRate}
               onChange={(e) => setRealizationRate(Number(e.target.value))}
@@ -126,8 +126,8 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
             </select>
           </div>
 
-          <div className="flex items-center space-x-1.5 bg-slate-100 dark:bg-slate-950 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">Trễ ngày:</span>
+          <div className="flex items-center space-x-1.5 bg-slate-100 dark:bg-[#090D16] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
+            <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Trễ ngày:</span>
             <select
               value={delayDays}
               onChange={(e) => setDelayDays(Number(e.target.value))}
