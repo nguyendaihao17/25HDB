@@ -5,13 +5,10 @@ import { useToast } from '../../context/ToastContext';
 import {
   Wrench,
   AlertOctagon,
-  CheckCircle2,
   Copy,
   Download,
   MessageSquare,
-  ArrowRight,
   Sparkles,
-  Calendar,
   X,
   FileText,
 } from 'lucide-react';
@@ -119,19 +116,19 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
   };
 
   return (
-    <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
+    <div className="p-6 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 flex flex-col justify-between space-y-4 shadow-fintech">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
         <div>
           <div className="flex items-center space-x-2">
-            <span className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
+            <span className="p-1.5 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/20">
               <Wrench className="w-4 h-4" />
             </span>
-            <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 uppercase">
-              Nguyên Nhân Rào Cản & Điều Kiện Cần Điều Chỉnh
+            <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 uppercase">
+              Nguyên Nhân Rào Cản &amp; Điều Kiện Cần Điều Chỉnh
             </h3>
           </div>
-          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+          <p className="text-sm font-normal text-slate-600 dark:text-slate-300 mt-1">
             Bộ giải phản thực (Counterfactual Solver) tính toán định lượng các đòn bẩy tháo gỡ điểm thâm hụt tiền mặt.
           </p>
         </div>
@@ -139,7 +136,7 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
         <button
           onClick={handleComputeCounterfactual}
           disabled={isSolving}
-          className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-700 border font-semibold text-xs transition-all flex items-center space-x-1.5 shadow-sm disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+          className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-700 border font-semibold text-xs transition-all flex items-center space-x-1.5 shadow-xs disabled:opacity-50 cursor-pointer self-start sm:self-auto"
         >
           <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
           <span>{isSolving ? 'Đang giải...' : 'Giải 4 Đòn Bẩy'}</span>
@@ -148,12 +145,12 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
 
       {/* Rào cản vi phạm */}
       {isRejected && (
-        <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl text-xs space-y-1.5">
+        <div className="p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-xl text-xs space-y-1.5">
           <div className="font-bold text-rose-700 dark:text-rose-300 flex items-center space-x-1.5">
-            <AlertOctagon className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+            <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>RÀO CẢN VI PHẠM (TRẠNG THÁI REJECTED):</span>
           </div>
-          <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300 text-[11px]">
+          <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300 text-xs">
             {morphosResponse.violations.map((v, idx) => (
               <li key={idx}>{v}</li>
             ))}
@@ -163,12 +160,12 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
 
       {/* Điều kiện ràng buộc nếu CONDITIONAL */}
       {isConditional && (
-        <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs space-y-1.5">
+        <div className="p-3.5 bg-amber-500/15 border border-amber-500/30 rounded-xl text-xs space-y-1.5">
           <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center space-x-1.5">
             <span>⚠️</span>
             <span>ĐIỀU KIỆN RÀNG BUỘC (TRẠNG THÁI CONDITIONAL):</span>
           </div>
-          <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300 text-[11px]">
+          <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300 text-xs">
             {morphosResponse.conditional_notes.map((c, idx) => (
               <li key={idx}>{c}</li>
             ))}
@@ -179,21 +176,21 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
       {/* Danh sách 4 đòn bẩy phản thực */}
       {counterfactual?.recommended_adjustments && counterfactual.recommended_adjustments.length > 0 && (
         <div className="space-y-2.5">
-          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+          <div className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
             Các phương án điều chỉnh định lượng khả thi:
           </div>
           <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
             {counterfactual.recommended_adjustments.map((adj) => (
               <div
                 key={adj.option_id}
-                className="p-3 rounded-xl bg-slate-50 border-slate-200 dark:bg-slate-950 dark:border-slate-800 border text-xs space-y-1.5 hover:border-emerald-500/30 transition-all shadow-sm"
+                className="p-3 rounded-xl bg-slate-50 border-slate-200 dark:bg-[#080C12]/90 dark:border-slate-800 border text-xs space-y-1.5 hover:border-emerald-500/40 transition-all shadow-xs"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  <span className="font-mono text-xs px-2 py-0.5 rounded font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
                     {adj.option_id} • {adj.lever}
                   </span>
                 </div>
-                <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
+                <p className="text-slate-700 dark:text-slate-300 text-xs leading-relaxed">
                   {adj.description_vi}
                 </p>
               </div>
@@ -202,71 +199,71 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
         </div>
       )}
 
-      {/* Action Buttons: Đàm phán & Xuất báo cáo */}
-      <div className="pt-2 border-t border-slate-200 dark:border-white/[0.06] flex flex-wrap items-center gap-2.5">
+      {/* Footer Export & Negotiation Action Buttons */}
+      <div className="flex items-center space-x-2.5 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs">
         <button
           onClick={() => setShowNegotiationModal(true)}
-          className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-sm cursor-pointer"
+          className="flex-1 py-2 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold transition-all flex items-center justify-center space-x-1.5 shadow-sm cursor-pointer"
         >
           <MessageSquare className="w-3.5 h-3.5" />
-          <span>Tạo Tin Nhắn Đàm Phán Gửi NCC</span>
+          <span>Soạn Thư Đàm Phán Xưởng</span>
         </button>
 
         <button
           onClick={handleExportMarkdown}
-          className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700 font-semibold text-xs transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm"
+          className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-700 border font-semibold transition-all flex items-center space-x-1.5 shadow-xs cursor-pointer"
+          title="Tải về báo cáo thẩm định định dạng Markdown"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>Xuất Báo Cáo Markdown</span>
+          <span>Xuất Báo Cáo</span>
         </button>
       </div>
 
-      {/* Modal Soạn Tin Nhắn Đàm Phán */}
+      {/* Modal Soạn Thư Đàm Phán */}
       <AnimatePresence>
         {showNegotiationModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4 text-xs"
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="w-full max-w-2xl bg-white dark:bg-[#0F1622] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center space-x-2">
-                  <MessageSquare className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Thư Đàm Phán Điều Khoản Gửi Nhà Cung Cấp</h3>
+                  <FileText className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span className="font-bold text-sm text-slate-900 dark:text-white">
+                    Bản Thảo Thư Đàm Phán Nhà Cung Cấp
+                  </span>
                 </div>
                 <button
                   onClick={() => setShowNegotiationModal(false)}
-                  className="p-1 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
+                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/5 font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-300 max-h-80 overflow-y-auto whitespace-pre-wrap">
-                {generateNegotiationDraft()}
+              <div className="p-4 flex-1 overflow-y-auto">
+                <pre className="p-4 rounded-xl bg-slate-50 dark:bg-[#080C12] border border-slate-200 dark:border-slate-800 font-sans text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                  {generateNegotiationDraft()}
+                </pre>
               </div>
 
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Dựa trên 4 đòn bẩy phản thực của MORPHOS
-                </span>
-                <div className="flex items-center space-x-2">
-                  <button
-                    onClick={() => setShowNegotiationModal(false)}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:text-white transition-colors cursor-pointer"
-                  >
-                    Đóng
-                  </button>
-                  <button
-                    onClick={handleCopyNegotiation}
-                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors flex items-center space-x-1.5 shadow-md cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Sao Chép Thư</span>
-                  </button>
-                </div>
+              <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex justify-end space-x-2">
+                <button
+                  onClick={() => setShowNegotiationModal(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Đóng
+                </button>
+                <button
+                  onClick={handleCopyNegotiation}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1.5 shadow-sm cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Sao Chép Thư</span>
+                </button>
               </div>
             </motion.div>
           </div>

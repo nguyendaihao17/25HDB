@@ -10,7 +10,7 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { CashflowDaySnapshot } from '../../types';
-import { Sliders, AlertTriangle, ShieldCheck, TrendingDown, Clock, Percent } from 'lucide-react';
+import { Sliders, Clock, Percent } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 
 interface CashflowStepChartProps {
@@ -102,6 +102,19 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
   const hasDeficit = chartData.some((t) => t.isDeficit);
   const minBalance = Math.min(...chartData.map((d) => d.balance));
 
+  // Tính tỷ lệ gradient phân vùng dương/âm
+  const gradientOffset = () => {
+    const dataMax = Math.max(...chartData.map((i) => i.balance));
+    const dataMin = Math.min(...chartData.map((i) => i.balance));
+
+    if (dataMax <= 0) return 0;
+    if (dataMin >= 0) return 1;
+
+    return dataMax / (dataMax - dataMin);
+  };
+
+  const off = gradientOffset();
+
   // Custom Dot renderer to highlight deficit points with glowing red circle
   const renderCustomDot = (props: any) => {
     const { cx, cy, payload } = props;
@@ -120,42 +133,42 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
         cy={cy}
         r={3.5}
         fill="#10B981"
-        stroke={isDark ? '#0B0F19' : '#FFFFFF'}
+        stroke={isDark ? '#080C12' : '#FFFFFF'}
         strokeWidth={1.5}
       />
     );
   };
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 space-y-4 shadow-sm">
+    <div className="p-6 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 space-y-4 shadow-fintech">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
-          <div className="flex items-center space-x-2">
-            <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 flex items-center space-x-2">
+          <div className="flex items-center space-x-2.5 flex-wrap gap-y-1">
+            <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 flex items-center space-x-2">
               <span>📈</span>
               <span>Biểu Đồ Bước Dòng Tiền 14–30 Ngày (Chi Trước — Thu Sau Cùng Ngày)</span>
             </h3>
             {hasDeficit ? (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-500/30">
+              <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold font-mono bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30">
                 ÂM QUỸ TIỀN MẶT
               </span>
             ) : (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
+              <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
                 DÒNG TIỀN AN TOÀN
               </span>
             )}
           </div>
-          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+          <p className="text-sm font-normal text-slate-600 dark:text-slate-300 mt-1">
             Mô phỏng chính xác số dư từng bước theo thứ tự ưu tiên: Mọi khoản chi phải trừ trước khi nguồn thu được ghi nhận trong cùng một ngày.
           </p>
         </div>
 
         <div className="text-right">
-          <div className="text-[11px] uppercase font-mono text-slate-500 dark:text-slate-400 font-semibold">Số dư thấp nhất:</div>
+          <div className="text-xs uppercase font-mono text-slate-500 dark:text-slate-400 font-medium">Số dư thấp nhất:</div>
           <div
-            className={`text-base font-mono font-bold tabular-nums ${
-              minBalance < minReserveVnd ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
+            className={`text-lg font-mono font-bold tabular-nums ${
+              minBalance < minReserveVnd ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'
             }`}
           >
             {minBalance.toLocaleString()} VND
@@ -166,25 +179,30 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
       {/* Bento Middle Row: Chart (65%) + Sliders (35%) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: 65% Chart with explicit wrapper min-height 280px */}
-        <div className="lg:col-span-8 rounded-xl p-3 bg-slate-50 dark:bg-[#090D16]/80 border border-slate-200 dark:border-slate-800 relative shadow-sm">
+        <div className="lg:col-span-8 rounded-xl p-3 bg-slate-50 dark:bg-[#080C12]/90 border border-slate-200 dark:border-slate-800 relative shadow-inner">
           <div className="w-full h-[280px] min-h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData} margin={{ top: 15, right: 15, left: 10, bottom: 5 }}>
                 <defs>
-                  <linearGradient id="cashGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#6366F1" stopOpacity={0.0} />
+                  {/* Gradient phân vùng Dương (Xanh) - Âm (Đỏ) */}
+                  <linearGradient id="cashFillSplit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset={off} stopColor="#10B981" stopOpacity={0.4} />
+                    <stop offset={off} stopColor="#F43F5E" stopOpacity={0.4} />
+                  </linearGradient>
+                  <linearGradient id="cashStrokeSplit" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset={off} stopColor="#10B981" stopOpacity={1} />
+                    <stop offset={off} stopColor="#F43F5E" stopOpacity={1} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} />
-                <XAxis dataKey="name" tick={{ fontSize: 10, fill: isDark ? '#94A3B8' : '#475569' }} />
+                <XAxis dataKey="name" tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }} />
                 <YAxis
-                  tick={{ fontSize: 10, fill: isDark ? '#94A3B8' : '#475569' }}
+                  tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }}
                   tickFormatter={(v) => `${(v / 1000000).toFixed(0)}M`}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+                    backgroundColor: isDark ? '#0F1622' : '#FFFFFF',
                     borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)',
                     color: isDark ? '#F8FAFC' : '#0F172A',
                     borderRadius: '10px',
@@ -216,9 +234,9 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
                 <Area
                   type="stepAfter"
                   dataKey="balance"
-                  stroke="#10B981"
+                  stroke="url(#cashStrokeSplit)"
                   strokeWidth={2.5}
-                  fill="url(#cashGradient)"
+                  fill="url(#cashFillSplit)"
                   dot={renderCustomDot}
                 />
               </AreaChart>
@@ -227,7 +245,7 @@ export const CashflowStepChart: React.FC<CashflowStepChartProps> = ({
         </div>
 
         {/* Right: 35% Sliders Risk Simulator */}
-        <div className="lg:col-span-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-4 flex flex-col justify-between text-xs">
+        <div className="lg:col-span-4 p-4 rounded-xl bg-slate-50 dark:bg-[#080C12]/80 border border-slate-200 dark:border-slate-800 space-y-4 flex flex-col justify-between text-xs">
           <div>
             <div className="flex items-center space-x-1.5 text-slate-800 dark:text-slate-200 font-bold uppercase tracking-wider text-[11px] mb-1">
               <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />

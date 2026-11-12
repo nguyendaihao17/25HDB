@@ -4,14 +4,9 @@ import { useTheme } from '../../context/ThemeContext';
 import {
   Sun,
   Moon,
-  Sparkles,
-  ShieldCheck,
-  AlertTriangle,
-  FileCheck2,
-  Compass,
-  TrendingUp,
-  FlaskConical,
   Bell,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -42,33 +37,33 @@ export const Header: React.FC<HeaderProps> = ({
   ] as const;
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b backdrop-blur-md transition-colors duration-200 bg-white/95 border-slate-200/90 dark:bg-[#0B1117]/95 dark:border-slate-800 shadow-2xs">
+    <header className="sticky top-0 z-30 w-full border-b backdrop-blur-md transition-colors duration-200 bg-white/95 border-slate-200 dark:bg-[#080C12]/95 dark:border-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Topbar Row */}
+        {/* Topbar Row (h-16) */}
         <div className="flex items-center justify-between h-16 gap-4">
-          {/* Logo & Title */}
+          {/* Left: Product Name & Version Badge */}
           <div className="flex items-center space-x-3">
-            <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white font-sans">
+            <span className="font-extrabold text-[17px] tracking-tight text-slate-900 dark:text-slate-100 font-sans">
               VIETBIZ <span className="text-emerald-700 dark:text-emerald-400">GENESIS</span>
             </span>
-            <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800">
+            <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/80">
               v0.3 · PRO
             </span>
           </div>
 
           {/* Right Actions: API Connection + Bell + Theme + Avatar */}
-          <div className="flex items-center space-x-2.5">
+          <div className="flex items-center space-x-3">
             {/* AI Connection Pill */}
             <div
-              className={`hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono border backdrop-blur-md transition-all ${
+              className={`hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono border transition-all ${
                 isVerified
-                  ? 'bg-emerald-50/80 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300'
+                  ? 'bg-emerald-50/90 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
                   : isKeyConfigured
-                  ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-300'
+                  ? 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300'
                   : 'bg-slate-100 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
               }`}
             >
-              <div
+              <span
                 className={`w-2 h-2 rounded-full ${
                   isVerified
                     ? 'bg-emerald-500 animate-pulse'
@@ -78,11 +73,11 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               />
 
-              <span className="font-sans font-medium text-[11px]">
+              <span className="font-sans font-medium text-xs">
                 {isVerified ? (
-                  <span className="flex items-center space-x-1">
+                  <span className="flex items-center space-x-1.5">
                     <span>Gemini 2.5 • Sẵn sàng</span>
-                    <span className="opacity-60 text-[10px]">• 18ms</span>
+                    <span className="opacity-60 text-[11px] font-mono">• 18ms</span>
                   </span>
                 ) : isKeyConfigured ? (
                   'Khóa Đã Cấu Hình'
@@ -95,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={onVerify}
                 disabled={isVerifying}
                 title="Kiểm tra kết nối trực tiếp đến Google AI Studio"
-                className="ml-1 text-[11px] font-sans font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                className="ml-1 text-xs font-sans font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer disabled:opacity-50"
               >
                 {isVerifying ? '...' : 'Xác minh'}
               </button>
@@ -108,7 +103,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-label="Thông báo"
             >
               <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#0B1117]" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#080C12]" />
             </button>
 
             {/* Theme Toggle (Light / Dark) */}
@@ -132,7 +127,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Stepper Navigation Row */}
+        {/* Stepper Navigation Row (Sub-header) */}
         <nav className="flex space-x-2 py-2.5 overflow-x-auto border-t border-slate-100 dark:border-slate-800/80 no-scrollbar">
           {steps.map((s) => {
             const isActive = activeTab === s.id;
@@ -142,14 +137,14 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onSelectTab(s.id)}
                 className={`flex items-center space-x-2 px-4 py-1.5 rounded-full text-xs font-semibold transition-all shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-emerald-50 text-emerald-900 border border-emerald-200/80 shadow-2xs dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-700/50'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800/60 border border-transparent'
+                    ? 'bg-emerald-50 text-emerald-900 border border-emerald-200/90 shadow-xs dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700/60'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800/60 border border-transparent'
                 }`}
               >
                 <span
-                  className={`w-5 h-5 rounded-full inline-flex items-center justify-center font-bold text-[10px] ${
+                  className={`w-5 h-5 rounded-full inline-flex items-center justify-center font-bold font-mono text-[10px] ${
                     isActive
-                      ? 'bg-emerald-700 text-white shadow-2xs'
+                      ? 'bg-emerald-700 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                   }`}
                 >

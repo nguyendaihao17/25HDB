@@ -5,15 +5,8 @@ import { useToast } from '../../context/ToastContext';
 import {
   Search,
   UploadCloud,
-  FileText,
   Database,
-  ExternalLink,
   Sparkles,
-  Layers,
-  CheckCircle2,
-  AlertCircle,
-  HelpCircle,
-  Tag,
   ArrowRight,
   Lightbulb,
 } from 'lucide-react';
@@ -27,7 +20,6 @@ export const MarketHubView: React.FC = () => {
   const [query, setQuery] = useState<string>('Quy mô thị trường TMĐT Việt Nam và tác động của MOQ đến vốn...');
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [ragResult, setRagResult] = useState<RAGQueryResponse | null>(null);
-  const [hasSearched, setHasSearched] = useState<boolean>(false);
 
   const samplePrompts = [
     'Quy mô thị trường thương mại điện tử B2C',
@@ -57,7 +49,6 @@ export const MarketHubView: React.FC = () => {
     const q = customQuery || query;
     if (!q.trim()) return;
     setIsSearching(true);
-    setHasSearched(true);
     try {
       const res = await api.queryRag(q);
       setRagResult(res);
@@ -71,13 +62,13 @@ export const MarketHubView: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Hero Search Card (theo mẫu image_6c0d48.jpg) */}
-      <div className="rounded-3xl border transition-colors bg-gradient-to-r from-emerald-100/70 via-teal-50/40 to-white dark:from-emerald-950/30 dark:via-[#111922] dark:to-[#111922] border-emerald-100/90 dark:border-slate-800 p-6 md:p-8 shadow-xs relative overflow-hidden">
+      {/* Hero Search Card */}
+      <div className="rounded-3xl border transition-colors bg-gradient-to-r from-emerald-50 via-teal-50/40 to-white dark:from-emerald-950/30 dark:to-slate-900 border-emerald-100/90 dark:border-slate-800 p-6 md:p-8 shadow-fintech relative overflow-hidden">
         <div className="flex flex-col md:flex-row items-center gap-6 md:gap-8">
           {/* Left Growth Graphic Illustration */}
           <div className="hidden sm:flex items-center justify-center shrink-0">
             <svg
-              className="w-44 h-32 md:w-52 md:h-36 drop-shadow-sm select-none"
+              className="w-44 h-32 md:w-52 md:h-36 drop-shadow-xs select-none"
               viewBox="0 0 200 150"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
@@ -105,7 +96,7 @@ export const MarketHubView: React.FC = () => {
                 <Lightbulb className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
                   Hỏi Đáp Bằng Chứng Thị Trường (Hybrid RAG)
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -123,7 +114,7 @@ export const MarketHubView: React.FC = () => {
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                 placeholder="Quy mô thị trường TMĐT Việt Nam và tác động của MOQ đến vốn..."
-                className="w-full pl-11 pr-32 py-3 rounded-full bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-700 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 shadow-2xs transition-all font-sans"
+                className="w-full pl-11 pr-32 py-3 rounded-full bg-white dark:bg-[#080C12] border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 shadow-xs transition-all font-sans"
               />
               <button
                 onClick={() => handleSearch()}
@@ -145,7 +136,7 @@ export const MarketHubView: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
               <span className="text-slate-600 dark:text-slate-400 text-xs font-medium flex items-center space-x-1">
                 <span>Gợi ý nhanh:</span>
-                <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                <Sparkles className="w-3 h-3 text-emerald-700 dark:text-emerald-400" />
               </span>
               {samplePrompts.map((p, idx) => (
                 <button
@@ -154,7 +145,7 @@ export const MarketHubView: React.FC = () => {
                     setQuery(p);
                     handleSearch(p);
                   }}
-                  className="text-xs px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:border-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-700 transition-all cursor-pointer shadow-2xs truncate max-w-xs"
+                  className="text-xs px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-[#0F1622] text-slate-700 dark:text-slate-300 border border-slate-200/90 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50 dark:hover:bg-slate-800 transition-all cursor-pointer shadow-xs truncate max-w-xs"
                 >
                   {p}
                 </button>
@@ -168,7 +159,7 @@ export const MarketHubView: React.FC = () => {
       {ragResult && (
         <div className="space-y-4">
           {/* AI Synthesis Box */}
-          <div className="p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 space-y-3 shadow-sm">
+          <div className="p-6 rounded-2xl border bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 space-y-3 shadow-fintech">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <div className="flex items-center space-x-2">
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 font-mono uppercase tracking-wider flex items-center space-x-1.5">
@@ -176,7 +167,7 @@ export const MarketHubView: React.FC = () => {
                   <span>Tổng hợp phân tích AI (5 bước chuẩn hóa):</span>
                 </span>
               </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-semibold">
+              <span className="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-semibold">
                 {ragResult.model_id}
               </span>
             </div>
@@ -189,8 +180,8 @@ export const MarketHubView: React.FC = () => {
           {/* Evidence Cards */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
-                <Database className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center space-x-1.5">
+                <Database className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                 <span>Bằng chứng nguồn trích xuất ({ragResult.chunks.length} đoạn):</span>
               </h4>
             </div>
@@ -199,31 +190,31 @@ export const MarketHubView: React.FC = () => {
               {ragResult.chunks.map((c, idx) => (
                 <div
                   key={c.chunk_id || idx}
-                  className="p-4 rounded-xl border border-slate-200 bg-white text-slate-800 dark:border-slate-800 dark:bg-[#111922] dark:text-slate-200 text-xs space-y-2 hover:border-emerald-500/40 transition-all shadow-2xs"
+                  className="p-4 rounded-xl border border-slate-200 bg-white text-slate-800 dark:border-slate-800 dark:bg-[#0F1622] dark:text-slate-200 text-xs space-y-2 hover:border-emerald-500/40 transition-all shadow-xs"
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center space-x-1.5 flex-wrap">
-                      <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                      <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
                         [{c.chunk_id || `MKT-00${idx + 1}`}]
                       </span>
                       {c.data_label && (
-                        <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border font-semibold ${
+                        <span className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-full border font-semibold ${
                           c.data_label === 'actual'
-                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
                             : c.data_label === 'synthetic'
-                            ? 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20'
-                            : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20'
+                            ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/20'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/20'
                         }`}>
                           {c.data_label}
                         </span>
                       )}
                       {c.provenance && (
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/20">
                           {c.provenance}
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] font-mono text-slate-400">
+                    <span className="text-xs font-mono text-slate-400 tabular-nums">
                       RRF: {c.rrf_score.toFixed(4)}
                     </span>
                   </div>
@@ -232,11 +223,11 @@ export const MarketHubView: React.FC = () => {
                     "{c.content}"
                   </p>
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
                     <span className="truncate max-w-[200px]" title={c.filename}>
                       📄 {c.filename}
                     </span>
-                    <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                    <span className="text-[11px] uppercase font-mono px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
                       Trang {c.page_number}
                     </span>
                   </div>
@@ -248,14 +239,14 @@ export const MarketHubView: React.FC = () => {
       )}
 
       {/* Upload Document to Data Hub Bar */}
-      <div className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#111922] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-2xs">
+      <div className="p-5 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0F1622] dark:border-t-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-fintech">
         <div className="flex items-center space-x-2.5">
-          <UploadCloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <UploadCloud className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
           <div>
             <span className="font-semibold text-slate-800 dark:text-slate-200">
               Bổ sung tài liệu vào Data Hub:
             </span>
-            <span className="text-slate-500 dark:text-slate-400 text-[11px] ml-1 hidden sm:inline">
+            <span className="text-slate-500 dark:text-slate-400 text-xs ml-1 hidden sm:inline">
               Hỗ trợ PDF (lớp chữ), Excel (.xlsx), CSV, Text (.txt, .md).
             </span>
           </div>
@@ -266,19 +257,19 @@ export const MarketHubView: React.FC = () => {
             type="file"
             accept=".pdf,.xlsx,.xls,.csv,.txt,.md"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="text-[11px] text-slate-500 dark:text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border file:border-slate-200 dark:file:border-slate-700 file:text-[11px] file:font-semibold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200 dark:file:bg-slate-800 dark:file:text-slate-200 cursor-pointer"
+            className="text-xs text-slate-500 dark:text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border file:border-slate-200 dark:file:border-slate-700 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-800 hover:file:bg-slate-200 dark:file:bg-slate-800 dark:file:text-slate-200 cursor-pointer"
           />
           <button
             onClick={handleUpload}
             disabled={!file || isUploading}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs transition-colors shrink-0 disabled:opacity-40 cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-medium text-xs transition-colors shrink-0 disabled:opacity-40 cursor-pointer"
           >
             {isUploading ? 'Đang nạp...' : 'Nạp tệp'}
           </button>
         </div>
       </div>
       {uploadStatus && (
-        <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 px-2">{uploadStatus}</p>
+        <p className="text-xs font-mono text-emerald-700 dark:text-emerald-400 px-2">{uploadStatus}</p>
       )}
     </div>
   );

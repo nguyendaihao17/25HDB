@@ -17,7 +17,6 @@ import {
 import {
   TrendingUp,
   BarChart3,
-  Sliders,
   Check,
   CheckCircle2,
   Package,
@@ -95,7 +94,7 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
   const isDark = theme === 'dark';
 
   const [selectedId, setSelectedId] = useState<string>('opp-1');
-  const [chartType, setChartType] = useState<'highlight' | 'radar'>('highlight');
+  const [chartType, setChartType] = useState<'highlight' | 'barchart' | 'radar'>('highlight');
 
   // Trọng số 4 tiêu chí (0 - 100%) - Mặc định theo ảnh mẫu: 36%, 25%, 25%, 20%
   const [weights, setWeights] = useState({
@@ -128,6 +127,14 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
     return Math.round(weighted * 100);
   };
 
+  // Grouped Bar Chart Data
+  const groupedBarData = [
+    { criterion: 'Nhu cầu', 'BOX-CARTON-EB1': 3, 'BAG-PE-PRO02': 3, 'BOX-GIFT-LUX03': 2 },
+    { criterion: 'Độ trống', 'BOX-CARTON-EB1': 2, 'BAG-PE-PRO02': 1, 'BOX-GIFT-LUX03': 3 },
+    { criterion: 'Năng lực', 'BOX-CARTON-EB1': 3, 'BAG-PE-PRO02': 3, 'BOX-GIFT-LUX03': 2 },
+    { criterion: 'An toàn vốn', 'BOX-CARTON-EB1': 3, 'BAG-PE-PRO02': 2, 'BOX-GIFT-LUX03': 1 },
+  ];
+
   // Data for Radar Chart
   const activeOpp = PRESET_OPPORTUNITIES.find((o) => o.id === selectedId) || PRESET_OPPORTUNITIES[0];
   const radarChartData = [
@@ -148,25 +155,25 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Header & Opportunity Cards Section */}
-      <div className="p-6 rounded-3xl border transition-colors glass-panel bg-white border-slate-200/90 dark:bg-[#111922] dark:border-slate-800 space-y-5 shadow-xs">
+      <div className="p-6 rounded-3xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 space-y-5 shadow-fintech">
         {/* Title Bar & View Toggle */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800/80 pb-4">
           <div className="flex items-center space-x-2.5">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/60 dark:border-emerald-800/60 shadow-2xs">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/80 dark:border-emerald-800/80 shadow-xs">
               <BarChart3 className="w-4 h-4 stroke-[2.5]" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+            <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100 tracking-tight">
               So Sánh Cơ Hội Kinh Doanh &amp; Phân Tích Độ Nhạy
             </h3>
           </div>
 
-          {/* Toggle Button Group: Cơ hội nổi bật vs Radar */}
-          <div className="flex items-center space-x-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs">
+          {/* Toggle Button Group: Cơ hội nổi bật vs Biểu đồ cột vs Radar */}
+          <div className="flex items-center space-x-1 bg-slate-100 dark:bg-[#080C12] p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
             <button
               onClick={() => setChartType('highlight')}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center space-x-1.5 cursor-pointer ${
                 chartType === 'highlight'
-                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  ? 'bg-emerald-700 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -174,10 +181,21 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
               <span>Cơ hội nổi bật</span>
             </button>
             <button
+              onClick={() => setChartType('barchart')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center space-x-1.5 cursor-pointer ${
+                chartType === 'barchart'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>Biểu đồ cột</span>
+            </button>
+            <button
               onClick={() => setChartType('radar')}
               className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center space-x-1.5 cursor-pointer ${
                 chartType === 'radar'
-                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  ? 'bg-emerald-700 text-white shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
@@ -198,8 +216,8 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                 onClick={() => setSelectedId(opp.id)}
                 className={`p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 relative ${
                   isSelected
-                    ? 'bg-white dark:bg-[#111922] border-2 border-emerald-500 shadow-md ring-1 ring-emerald-500/20'
-                    : 'bg-white dark:bg-[#111922] border border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                    ? 'bg-white dark:bg-[#0F1622] border-2 border-emerald-600 shadow-md ring-1 ring-emerald-600/20'
+                    : 'bg-white dark:bg-[#0F1622] border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-xs'
                 }`}
               >
                 {/* Floating Checkmark Badge on Selected Card */}
@@ -212,10 +230,10 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                 <div>
                   {/* Top Bar: SKU and Score */}
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-mono text-[11px] px-2.5 py-1 rounded-md font-bold bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
+                    <span className="font-mono text-xs px-2.5 py-1 rounded-md font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80">
                       {opp.sku}
                     </span>
-                    <span className="text-sm font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                    <span className="text-sm font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                       {weightedPct}% Điểm
                     </span>
                   </div>
@@ -234,11 +252,11 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                   <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-mono">
                     <span className="flex items-center space-x-1.5">
                       <Package className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>MOQ: <strong className="text-slate-800 dark:text-slate-200">{opp.moq.toLocaleString()}</strong></span>
+                      <span>MOQ: <strong className="text-slate-800 dark:text-slate-200 tabular-nums">{opp.moq.toLocaleString()}</strong></span>
                     </span>
                     <span className="flex items-center space-x-1.5">
                       <Coins className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>Đơn giá: <strong className="text-slate-800 dark:text-slate-200">{opp.unit_price_vnd.toLocaleString()} VND</strong></span>
+                      <span>Đơn giá: <strong className="text-slate-800 dark:text-slate-200 tabular-nums">{opp.unit_price_vnd.toLocaleString()} VND</strong></span>
                     </span>
                   </div>
 
@@ -273,36 +291,65 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
         </div>
       </div>
 
-      {/* 2. Bottom Row: 8 Cols Sliders + 4 Cols Analysis Result (theo mẫu ảnh) */}
+      {/* 2. Bottom Row: 8 Cols Sliders/Charts + 4 Cols Analysis Result (theo mẫu ảnh) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column (8 cols): Độ Nhạy Trọng Số & Tiêu Chí */}
-        <div className="lg:col-span-8 p-6 rounded-3xl border glass-panel bg-white border-slate-200/90 dark:bg-[#111922] dark:border-slate-800 space-y-4 shadow-xs">
+        {/* Left Column (8 cols): Độ Nhạy Trọng Số & Tiêu Chí / Biểu đồ */}
+        <div className="lg:col-span-8 p-6 rounded-3xl border bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 space-y-4 shadow-fintech">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80 pb-3">
             <div className="flex items-center space-x-2">
-              <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/60 dark:border-emerald-800/60">
+              <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 flex items-center justify-center border border-emerald-200/80 dark:border-emerald-800/80">
                 <BarChart3 className="w-3.5 h-3.5 stroke-[2.5]" />
               </div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                Độ Nhạy Trọng Số &amp; Tiêu Chí
+              <h4 className="text-[15px] font-bold text-slate-900 dark:text-slate-100">
+                {chartType === 'barchart'
+                  ? 'So Sánh 4 Tiêu Chí Giữa Các Ngách Hàng'
+                  : chartType === 'radar'
+                  ? `Biểu Đồ Radar: ${activeOpp.name}`
+                  : 'Độ Nhạy Trọng Số & Tiêu Chí'}
               </h4>
             </div>
 
-            <button
-              onClick={handleResetEqualWeights}
-              className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center space-x-1 cursor-pointer transition-colors"
-            >
-              <span>Cân bằng 25%</span>
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
+            {chartType === 'highlight' && (
+              <button
+                onClick={handleResetEqualWeights}
+                className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center space-x-1 cursor-pointer transition-colors"
+              >
+                <span>Cân bằng 25%</span>
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Conditional Radar View or 4 Sliders */}
-          {chartType === 'radar' ? (
+          {/* Conditional Views: Radar View, Bar Chart View, or 4 Sliders */}
+          {chartType === 'barchart' ? (
+            <div className="w-full h-[280px] min-h-[280px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={groupedBarData} margin={{ top: 15, right: 15, left: -10, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} />
+                  <XAxis dataKey="criterion" tick={{ fontSize: 11, fill: isDark ? '#CBD5E1' : '#475569' }} />
+                  <YAxis domain={[0, 3]} ticks={[0, 1, 2, 3]} tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: isDark ? '#0F1622' : '#FFFFFF',
+                      borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)',
+                      color: isDark ? '#F8FAFC' : '#0F172A',
+                      borderRadius: '8px',
+                      fontSize: '11px',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
+                  <Bar dataKey="BOX-CARTON-EB1" name="BOX-CARTON-EB1" fill="#10B981" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="BAG-PE-PRO02" name="BAG-PE-PRO02" fill="#3B82F6" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                  <Bar dataKey="BOX-GIFT-LUX03" name="BOX-GIFT-LUX03" fill="#F59E0B" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : chartType === 'radar' ? (
             <div className="w-full h-[280px] min-h-[280px]">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radarChartData} outerRadius="75%">
                   <PolarGrid stroke={isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'} />
-                  <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: isDark ? '#94A3B8' : '#334155', fontWeight: 600 }} />
+                  <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: isDark ? '#CBD5E1' : '#334155', fontWeight: 600 }} />
                   <PolarRadiusAxis domain={[0, 3]} stroke={isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)'} tick={{ fontSize: 9 }} />
                   <Radar
                     name={activeOpp.name}
@@ -313,7 +360,7 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                   />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: isDark ? '#111922' : '#FFFFFF',
+                      backgroundColor: isDark ? '#0F1622' : '#FFFFFF',
                       borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)',
                       color: isDark ? '#F8FAFC' : '#0F172A',
                       borderRadius: '12px',
@@ -328,7 +375,7 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
             <div className="space-y-4 pt-2">
               {/* Slider 1: Demand (Green) */}
               <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="w-56 font-medium text-slate-700 dark:text-slate-300">
+                <span className="w-56 font-medium text-slate-800 dark:text-slate-200">
                   1. Nhu cầu thị trường (Demand)
                 </span>
                 <div className="flex-1 relative flex items-center">
@@ -341,14 +388,14 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-emerald-500 bg-slate-100 dark:bg-slate-800"
                   />
                 </div>
-                <span className="w-12 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                <span className="w-12 text-right font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
                   {weights.demand}%
                 </span>
               </div>
 
               {/* Slider 2: Competition (Blue) */}
               <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="w-56 font-medium text-slate-700 dark:text-slate-300">
+                <span className="w-56 font-medium text-slate-800 dark:text-slate-200">
                   2. Độ trống cạnh tranh (Competition)
                 </span>
                 <div className="flex-1 relative flex items-center">
@@ -361,14 +408,14 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-blue-500 bg-slate-100 dark:bg-slate-800"
                   />
                 </div>
-                <span className="w-12 text-right font-mono font-bold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-md">
+                <span className="w-12 text-right font-mono font-bold tabular-nums text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-md">
                   {weights.competition}%
                 </span>
               </div>
 
               {/* Slider 3: Capability (Orange) */}
               <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="w-56 font-medium text-slate-700 dark:text-slate-300">
+                <span className="w-56 font-medium text-slate-800 dark:text-slate-200">
                   3. Năng lực &amp; Kênh bán (Capability)
                 </span>
                 <div className="flex-1 relative flex items-center">
@@ -381,14 +428,14 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-amber-500 bg-slate-100 dark:bg-slate-800"
                   />
                 </div>
-                <span className="w-12 text-right font-mono font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-md">
+                <span className="w-12 text-right font-mono font-bold tabular-nums text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-md">
                   {weights.capability}%
                 </span>
               </div>
 
               {/* Slider 4: Capital (Red) */}
               <div className="flex items-center justify-between gap-4 text-xs">
-                <span className="w-56 font-medium text-slate-700 dark:text-slate-300">
+                <span className="w-56 font-medium text-slate-800 dark:text-slate-200">
                   4. Mức an toàn vốn MOQ (Capital)
                 </span>
                 <div className="flex-1 relative flex items-center">
@@ -401,7 +448,7 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
                     className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-rose-500 bg-slate-100 dark:bg-slate-800"
                   />
                 </div>
-                <span className="w-12 text-right font-mono font-bold text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md">
+                <span className="w-12 text-right font-mono font-bold tabular-nums text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 rounded-md">
                   {weights.capital}%
                 </span>
               </div>
@@ -410,14 +457,14 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
         </div>
 
         {/* Right Column (4 cols): Kết quả phân tích */}
-        <div className="lg:col-span-4 p-6 rounded-3xl border glass-panel bg-white border-slate-200/90 dark:bg-[#111922] dark:border-slate-800 shadow-xs flex flex-col items-center justify-between text-center space-y-4">
+        <div className="lg:col-span-4 p-6 rounded-3xl border bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 shadow-fintech flex flex-col items-center justify-between text-center space-y-4">
           <div className="space-y-3 pt-2">
             {/* Bullseye / Target Icon */}
             <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
               <Target className="w-8 h-8 stroke-[2.2]" />
             </div>
 
-            <h4 className="text-base font-bold text-slate-900 dark:text-white">
+            <h4 className="text-[15px] font-bold text-slate-900 dark:text-white">
               Kết quả phân tích
             </h4>
 
@@ -428,7 +475,7 @@ export const NicheSensitivityChart: React.FC<NicheSensitivityChartProps> = ({
 
           <button
             onClick={() => handleSelect(activeOpp)}
-            className="w-full py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-all shadow-sm flex items-center justify-center space-x-1.5 cursor-pointer"
+            className="w-full py-3.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-all shadow-sm flex items-center justify-center space-x-1.5 cursor-pointer"
           >
             <span>Xem báo cáo chi tiết</span>
             <ArrowRight className="w-4 h-4" />

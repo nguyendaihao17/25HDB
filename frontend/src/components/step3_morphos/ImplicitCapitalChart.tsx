@@ -46,18 +46,18 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
   ];
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
+    <div className="p-6 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 flex flex-col justify-between space-y-4 shadow-fintech">
       {/* Header */}
       <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
         <div className="flex items-center space-x-2">
-          <span className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
+          <span className="p-1.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20">
             <Scale className="w-4 h-4" />
           </span>
-          <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50 uppercase">
+          <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 uppercase">
             Phân Tích Chi Phí Vốn Ngầm vs. Vay Ngắn Hạn
           </h3>
         </div>
-        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+        <p className="text-sm font-normal text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
           Quy đổi mức chênh lệch giữa giá trả chậm và giá trả ngay sang lãi suất năm (%/năm theo chuẩn 365 ngày).
         </p>
       </div>
@@ -67,11 +67,11 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 15, right: 15, left: -10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} />
-            <XAxis dataKey="name" tick={{ fontSize: 10, fill: isDark ? '#94A3B8' : '#475569' }} />
-            <YAxis tick={{ fontSize: 10, fill: isDark ? '#94A3B8' : '#475569' }} tickFormatter={(v) => `${v}%`} />
+            <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDark ? '#CBD5E1' : '#475569', fontWeight: 500 }} />
+            <YAxis tick={{ fontSize: 10, fill: isDark ? '#CBD5E1' : '#475569' }} tickFormatter={(v) => `${v}%`} />
             <Tooltip
               contentStyle={{
-                backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+                backgroundColor: isDark ? '#0F1622' : '#FFFFFF',
                 borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)',
                 color: isDark ? '#F8FAFC' : '#0F172A',
                 borderRadius: '8px',
@@ -82,7 +82,7 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
               labelStyle={{ color: isDark ? '#F8FAFC' : '#0F172A', fontWeight: 'bold' }}
               formatter={(val: any) => [`${Number(val).toFixed(2)}%/năm`, 'Lãi suất quy đổi']}
             />
-            <Bar dataKey="rate" radius={[4, 4, 0, 0]} maxBarSize={56}>
+            <Bar dataKey="rate" radius={[6, 6, 0, 0]} maxBarSize={56}>
               {chartData.map((entry, index) => (
                 <Cell key={`cell-${index}`} fill={entry.fill} />
               ))}
@@ -92,18 +92,14 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
       </div>
 
       {/* Financial Takeaway Box */}
-      <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#090D16]/80 border border-slate-200 dark:border-slate-800 text-xs space-y-2 shadow-sm">
-        <div className="flex items-center space-x-1.5 font-bold text-amber-600 dark:text-amber-400">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span className="text-xs">Bản chất kinh tế tín dụng thương mại:</span>
+      <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#080C12]/90 border border-slate-200 dark:border-slate-800 text-xs space-y-2 shadow-inner">
+        <div className="flex items-center space-x-1.5 font-bold text-amber-700 dark:text-amber-400">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span className="text-xs font-semibold">Bản chất kinh tế tín dụng thương mại:</span>
         </div>
         <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-xs">
           {data.summary}
         </p>
-        <div className="flex items-center justify-between pt-1 border-t border-slate-200 dark:border-slate-800 text-[11px] font-mono">
-          <span className="text-slate-500 dark:text-slate-400">Khuyến nghị tài chính:</span>
-          <span className="text-emerald-600 dark:text-emerald-400 font-bold">Vay trả ngay hoặc đàm phán giảm phụ phí</span>
-        </div>
       </div>
     </div>
   );
