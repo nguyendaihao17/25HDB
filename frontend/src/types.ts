@@ -204,6 +204,28 @@ export interface CounterfactualResult {
   notes: string[];
 }
 
+export interface NegotiationTacticVerification {
+  status_after: string;
+  min_balance_after_vnd: number;
+}
+
+export interface NegotiationStrategyItem {
+  strategy_id: string;
+  title: string;
+  target_metric: string;
+  message_body: string;
+  params: Record<string, any>;
+  verification: NegotiationTacticVerification;
+  feasible: boolean;
+  infeasible_reason?: string;
+}
+
+export interface NegotiationMessagesResponse {
+  sku: string;
+  product_name: string;
+  strategies: NegotiationStrategyItem[];
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'model';
   content: string;

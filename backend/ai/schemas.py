@@ -374,6 +374,28 @@ class CounterfactualResult(BaseModel):
     notes: List[str] = []
 
 
+class NegotiationTacticVerification(BaseModel):
+    status_after: str
+    min_balance_after_vnd: int
+
+
+class NegotiationStrategyItem(BaseModel):
+    strategy_id: str  # "CASHFLOW_FIRST" | "DISCOUNT_TRADE" | "SPLIT_SHIPMENT"
+    title: str
+    target_metric: str
+    message_body: str
+    params: Dict[str, Any]
+    verification: NegotiationTacticVerification
+    feasible: bool
+    infeasible_reason: Optional[str] = None
+
+
+class NegotiationMessagesResponse(BaseModel):
+    sku: str
+    product_name: str
+    strategies: List[NegotiationStrategyItem]
+
+
 # ============================================================================
 # 9. CHATBOX & CẤU HÌNH API KEY TƯƠNG TÁC
 # ============================================================================

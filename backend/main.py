@@ -53,6 +53,7 @@ from backend.ai.schemas import (
     MorphosEvaluationResponse,
     PriceTier as SchemaPriceTier,
     CounterfactualResult,
+    NegotiationMessagesResponse,
     ExtractionTelemetryRequest,
     ConfigureApiKeyRequest,
     ChatMessage,
@@ -79,6 +80,7 @@ from backend.engines.morphos_engine_b import (
     generate_markdown_report,
 )
 from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
+from backend.engines.negotiation_advisor import generate_negotiation_strategies
 from backend.mcp_server.mcp_client_bridge import mcp_bridge
 
 logging.basicConfig(level=logging.INFO)
@@ -1021,6 +1023,28 @@ def get_counterfactual_adjustments(plan_req: MorphosEvaluationRequest):
     """
     plan = _build_morphos_input(plan_req)
     return compute_counterfactual_adjustments(plan)
+
+
+@app.post("/api/morphos/negotiation-messages", response_model=NegotiationMessagesResponse)
+def get_negotiation_messages(plan_req: MorphosEvaluationRequest):
+    """
+    Sinh 3 chiến thuật đàm phán định lượng gửi nhà cung cấp:
+    1. CASHFLOW_FIRST: Giãn ngày thanh toán / Giảm tỷ lệ đặt cọc.
+    2. DISCOUNT_TRADE: Chiết khấu thanh toán nhanh đổi lấy dòng tiền về sớm.
+    3. SPLIT_SHIPMENT: Chia 2 đợt giao nhận và thanh toán theo lô.
+    Bảo đảm:
+    - Server tự tính toán lại MORPHOS + solver, không tin dữ liệu từ client.
+    - Bảo mật tuyệt đối (Privacy): Không làm lộ tiền mặt, dự trữ, dòng thu hay trạng thái nội bộ.
+    - Kiểm tra số học (Number Verification): Mọi số trong tin nhắn thuộc tập số cho phép.
+    """
+    plan = _build_morphos_input(plan_req)
+    res = generate_negotiation_strategies(plan, gateway=gateway)
+    db.log_audit_event(
+        actor="NEGOTIATION_ADVISOR",
+        action_type="GENERATE_NEGOTIATION_MESSAGES",
+        payload_summary=f"Sinh 3 chiến thuật đàm phán cho SKU {plan.sku}",
+    )
+    return res
 
 
 # ============================================================================

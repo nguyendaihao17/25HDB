@@ -8,6 +8,7 @@ import {
   NicheScoreResponse,
   MorphosEvaluationResponse,
   CounterfactualResult,
+  NegotiationMessagesResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -177,6 +178,19 @@ export const api = {
     });
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi tính đòn bẩy phản thực');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async getNegotiationMessages(plan: any): Promise<NegotiationMessagesResponse> {
+    const res = await fetch(`${API_BASE}/morphos/negotiation-messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi sinh tin nhắn đàm phán');
       throw new Error(msg);
     }
     return res.json();
