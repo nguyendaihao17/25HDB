@@ -5,6 +5,7 @@ import { NicheSensitivityChart } from './components/step1_market/NicheSensitivit
 import { SplitQuoteExtractor } from './components/step2_quote/SplitQuoteExtractor';
 import { CashflowStepChart } from './components/step3_morphos/CashflowStepChart';
 import { ImplicitCapitalChart } from './components/step3_morphos/ImplicitCapitalChart';
+import { InflowFeasibilityChart } from './components/step3_morphos/InflowFeasibilityChart';
 import { BarrierDiagnosisPanel } from './components/step3_morphos/BarrierDiagnosisPanel';
 import { BenchmarkLab } from './components/validation_lab/BenchmarkLab';
 import { api } from './services/api';
@@ -231,6 +232,14 @@ export const App: React.FC = () => {
             {/* Step Chart */}
             <CashflowStepChart
               timeline={morphosResult?.cashflow_timeline || []}
+              minReserveVnd={morphosPlan.min_reserve_vnd || 0}
+            />
+
+            {/* Inflow Feasibility Matrix Chart */}
+            <InflowFeasibilityChart
+              paymentSchedule={morphosPlan.payment_schedule || []}
+              expectedInflows={morphosPlan.expected_inflows || []}
+              initialCashVnd={morphosPlan.initial_cash_vnd || 0}
               minReserveVnd={morphosPlan.min_reserve_vnd || 0}
             />
 

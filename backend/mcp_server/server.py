@@ -190,10 +190,14 @@ def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any
     )
 
 
+@mcp.tool()
 def compute_counterfactual_adjustments_tool(
     plan_data: Dict[str, Any],
-    morphos_result: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """
+    Tính toán 4 đòn bẩy điều chỉnh phản thực (Counterfactual Levers: ADJ-01 đến ADJ-04)
+    để giải bài toán ngược định lượng khi phương án bị từ chối hoặc thâm hụt tiền mặt.
+    """
     res = evaluate_confirmed_morphos_plan(
         sku=plan_data.get("sku", ""),
         quantity=plan_data.get("quantity", 0),
