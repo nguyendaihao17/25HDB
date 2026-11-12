@@ -9,8 +9,10 @@ from typing import Dict, Any, List
 logger = logging.getLogger(__name__)
 
 ALLOWLISTED_TOOLS = [
-    "search_market_evidence",
+    "search_market_rag",
+    "evaluate_confirmed_morphos_plan",
     "evaluate_niche_4_criteria",
+    "search_market_evidence",
     "run_confirmed_morphos_simulation",
     "compute_counterfactual_adjustments_tool",
 ]
@@ -20,7 +22,7 @@ class MCPClientBridge:
     """Cầu nối điều phối các công cụ MCP cục bộ trong VIETBIZ GENESIS."""
 
     def __init__(self):
-        self.server_name = "VietBizGenesisMCP"
+        self.server_name = "VietBiz-Genesis-MCP-Server"
         self.allowlisted_tools = ALLOWLISTED_TOOLS
 
     def get_status(self) -> Dict[str, Any]:
@@ -30,7 +32,7 @@ class MCPClientBridge:
             "server_name": self.server_name,
             "allowlisted_tools": self.allowlisted_tools,
             "transport": "in-process / fastmcp",
-            "message": "MCP Server nội bộ sẵn sàng điều phối 4 công cụ an toàn.",
+            "message": "MCP Server nội bộ sẵn sàng điều phối các công cụ an toàn.",
         }
 
     def execute_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -41,20 +43,41 @@ class MCPClientBridge:
             )
 
         from backend.mcp_server.server import (
-            search_market_evidence,
+            search_market_rag,
+            evaluate_confirmed_morphos_plan,
             evaluate_niche_4_criteria,
+            search_market_evidence,
             run_confirmed_morphos_simulation,
             compute_counterfactual_adjustments_tool,
         )
 
-        if tool_name == "search_market_evidence":
-            return search_market_evidence(
+        if tool_name == "search_market_rag":
+            return search_market_rag(
                 query=arguments.get("query", ""),
-                workspace_id=arguments.get("workspace_id", "default"),
+                version_id=arguments.get("version_id", "v1.0-production"),
+                top_k=arguments.get("top_k", 5),
+            )
+        elif tool_name == "evaluate_confirmed_morphos_plan":
+            return evaluate_confirmed_morphos_plan(
+                sku=arguments.get("sku", ""),
+                quantity=arguments.get("quantity", 0),
+                moq=arguments.get("moq", 0),
+                unit_price_vnd=arguments.get("unit_price_vnd", 0),
+                quote_valid_until_day=arguments.get("quote_valid_until_day", 0),
+                initial_cash_vnd=arguments.get("initial_cash_vnd", 0),
+                payment_schedule=arguments.get("payment_schedule", []),
+                expected_inflows=arguments.get("expected_inflows", []),
+                user_confirmed_all_fields=arguments.get("user_confirmed_all_fields", False),
+                spot_total_price_vnd=arguments.get("spot_total_price_vnd", 0),
             )
         elif tool_name == "evaluate_niche_4_criteria":
             return evaluate_niche_4_criteria(
                 candidate_data=arguments.get("candidate_data", {})
+            )
+        elif tool_name == "search_market_evidence":
+            return search_market_evidence(
+                query=arguments.get("query", ""),
+                workspace_id=arguments.get("workspace_id", "default"),
             )
         elif tool_name == "run_confirmed_morphos_simulation":
             return run_confirmed_morphos_simulation(

@@ -1,20 +1,11 @@
 """
-backend/mcp_server/server.py — MCP Server cho VIETBIZ GENESIS.
-Tương thích với cả MCP v2.x (MCPServer) và MCP v1.x (FastMCP).
-Cung cấp đúng 4 công cụ (Allowlist: Chỉ đọc & tính toán).
+backend/mcp_server/server.py — MCP Server chính thức cho VIETBIZ GENESIS qua FastMCP.
+Cung cấp các công cụ trong Allowlist: Chỉ đọc & tính toán xác định.
+Tuân thủ ranh giới: AI đọc & giải thích — Mã nguồn tính toán — Doanh nghiệp xác nhận.
 """
 
 from typing import Dict, Any, List, Optional
-
-try:
-    from mcp.server.mcpserver import MCPServer
-    mcp = MCPServer("VietBizGenesisMCP")
-except (ImportError, ModuleNotFoundError):
-    try:
-        from mcp.server.fastmcp import FastMCP
-        mcp = FastMCP("VietBizGenesisMCP")
-    except Exception:
-        mcp = None
+from fastmcp import FastMCP
 
 from backend.rag.hybrid_retriever import hybrid_search
 from backend.engines.market_screener_a import score_niche_candidate
@@ -26,225 +17,194 @@ from backend.engines.morphos_engine_b import (
 from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
 from backend.ai.schemas import NicheCandidateInput
 
-
-def _register_tools(server):
-    if not server:
-        return
-
-    @server.tool()
-    def search_market_evidence(query: str, workspace_id: str = "default") -> Dict[str, Any]:
-        """
-        Tìm kiếm bằng chứng thị trường bằng Hybrid RAG (BM25 FTS5 + Vector Cosine).
-        Chỉ trả về các đoạn trích dẫn có căn cứ xác thực từ tài liệu đã nạp.
-        """
-        chunks = hybrid_search(workspace_id=workspace_id, query=query, top_k=5)
-        return {
-            "query": query,
-            "workspace_id": workspace_id,
-            "chunks_found": len(chunks),
-            "results": chunks,
-        }
-
-    @server.tool()
-    def evaluate_niche_4_criteria(candidate_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Chấm điểm ngách thị trường theo khung 4 tiêu chí (Chức năng A):
-        1. Nhu cầu (Demand): 0-3
-        2. Cạnh tranh (Competition): 0-3
-        3. Năng lực (Capability): 0-3
-        4. Vốn (Capital tie-up): 0-3
-        Tối đa 12 điểm. Nếu thiếu dữ kiện tiêu chí nào sẽ trả về null cho tiêu chí đó.
-        """
-        candidate = NicheCandidateInput(**candidate_data)
-        score_res = score_niche_candidate(candidate)
-        return score_res.model_dump()
-
-    @server.tool()
-    def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Chạy động cơ tài chính xác định MORPHOS (Chức năng B).
-        Đơn vị tính toán: VND nguyên đồng (int).
-        Quy tắc cùng ngày: CHI TRƯỚC - THU SAU để kiểm tra thâm hụt tức thời.
-        Trả về đúng 1 trong 3 trạng thái: DATA_INCOMPLETE, REJECTED, CONDITIONAL.
-        """
-        tiers = [
-            PriceTier(
-                min_qty=t["min_qty"],
-                max_qty=t.get("max_qty"),
-                unit_price_vnd=t["unit_price_vnd"],
-            )
-            for t in plan_data.get("price_tiers", [])
-        ]
-        plan = MorphosInput(
-            sku=plan_data.get("sku", ""),
-            product_name=plan_data.get("product_name", ""),
-            quantity=plan_data.get("quantity"),
-            unit=plan_data.get("unit", "hộp"),
-            moq=plan_data.get("moq"),
-            base_unit_price_vnd=plan_data.get("base_unit_price_vnd"),
-            price_tiers=tiers,
-            quote_valid_until_day=plan_data.get("quote_valid_until_day"),
-            acceptance_day=plan_data.get("acceptance_day", 0),
-            initial_cash_vnd=plan_data.get("initial_cash_vnd"),
-            min_reserve_vnd=plan_data.get("min_reserve_vnd", 0),
-            payment_schedule=[(item["day"], item["amount_vnd"], item["label"]) for item in plan_data.get("payment_schedule", [])],
-            expected_inflows=[(item["day"], item["amount_vnd"], item["label"], item.get("is_uncertain", False)) for item in plan_data.get("expected_inflows", [])],
-            inflow_realization_rate=plan_data.get("inflow_realization_rate", 1.0),
-            inflow_delay_days=plan_data.get("inflow_delay_days", 0),
-            shipping_fee_vnd=plan_data.get("shipping_fee_vnd"),
-            tax_vnd=plan_data.get("tax_vnd"),
-            other_cost_vnd=plan_data.get("other_cost_vnd"),
-            all_required_fields_confirmed=plan_data.get("all_required_fields_confirmed", True),
-            unconfirmed_field_names=plan_data.get("unconfirmed_field_names", []),
-            spot_total_price_vnd=plan_data.get("spot_total_price_vnd"),
-            spot_payment_day=plan_data.get("spot_payment_day", 0),
-            short_term_loan_rate_annual=plan_data.get("short_term_loan_rate_annual", 0.15),
-        )
-        return evaluate_morphos_plan(plan)
-
-    @server.tool()
-    def compute_counterfactual_adjustments_tool(
-        plan_data: Dict[str, Any],
-        morphos_result: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """
-        Tính toán 4 đòn bẩy điều chỉnh khi MORPHOS kết luận REJECTED hoặc CONDITIONAL.
-        """
-        tiers = [
-            PriceTier(
-                min_qty=t["min_qty"],
-                max_qty=t.get("max_qty"),
-                unit_price_vnd=t["unit_price_vnd"],
-            )
-            for t in plan_data.get("price_tiers", [])
-        ]
-        plan = MorphosInput(
-            sku=plan_data.get("sku", ""),
-            product_name=plan_data.get("product_name", ""),
-            quantity=plan_data.get("quantity"),
-            unit=plan_data.get("unit", "hộp"),
-            moq=plan_data.get("moq"),
-            base_unit_price_vnd=plan_data.get("base_unit_price_vnd"),
-            price_tiers=tiers,
-            quote_valid_until_day=plan_data.get("quote_valid_until_day"),
-            acceptance_day=plan_data.get("acceptance_day", 0),
-            initial_cash_vnd=plan_data.get("initial_cash_vnd"),
-            min_reserve_vnd=plan_data.get("min_reserve_vnd", 0),
-            payment_schedule=[(item["day"], item["amount_vnd"], item["label"]) for item in plan_data.get("payment_schedule", [])],
-            expected_inflows=[(item["day"], item["amount_vnd"], item["label"], item.get("is_uncertain", False)) for item in plan_data.get("expected_inflows", [])],
-            inflow_realization_rate=plan_data.get("inflow_realization_rate", 1.0),
-            inflow_delay_days=plan_data.get("inflow_delay_days", 0),
-            shipping_fee_vnd=plan_data.get("shipping_fee_vnd"),
-            tax_vnd=plan_data.get("tax_vnd"),
-            other_cost_vnd=plan_data.get("other_cost_vnd"),
-            all_required_fields_confirmed=plan_data.get("all_required_fields_confirmed", True),
-            unconfirmed_field_names=plan_data.get("unconfirmed_field_names", []),
-            spot_total_price_vnd=plan_data.get("spot_total_price_vnd"),
-            spot_payment_day=plan_data.get("spot_payment_day", 0),
-            short_term_loan_rate_annual=plan_data.get("short_term_loan_rate_annual", 0.15),
-        )
-        res = compute_counterfactual_adjustments(plan, morphos_result)
-        return res.model_dump()
+mcp = FastMCP("VietBiz-Genesis-MCP-Server")
 
 
-_register_tools(mcp)
+# ============================================================================
+# 1. TRUY XUẤT BẰNG CHỨNG HYBRID RAG
+# ============================================================================
 
+@mcp.tool()
+def search_market_rag(
+    query: str,
+    version_id: str = "v1.0-production",
+    top_k: int = 5,
+) -> Dict[str, Any]:
+    """
+    Truy xuất bằng chứng thị trường, khách hàng và ngành hàng từ Data Hub bằng Hybrid RAG (FTS5 BM25 + Gemini Vector Embeddings).
+    Luôn trả về đoạn nguồn nguyên văn (verbatim_quote), nguồn tham chiếu, kỳ dữ liệu và nhãn phân loại (actual/assumption/synthetic).
+    """
+    chunks = hybrid_search(workspace_id="default", query=query, top_k=top_k)
 
-# Raw function exports for direct in-process bridge execution
-def search_market_evidence(query: str, workspace_id: str = "default") -> Dict[str, Any]:
-    chunks = hybrid_search(workspace_id=workspace_id, query=query, top_k=5)
+    records = []
+    for c in chunks:
+        records.append({
+            "chunk_id": c.get("chunk_id", ""),
+            "verbatim_quote": c.get("content", ""),
+            "source_ref": c.get("filename", "Data Hub Document"),
+            "page_number": c.get("page_number", 1),
+            "period": "2026",
+            "data_label": "actual" if "doc" in c.get("filename", "").lower() else "assumption",
+            "rrf_score": c.get("rrf_score", 0.0),
+            "bm25_rank": c.get("bm25_rank"),
+            "vector_rank": c.get("vector_rank"),
+        })
+
     return {
         "query": query,
-        "workspace_id": workspace_id,
-        "chunks_found": len(chunks),
-        "results": chunks,
+        "version_id": version_id,
+        "total_results": len(records),
+        "records": records,
     }
 
 
+# ============================================================================
+# 2. ĐỘNG CƠ MORPHOS & BỘ GIẢI PHẢN THỰC (COUNTERFACTUAL SOLVER)
+# ============================================================================
+
+@mcp.tool()
+def evaluate_confirmed_morphos_plan(
+    sku: str,
+    quantity: int,
+    moq: int,
+    unit_price_vnd: int,
+    quote_valid_until_day: int,
+    initial_cash_vnd: int,
+    payment_schedule: List[Dict[str, Any]],
+    expected_inflows: List[Dict[str, Any]],
+    user_confirmed_all_fields: bool,
+    spot_total_price_vnd: int = 0,
+) -> Dict[str, Any]:
+    """
+    Chạy động cơ tính toán dòng tiền xác định MORPHOS trên đơn vị VND nguyên đồng và giải bài toán ngược (Counterfactual Solver).
+    QUY TẮC BẮT BUỘC: Nếu `user_confirmed_all_fields` là False, công cụ sẽ từ chối tính toán và trả về trạng thái DATA_INCOMPLETE.
+    """
+    if not user_confirmed_all_fields:
+        return {
+            "status": "DATA_INCOMPLETE",
+            "reason": "Doanh nghiệp chưa tích xác nhận đầy đủ các trường báo giá trích xuất.",
+            "missing_fields": ["Cần người dùng xác nhận toàn bộ các trường báo giá (confirmed=True)"],
+        }
+
+    # Chuẩn hóa lịch thanh toán
+    parsed_schedule = []
+    for idx, item in enumerate(payment_schedule):
+        d = int(item.get("day", 0))
+        amt = int(item.get("amount_vnd", item.get("amount", 0)))
+        lbl = item.get("label", f"Đợt {idx + 1}")
+        parsed_schedule.append((d, amt, lbl))
+
+    # Chuẩn hóa dòng tiền thu dự kiến
+    parsed_inflows = []
+    for idx, item in enumerate(expected_inflows):
+        d = int(item.get("day", 0))
+        amt = int(item.get("amount_vnd", item.get("amount", 0)))
+        lbl = item.get("label", f"Khoản thu {idx + 1}")
+        uncertain = bool(item.get("is_uncertain", True))
+        parsed_inflows.append((d, amt, lbl, uncertain))
+
+    plan = MorphosInput(
+        sku=sku,
+        product_name=sku,
+        quantity=quantity,
+        unit="hộp",
+        moq=moq,
+        base_unit_price_vnd=unit_price_vnd,
+        quote_valid_until_day=quote_valid_until_day,
+        initial_cash_vnd=initial_cash_vnd,
+        min_reserve_vnd=0,
+        payment_schedule=parsed_schedule,
+        expected_inflows=parsed_inflows,
+        all_required_fields_confirmed=True,
+        spot_total_price_vnd=spot_total_price_vnd if spot_total_price_vnd > 0 else None,
+    )
+
+    morphos_result = evaluate_morphos_plan(plan)
+    counterfactual = compute_counterfactual_adjustments(plan, morphos_result)
+
+    return {
+        "status": morphos_result["status"],
+        "sku": sku,
+        "quantity": quantity,
+        "moq": moq,
+        "unit_price_vnd": unit_price_vnd,
+        "merchandise_subtotal_vnd": morphos_result.get("merchandise_subtotal_vnd"),
+        "total_scheduled_payment_vnd": morphos_result.get("total_scheduled_payment_vnd"),
+        "ending_cash_balance_vnd": morphos_result.get("ending_cash_balance_vnd"),
+        "violations": morphos_result.get("violations", []),
+        "conditional_notes": morphos_result.get("conditional_notes", []),
+        "negative_milestones": morphos_result.get("negative_milestones", []),
+        "implicit_capital_analysis": morphos_result.get("implicit_capital_analysis"),
+        "counterfactual_adjustments": {
+            "max_day0_payment_vnd": counterfactual.max_day0_payment_vnd,
+            "earliest_safe_batch2_day": counterfactual.earliest_safe_batch2_day,
+            "min_required_inflow_vnd": counterfactual.min_required_inflow_vnd,
+            "max_affordable_qty": counterfactual.max_affordable_qty,
+            "notes": counterfactual.notes,
+        },
+    }
+
+
+# ============================================================================
+# 3. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ (ALLOWLIST)
+# ============================================================================
+
+@mcp.tool()
 def evaluate_niche_4_criteria(candidate_data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Chấm điểm ngách thị trường theo khung 4 tiêu chí (Chức năng A):
+    1. Nhu cầu (Demand): 0-3
+    2. Cạnh tranh (Competition): 0-3
+    3. Năng lực (Capability): 0-3
+    4. Vốn (Capital tie-up): 0-3
+    Tối đa 12 điểm. Nếu thiếu dữ kiện tiêu chí nào sẽ trả về null cho tiêu chí đó.
+    """
     candidate = NicheCandidateInput(**candidate_data)
     score_res = score_niche_candidate(candidate)
     return score_res.model_dump()
 
 
+# ============================================================================
+# ALIAS FUNCTIONS CHO CẦU NỐI IN-PROCESS
+# ============================================================================
+
+def search_market_evidence(query: str, workspace_id: str = "default") -> Dict[str, Any]:
+    return search_market_rag(query=query, top_k=5)
+
+
 def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any]:
-    tiers = [
-        PriceTier(
-            min_qty=t["min_qty"],
-            max_qty=t.get("max_qty"),
-            unit_price_vnd=t["unit_price_vnd"],
-        )
-        for t in plan_data.get("price_tiers", [])
-    ]
-    plan = MorphosInput(
+    return evaluate_confirmed_morphos_plan(
         sku=plan_data.get("sku", ""),
-        product_name=plan_data.get("product_name", ""),
-        quantity=plan_data.get("quantity"),
-        unit=plan_data.get("unit", "hộp"),
-        moq=plan_data.get("moq"),
-        base_unit_price_vnd=plan_data.get("base_unit_price_vnd"),
-        price_tiers=tiers,
-        quote_valid_until_day=plan_data.get("quote_valid_until_day"),
-        acceptance_day=plan_data.get("acceptance_day", 0),
-        initial_cash_vnd=plan_data.get("initial_cash_vnd"),
-        min_reserve_vnd=plan_data.get("min_reserve_vnd", 0),
-        payment_schedule=[(item["day"], item["amount_vnd"], item["label"]) for item in plan_data.get("payment_schedule", [])],
-        expected_inflows=[(item["day"], item["amount_vnd"], item["label"], item.get("is_uncertain", False)) for item in plan_data.get("expected_inflows", [])],
-        inflow_realization_rate=plan_data.get("inflow_realization_rate", 1.0),
-        inflow_delay_days=plan_data.get("inflow_delay_days", 0),
-        shipping_fee_vnd=plan_data.get("shipping_fee_vnd"),
-        tax_vnd=plan_data.get("tax_vnd"),
-        other_cost_vnd=plan_data.get("other_cost_vnd"),
-        all_required_fields_confirmed=plan_data.get("all_required_fields_confirmed", True),
-        unconfirmed_field_names=plan_data.get("unconfirmed_field_names", []),
-        spot_total_price_vnd=plan_data.get("spot_total_price_vnd"),
-        spot_payment_day=plan_data.get("spot_payment_day", 0),
-        short_term_loan_rate_annual=plan_data.get("short_term_loan_rate_annual", 0.15),
+        quantity=plan_data.get("quantity", 0),
+        moq=plan_data.get("moq", 0),
+        unit_price_vnd=plan_data.get("base_unit_price_vnd", plan_data.get("unit_price_vnd", 0)),
+        quote_valid_until_day=plan_data.get("quote_valid_until_day", 0),
+        initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
+        payment_schedule=plan_data.get("payment_schedule", []),
+        expected_inflows=plan_data.get("expected_inflows", []),
+        user_confirmed_all_fields=plan_data.get("all_required_fields_confirmed", True),
+        spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
     )
-    return evaluate_morphos_plan(plan)
 
 
 def compute_counterfactual_adjustments_tool(
     plan_data: Dict[str, Any],
     morphos_result: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    tiers = [
-        PriceTier(
-            min_qty=t["min_qty"],
-            max_qty=t.get("max_qty"),
-            unit_price_vnd=t["unit_price_vnd"],
-        )
-        for t in plan_data.get("price_tiers", [])
-    ]
-    plan = MorphosInput(
+    res = evaluate_confirmed_morphos_plan(
         sku=plan_data.get("sku", ""),
-        product_name=plan_data.get("product_name", ""),
-        quantity=plan_data.get("quantity"),
-        unit=plan_data.get("unit", "hộp"),
-        moq=plan_data.get("moq"),
-        base_unit_price_vnd=plan_data.get("base_unit_price_vnd"),
-        price_tiers=tiers,
-        quote_valid_until_day=plan_data.get("quote_valid_until_day"),
-        acceptance_day=plan_data.get("acceptance_day", 0),
-        initial_cash_vnd=plan_data.get("initial_cash_vnd"),
-        min_reserve_vnd=plan_data.get("min_reserve_vnd", 0),
-        payment_schedule=[(item["day"], item["amount_vnd"], item["label"]) for item in plan_data.get("payment_schedule", [])],
-        expected_inflows=[(item["day"], item["amount_vnd"], item["label"], item.get("is_uncertain", False)) for item in plan_data.get("expected_inflows", [])],
-        inflow_realization_rate=plan_data.get("inflow_realization_rate", 1.0),
-        inflow_delay_days=plan_data.get("inflow_delay_days", 0),
-        shipping_fee_vnd=plan_data.get("shipping_fee_vnd"),
-        tax_vnd=plan_data.get("tax_vnd"),
-        other_cost_vnd=plan_data.get("other_cost_vnd"),
-        all_required_fields_confirmed=plan_data.get("all_required_fields_confirmed", True),
-        unconfirmed_field_names=plan_data.get("unconfirmed_field_names", []),
-        spot_total_price_vnd=plan_data.get("spot_total_price_vnd"),
-        spot_payment_day=plan_data.get("spot_payment_day", 0),
-        short_term_loan_rate_annual=plan_data.get("short_term_loan_rate_annual", 0.15),
+        quantity=plan_data.get("quantity", 0),
+        moq=plan_data.get("moq", 0),
+        unit_price_vnd=plan_data.get("base_unit_price_vnd", plan_data.get("unit_price_vnd", 0)),
+        quote_valid_until_day=plan_data.get("quote_valid_until_day", 0),
+        initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
+        payment_schedule=plan_data.get("payment_schedule", []),
+        expected_inflows=plan_data.get("expected_inflows", []),
+        user_confirmed_all_fields=plan_data.get("all_required_fields_confirmed", True),
+        spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
     )
-    res = compute_counterfactual_adjustments(plan, morphos_result)
-    return res.model_dump()
+    return res.get("counterfactual_adjustments", {})
 
 
 if __name__ == "__main__":
-    if mcp:
-        mcp.run()
+    mcp.run()

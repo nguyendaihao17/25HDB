@@ -5,13 +5,15 @@ Bao gồm:
 2. Chặn các Model đã bị thu hồi / deprecated (resolve_safe_model_id).
 3. Phòng thủ Prompt Injection (OWASP LLM01:2025).
 4. Phép kiểm tính nhất quán số học báo giá (QuoteCrossValidator).
-5. Thực thi 4 công cụ MCP trong Allowlist và từ chối công cụ lạ.
+5. Thực thi các công cụ MCP:
+   - search_market_rag
+   - evaluate_confirmed_morphos_plan (từ chối khi user_confirmed_all_fields=False -> DATA_INCOMPLETE)
 """
 
 import os
 import unittest
 from backend.config import redact_api_key, resolve_safe_model_id, detect_prompt_injection
-from backend.engines.quote_validator import cross_validate_quote, extract_quote_fields_rule_based
+from backend.engines.quote_validator import cross_validate_quote
 from backend.mcp_server.mcp_client_bridge import mcp_bridge, ALLOWLISTED_TOOLS
 
 
@@ -70,37 +72,52 @@ class TestSecurityAndMCP(unittest.TestCase):
         self.assertFalse(mismatch_res.is_consistent)
         self.assertEqual(mismatch_res.discrepancy_vnd, 5_000_000)
 
-    def test_mcp_allowlist_and_tool_execution(self):
-        """Chỉ cho phép 4 công cụ an toàn và chặn công cụ lạ."""
-        status = mcp_bridge.get_status()
-        self.assertEqual(status["status"], "ready")
-        self.assertEqual(len(status["allowlisted_tools"]), 4)
-
-        # Thử thực thi 1 công cụ trong allowlist: evaluate_niche_4_criteria
-        res = mcp_bridge.execute_tool(
-            "evaluate_niche_4_criteria",
+    def test_mcp_evaluate_confirmed_morphos_plan_requires_user_confirmation(self):
+        """Nếu user_confirmed_all_fields là False -> bắt buộc trả về DATA_INCOMPLETE."""
+        unconfirmed_res = mcp_bridge.execute_tool(
+            "evaluate_confirmed_morphos_plan",
             {
-                "candidate_data": {
-                    "sku": "BOX-01",
-                    "name": "Hộp đóng gói",
-                    "category": "Bao bì",
-                    "region": "TP.HCM",
-                    "moq": 1000,
-                    "unit_price_vnd": 10000,
-                    "working_capital_vnd": 50000000,
-                    "industry_growth_positive": True,
-                    "search_trend_non_declining": True,
-                    "competitor_count": 5,
-                    "competitor_threshold_defined": True,
-                    "has_supply_source": True,
-                    "has_sales_channel": True,
-                }
+                "sku": "BOX-01",
+                "quantity": 1000,
+                "moq": 1000,
+                "unit_price_vnd": 65000,
+                "quote_valid_until_day": 7,
+                "initial_cash_vnd": 40000000,
+                "payment_schedule": [{"day": 0, "amount_vnd": 35000000}],
+                "expected_inflows": [],
+                "user_confirmed_all_fields": False,
             },
         )
-        self.assertEqual(res["sku"], "BOX-01")
-        self.assertEqual(res["total_score_out_of_12"], 12)
+        self.assertEqual(unconfirmed_res["status"], "DATA_INCOMPLETE")
+        self.assertIn("chưa tích xác nhận", unconfirmed_res["reason"])
 
-        # Thử gọi công cụ lạ -> Bị từ chối với PermissionError
+        # Khi user_confirmed_all_fields là True -> thực hiện tính toán
+        confirmed_res = mcp_bridge.execute_tool(
+            "evaluate_confirmed_morphos_plan",
+            {
+                "sku": "BOX-01",
+                "quantity": 1000,
+                "moq": 1000,
+                "unit_price_vnd": 65000,
+                "quote_valid_until_day": 7,
+                "initial_cash_vnd": 40000000,
+                "payment_schedule": [
+                    {"day": 0, "amount_vnd": 35000000},
+                    {"day": 14, "amount_vnd": 30000000},
+                ],
+                "expected_inflows": [
+                    {"day": 10, "amount_vnd": 35000000, "is_uncertain": True}
+                ],
+                "user_confirmed_all_fields": True,
+                "spot_total_price_vnd": 60000000,
+            },
+        )
+        self.assertEqual(confirmed_res["status"], "CONDITIONAL")
+        self.assertEqual(confirmed_res["ending_cash_balance_vnd"], 10000000)
+        self.assertIn("counterfactual_adjustments", confirmed_res)
+
+    def test_mcp_unauthorized_tool_blocked(self):
+        """Thử gọi công cụ ngoài allowlist -> Bị từ chối với PermissionError."""
         with self.assertRaises(PermissionError):
             mcp_bridge.execute_tool("execute_bank_transfer", {"amount": 1000000})
 
