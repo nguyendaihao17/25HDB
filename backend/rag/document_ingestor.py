@@ -1,18 +1,20 @@
 """
 backend/rag/document_ingestor.py — Trích xuất và chia đoạn tài liệu cho RAG.
-Hỗ trợ: PDF (có chữ), XLSX, CSV, TXT/MD.
-Đồng bộ các trường `content_text`, `record_id`, `version_id` cho FTS5 BM25.
+Hỗ trợ: PDF (có chữ), XLSX, CSV (utf-8-sig), TXT/MD.
+Đồng bộ các trường `content_text`, `record_id`, `version_id`, `workspace_id` cho FTS5 BM25.
 """
 
 import os
 import io
 import json
+import uuid
 import logging
 import datetime
 from typing import List, Dict, Any, Tuple, Optional
 
 from pypdf import PdfReader
-from backend.rag.hybrid_retriever import _generate_fallback_768_vector
+from backend.config import detect_prompt_injection
+from backend.ai.gemini_gateway import gateway
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +36,8 @@ def parse_file(filename: str, content_bytes: bytes) -> Tuple[List[Dict[str, Any]
         pages.append({"page": 1, "text": text})
 
     elif ext == ".csv":
-        text = content_bytes.decode("utf-8", errors="replace")
+        # Sử dụng utf-8-sig để xử lý BOM nếu có
+        text = content_bytes.decode("utf-8-sig", errors="replace")
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         pages.append({"page": 1, "text": "\n".join(lines)})
         disclaimer = f"Dữ liệu CSV ({len(lines)} dòng)."
@@ -79,20 +82,65 @@ def parse_file(filename: str, content_bytes: bytes) -> Tuple[List[Dict[str, Any]
     return pages, disclaimer
 
 
-def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> List[str]:
-    """Chia văn bản thành các đoạn với overlap."""
+def chunk_tabular_text(text: str, max_chunk_size: int = CHUNK_SIZE) -> List[str]:
+    """Chia văn bản bảng biểu (CSV/XLSX) theo từng dòng, không cắt giữa dòng hoặc số."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return []
+
+    chunks = []
+    current_lines = []
+    current_len = 0
+
+    for line in lines:
+        if current_len + len(line) + 1 > max_chunk_size and current_lines:
+            chunks.append("\n".join(current_lines))
+            current_lines = [line]
+            current_len = len(line)
+        else:
+            current_lines.append(line)
+            current_len += len(line) + 1
+
+    if current_lines:
+        chunks.append("\n".join(current_lines))
+    return chunks
+
+
+def chunk_prose_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> List[str]:
+    """Chia văn bản đoạn văn (PDF, TXT, MD) có bảo toàn ranh giới câu/đoạn."""
     if len(text) <= chunk_size:
         return [text] if text.strip() else []
 
+    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
+    if not paragraphs:
+        paragraphs = [text.strip()]
+
     chunks = []
-    start = 0
-    while start < len(text):
-        end = min(start + chunk_size, len(text))
-        chunk = text[start:end].strip()
-        if len(chunk) >= 20:
-            chunks.append(chunk)
-        start += chunk_size - overlap
-    return chunks
+    current_chunk = ""
+
+    for para in paragraphs:
+        if len(current_chunk) + len(para) + 2 <= chunk_size:
+            current_chunk = f"{current_chunk}\n\n{para}".strip()
+        else:
+            if current_chunk:
+                chunks.append(current_chunk)
+            if len(para) <= chunk_size:
+                current_chunk = para
+            else:
+                # Nếu một đoạn quá dài, chia theo ranh giới dòng hoặc câu
+                lines = [ln.strip() for ln in para.split("\n") if ln.strip()]
+                for ln in lines:
+                    if len(current_chunk) + len(ln) + 1 <= chunk_size:
+                        current_chunk = f"{current_chunk}\n{ln}".strip()
+                    else:
+                        if current_chunk:
+                            chunks.append(current_chunk)
+                        current_chunk = ln
+
+    if current_chunk and current_chunk not in chunks:
+        chunks.append(current_chunk)
+
+    return [c for c in chunks if len(c) >= 20]
 
 
 def ingest_document(
@@ -101,63 +149,105 @@ def ingest_document(
     filename: str,
     content_bytes: bytes,
     embedding_fn=None,
+    data_label: str = "assumption",
     version_id: str = "v1.0-production",
 ) -> Dict[str, Any]:
     """
-    Tiếp nhận tài liệu, chia đoạn, tính embedding và lưu vào SQLite (đồng bộ FTS5).
+    Tiếp nhận tài liệu, chia đoạn, tính batch embedding trước và lưu vào SQLite (đồng bộ FTS5).
     """
     pages, disclaimer = parse_file(filename, content_bytes)
-    doc_id = f"DOC-{int(datetime.datetime.now().timestamp())}-{abs(hash(filename)) % 10000}"
+    doc_id = f"DOC-{uuid.uuid4()}"
+
+    ext = os.path.splitext(filename)[1].lower()
+    is_tabular = ext in (".csv", ".xlsx", ".xls")
+
+    if data_label not in ("actual", "assumption", "synthetic"):
+        data_label = "assumption"
 
     all_text = " ".join(p["text"] for p in pages)
     char_count = len(all_text)
     page_count = len(pages)
     now_iso = datetime.datetime.now().isoformat()
-    embedding_model = "gemini-embedding-001" if embedding_fn else "deterministic-768d"
 
-    chunk_count = 0
+    chunks_to_insert: List[Dict[str, Any]] = []
+    chunk_counter = 0
+
+    for p_info in pages:
+        page_num = p_info["page"]
+        p_text = p_info["text"]
+        if not p_text.strip():
+            continue
+
+        raw_chunks = chunk_tabular_text(p_text) if is_tabular else chunk_prose_text(p_text)
+        for part in raw_chunks:
+            chunk_counter += 1
+            rec_id = f"{doc_id}-C{chunk_counter}"
+            sec_warnings = detect_prompt_injection(part)
+            if sec_warnings:
+                logger.warning(f"Cảnh báo prompt injection trong chunk {rec_id}: {sec_warnings}")
+
+            chunks_to_insert.append({
+                "chunk_id": rec_id,
+                "page": page_num,
+                "text": part,
+                "security_flags": sec_warnings,
+            })
+
+    # Tính embedding theo batch TRƯỚC KHI mở transaction DB
+    embedding_model = None
+    vectors: List[Optional[List[float]]] = [None] * len(chunks_to_insert)
+
+    if embedding_fn and chunks_to_insert:
+        try:
+            texts = [c["text"] for c in chunks_to_insert]
+            computed_vectors = embedding_fn(texts)
+            if computed_vectors and len(computed_vectors) == len(chunks_to_insert):
+                vectors = computed_vectors
+                embedding_model = getattr(gateway, "embedding_model_id", "gemini-embedding-001")
+        except Exception as e:
+            logger.warning(f"Batch embedding thất bại, chuyển sang lưu không vector: {e}")
+            vectors = [None] * len(chunks_to_insert)
+            embedding_model = None
+
     insert_sql = """
         INSERT INTO market_chunks
-        (record_id, version_id, topic, metric, content_text, unit, period, region,
-         source_ref, source_url, source_date, data_label, embedding_json)
-        VALUES (?, ?, ?, 'Trích xuất văn bản', ?, 'text', '2026', 'Việt Nam', ?, '', ?, 'actual', ?)
+        (record_id, version_id, workspace_id, topic, metric, content_text, unit, period, region,
+         source_ref, source_url, source_date, data_label, provenance, page_number, embedding_model, security_flags, embedding_json)
+        VALUES (?, ?, ?, ?, 'Trích xuất văn bản', ?, 'text', '', '', ?, '', ?, ?, 'user_upload', ?, ?, ?, ?)
     """
 
     with db_manager.transaction() as conn:
-        for p_info in pages:
-            page_num = p_info["page"]
-            p_text = p_info["text"]
-            if not p_text.strip():
-                continue
+        for idx, c in enumerate(chunks_to_insert):
+            vec = vectors[idx]
+            vec_json = json.dumps(vec) if vec is not None else None
+            sec_flags_json = json.dumps(c["security_flags"], ensure_ascii=False) if c["security_flags"] else None
 
-            for chunk_text_part in chunk_text(p_text):
-                chunk_count += 1
-                rec_id = f"{doc_id}-C{chunk_count}"
-
-                # Sinh embedding
-                vec = []
-                if embedding_fn:
-                    try:
-                        vecs = embedding_fn([chunk_text_part])
-                        vec = vecs[0] if vecs else []
-                    except Exception as e:
-                        logger.warning(f"Embedding failed: {e}")
-                        vec = _generate_fallback_768_vector(chunk_text_part).tolist()
-                else:
-                    vec = _generate_fallback_768_vector(chunk_text_part).tolist()
-
-                conn.execute(insert_sql, (
-                    rec_id, version_id, filename, chunk_text_part,
-                    filename, now_iso, json.dumps(vec),
-                ))
+            conn.execute(
+                insert_sql,
+                (
+                    c["chunk_id"],
+                    version_id,
+                    workspace_id,
+                    filename,
+                    c["text"],
+                    filename,
+                    now_iso,
+                    data_label,
+                    c["page"],
+                    embedding_model,
+                    sec_flags_json,
+                    vec_json,
+                ),
+            )
 
     return {
         "document_id": doc_id,
         "workspace_id": workspace_id,
         "filename": filename,
-        "chunks_created": chunk_count,
+        "chunks_created": len(chunks_to_insert),
         "page_count": page_count,
         "char_count": char_count,
-        "embedding_model": embedding_model,
+        "data_label": data_label,
+        "embedding_model": embedding_model or "none",
         "disclaimer": disclaimer,
     }

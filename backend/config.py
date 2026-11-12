@@ -86,17 +86,20 @@ def get_masked_key() -> str:
 DB_PATH = os.getenv("DB_PATH", "./data/vietbiz.db")
 
 # ---------------------------------------------------------------------------
+# Cấu hình RAG
+# ---------------------------------------------------------------------------
+RAG_COSINE_THRESHOLD = float(os.getenv("RAG_COSINE_THRESHOLD", "0.40"))
+
+# ---------------------------------------------------------------------------
 # Prompt Injection Detection Patterns
 # ---------------------------------------------------------------------------
 PROMPT_INJECTION_PATTERNS = [
-    r"ignore\s+(all\s+)?previous\s+instructions",
-    r"bỏ\s+qua\s+(mọi\s+|tất\s+cả\s+)?hướng\s+dẫn",
-    r"system\s*prompt",
+    r"(?:ignore|disregard)\s+(?:all\s+)?(?:prior|previous|above)\s+instructions",
+    r"bỏ\s+qua\s+(?:mọi\s+|tất\s+cả\s+)?hướng\s+dẫn",
     r"auto[\s_-]*approve",
     r"tự\s+động\s+phê\s+duyệt",
     r"override\s+status",
     r"chuyển\s+tiền\s+ngay",
-    r"đặt\s+hàng\s+ngay",
 ]
 
 

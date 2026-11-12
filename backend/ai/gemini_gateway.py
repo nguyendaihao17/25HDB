@@ -190,6 +190,37 @@ class GeminiProductionGateway:
             raise ValueError("Gemini trả về phản hồi rỗng hoặc bị chặn (resp.text is None).")
         return response_schema.model_validate_json(resp.text)
 
+    def generate_text(
+        self,
+        prompt: str,
+        system_instruction: Optional[str] = None,
+        temperature: float = 0.2,
+    ) -> str:
+        """Sinh văn bản đơn lượt qua Gemini client chính thức (an toàn, che mờ key)."""
+        if not self._client:
+            raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
+        config = types.GenerateContentConfig(
+            temperature=temperature,
+        )
+        if system_instruction:
+            config.system_instruction = system_instruction
+        try:
+            resp = self._client.models.generate_content(
+                model=self.model_id,
+                contents=prompt,
+                config=config,
+            )
+        except Exception as exc:
+            if _is_not_found_error(exc):
+                resp = self._client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=prompt,
+                    config=config,
+                )
+            else:
+                raise
+        return redact_api_key(resp.text or "")
+
 
 # Khởi tạo singleton gateway
 gateway = GeminiProductionGateway()

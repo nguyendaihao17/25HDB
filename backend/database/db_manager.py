@@ -64,6 +64,9 @@ class DBManager:
             conn.executescript(schema_sql)
             conn.commit()
 
+            # Chạy migration bổ sung cột cho database cũ nếu cần
+            self._migrate_db(conn)
+
             # Kiểm tra xem đã có dữ liệu market_chunks chưa
             cur = conn.cursor()
             count = cur.execute("SELECT COUNT(*) FROM market_chunks").fetchone()[0]
@@ -74,12 +77,32 @@ class DBManager:
         finally:
             conn.close()
 
+    def _migrate_db(self, conn: sqlite3.Connection) -> None:
+        """Thực hiện migration an toàn cho cơ sở dữ liệu cũ."""
+        cur = conn.cursor()
+        cols = [c["name"] for c in cur.execute("PRAGMA table_info(market_chunks)").fetchall()]
+        if "workspace_id" not in cols:
+            cur.execute("ALTER TABLE market_chunks ADD COLUMN workspace_id TEXT DEFAULT 'default'")
+        if "provenance" not in cols:
+            cur.execute("ALTER TABLE market_chunks ADD COLUMN provenance TEXT DEFAULT 'user_upload'")
+        if "page_number" not in cols:
+            cur.execute("ALTER TABLE market_chunks ADD COLUMN page_number INTEGER DEFAULT 1")
+        if "embedding_model" not in cols:
+            cur.execute("ALTER TABLE market_chunks ADD COLUMN embedding_model TEXT")
+        if "security_flags" not in cols:
+            cur.execute("ALTER TABLE market_chunks ADD COLUMN security_flags TEXT")
+        
+        # Cập nhật các bản ghi seed mặc định
+        cur.execute("UPDATE market_chunks SET workspace_id = 'global', provenance = 'seed' WHERE record_id LIKE 'MKT-%'")
+        conn.commit()
+
     def _seed_default_market_records(self, conn: sqlite3.Connection) -> None:
-        """Nạp dữ liệu thị trường mốc chuẩn hoá theo đúng DDL schema."""
+        """Nạp dữ liệu thị trường mốc chuẩn hoá theo đúng DDL schema (vector đặt NULL)."""
         seed_data = [
             (
                 "MKT-001",
                 "v1.0-production",
+                "global",
                 "Quy mô TMĐT B2C",
                 "Doanh thu TMĐT B2C Việt Nam",
                 "Doanh thu TMĐT B2C Việt Nam năm 2025 đạt 31 tỷ USD (+25,5% YoY, chiếm ~11% tổng mức bán lẻ hàng hóa và doanh thu dịch vụ tiêu dùng cả nước).",
@@ -90,11 +113,16 @@ class DBManager:
                 "https://vnbusiness.vn/doanh-thu-thuong-mai-dien-tu-lan-dau-vuot-moc-31-ty-usd.html",
                 "2026-01-29",
                 "actual",
-                json.dumps(_generate_seed_vector(768)),
+                "seed",
+                1,
+                None,
+                None,
+                None,
             ),
             (
                 "MKT-002",
                 "v1.0-production",
+                "global",
                 "Ràng buộc vốn & MOQ",
                 "Tác động của MOQ lên vốn lưu động",
                 "Số lượng đặt hàng tối thiểu MOQ buộc các shop bán lẻ TMĐT phải giam một lượng vốn lưu động lớn vào hàng tồn kho trước khi phát sinh doanh thu thu tiền bán hàng.",
@@ -105,11 +133,16 @@ class DBManager:
                 "https://www.flexport.com/blog/the-importance-of-moq-an-overview-for-ecommerce-sellers/",
                 "2020-02-12",
                 "actual",
-                json.dumps(_generate_seed_vector(768)),
+                "seed",
+                1,
+                None,
+                None,
+                None,
             ),
             (
                 "MKT-003",
                 "v1.0-production",
+                "global",
                 "Tiếp cận tài chính doanh nghiệp",
                 "Tỷ lệ DN coi tiếp cận tài chính là trở ngại đáng kể thứ 2",
                 "21% doanh nghiệp nhỏ và vừa khảo sát tại Việt Nam coi khó khăn trong tiếp cận tài chính là rào cản lớn thứ hai trong hoạt động sản xuất kinh doanh.",
@@ -120,11 +153,16 @@ class DBManager:
                 "https://www.worldbank.org/vi/country/vietnam",
                 "2023-2026",
                 "actual",
-                json.dumps(_generate_seed_vector(768)),
+                "seed",
+                1,
+                None,
+                None,
+                None,
             ),
             (
                 "MKT-004",
                 "v1.0-production",
+                "global",
                 "Báo giá hộp bao bì carton mẫu",
                 "Đơn giá hộp carton sóng E",
                 "Báo giá mẫu mã SKU BOX-CARTON-01 đơn giá 65.000 VND/hộp, MOQ 1.000 hộp, thanh toán 2 đợt: đợt 1 trả 35.000.000 VND, đợt 2 trả 30.000.000 VND.",
@@ -135,16 +173,20 @@ class DBManager:
                 "local://quotes/sample_box_01.txt",
                 "2026-02-01",
                 "synthetic",
-                json.dumps(_generate_seed_vector(768)),
+                "seed",
+                1,
+                None,
+                None,
+                None,
             ),
         ]
 
         sql = """
             INSERT INTO market_chunks (
-                record_id, version_id, topic, metric, content_text, unit,
+                record_id, version_id, workspace_id, topic, metric, content_text, unit,
                 period, region, source_ref, source_url, source_date,
-                data_label, embedding_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                data_label, provenance, page_number, embedding_model, security_flags, embedding_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """
         cur = conn.cursor()
         cur.executemany(sql, seed_data)
