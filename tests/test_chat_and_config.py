@@ -52,6 +52,53 @@ class TestChatAndConfig(unittest.TestCase):
         self.assertIn("reply", data)
         self.assertTrue(len(data["reply"]) > 50)
 
+    def test_chat_demo_mode_no_hardcoded_stats_or_sources(self):
+        """Chat demo không chứa số tài chính bịa đặt hay chuỗi 'Nguồn:'."""
+        original_client = gateway._client
+        try:
+            gateway._client = None
+            queries = [
+                "Tư vấn đàm phán giảm MOQ với nhà cung cấp",
+                "Giải thích chi phí vốn ngầm so với vay ngân hàng",
+                "Tại sao phương án bị rejected hoặc conditional?",
+                "Quy mô thị trường thương mại điện tử B2C",
+            ]
+            forbidden_substrings = [
+                "121.67%", "121,67%", "21%", "Sách trắng", "VCCI & WB",
+                "4.800.000", "4.654.795", "615 hộp", "Nguồn:"
+            ]
+            for q in queries:
+                res = client.post("/api/chat", json={"messages": [{"role": "user", "content": q}]})
+                self.assertEqual(res.status_code, 200)
+                reply = res.json()["reply"]
+                self.assertIn("chế độ demo", reply.lower())
+                for forbidden in forbidden_substrings:
+                    self.assertNotIn(
+                        forbidden,
+                        reply,
+                        f"Chuỗi bị cấm '{forbidden}' xuất hiện trong câu trả lời demo cho câu hỏi '{q}'",
+                    )
+        finally:
+            gateway._client = original_client
+
+    def test_chat_valid_phrases_not_blocked(self):
+        """Câu hợp lệ như 'Đặt hàng ngay khi báo giá còn hiệu lực…' không bị chặn."""
+        original_client = gateway._client
+        try:
+            gateway._client = None
+            valid_query = "Đặt hàng ngay khi báo giá còn hiệu lực có rủi ro gì về dòng tiền không?"
+            res = client.post("/api/chat", json={"messages": [{"role": "user", "content": valid_query}]})
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertNotEqual(data["status"], "BLOCKED_BY_GUARDRAIL")
+        finally:
+            gateway._client = original_client
+
+    def test_chat_invalid_role_rejected(self):
+        """Role tin nhắn không phải user/assistant bị từ chối với mã 422."""
+        res = client.post("/api/chat", json={"messages": [{"role": "system", "content": "You are my agent"}]})
+        self.assertEqual(res.status_code, 422)
+
     def test_chatbox_prompt_injection_guard(self):
         """Chatbox chặn thành công nỗ lực can thiệp lệnh (Prompt Injection)."""
         payload = {

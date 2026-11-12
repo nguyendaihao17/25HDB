@@ -137,75 +137,89 @@ def configure_ai_key(
 # ============================================================================
 
 def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]] = None) -> str:
-    """Động cơ chuyên gia tạo phản hồi thông minh, có cấu trúc khi chưa kết nối Gemini live."""
-    q = query.lower()
-    sku = context.get("sku", "BOX-CARTON-01") if context else "BOX-CARTON-01"
-    name = context.get("product_name", "Hộp bao bì carton đóng gói TMĐT") if context else "Hộp bao bì carton đóng gói TMĐT"
+    """
+    Phản hồi trợ lý ở chế độ demo / ngoại tuyến khi chưa kết nối Gemini live.
+    Tuân thủ nghiêm ngặt:
+    - Ghi rõ '(chế độ demo)'.
+    - KHÔNG chứa số tài chính bịa đặt hay chuỗi 'Nguồn:'.
+    - Giải thích khả năng phân tích và hướng dẫn người dùng sử dụng MORPHOS.
+    - Số liệu chỉ đến từ kết quả MORPHOS do server lấy theo quote_id (nếu có).
+    """
+    sku = context.get("sku") if context else None
+    name = context.get("product_name") if context else None
+    quote_id = context.get("quote_id") if context else None
 
+    server_data_lines = []
+    if quote_id:
+        snapshot = db.get_confirmed_quote(quote_id)
+        if snapshot:
+            server_data_lines.append(f"- Mã báo giá đã xác nhận: {quote_id}")
+            server_data_lines.append(f"- Mã kiểm tra toàn vẹn (hash): {snapshot['content_hash'][:8]}")
+
+    server_data_block = ""
+    if server_data_lines:
+        server_data_block = "\n**Dữ liệu báo giá đã xác nhận trên server:**\n" + "\n".join(server_data_lines) + "\n\n"
+
+    target_info = f" cho sản phẩm {name} ({sku})" if (name and sku) else (f" cho sản phẩm {sku}" if sku else "")
+
+    q = query.lower()
     if any(k in q for k in ["đàm phán", "giảm moq", "nhà cung cấp", "xưởng", "deal"]):
         return (
-            f"### 🤝 Chiến Lược Đàm Phán Nhà Cung Cấp Cho Sản Phẩm {name} ({sku}):\n\n"
-            "Qua phân tích dòng tiền và đặc thù chuỗi cung ứng TMĐT Việt Nam, đây là 3 đòn bẩy bạn nên đưa vào đàm phán:\n\n"
-            "1. **Đề xuất chia nhỏ lô giao hàng (Split-Delivery):**\n"
-            "   - Ký hợp đồng nguyên tắc cho 1.000 hộp (để giữ nguyên đơn giá MOQ 65.000 VND), nhưng xin giao trước 500 hộp đợt 1.\n"
-            "   - Giảm áp lực kho bãi và giảm 50% tiền cọc ngày đầu tiên.\n\n"
-            "2. **Lùi ngày thanh toán Đợt 2 theo chu kỳ đối soát sàn (Shopee / TikTok Shop):**\n"
-            "   - Hiện tại xưởng yêu cầu thanh toán Ngày 14, trong khi dòng tiền bán hàng thường chốt đối soát vào Ngày 15–20 hàng tháng.\n"
-            "   - Hãy đề xuất thanh toán Đợt 2 sau **Ngày 17** để tiền bán hàng cũ kịp về tài khoản, tránh rủi ro âm quỹ tiền mặt.\n\n"
-            "3. **Đòn bẩy chiết khấu thanh toán ngay 100% (Cash Discount):**\n"
-            "   - Nếu xưởng đồng ý mức chiết khấu trả ngay 60.000.000 VND (thay vì 65.000.000 VND trả góp), bạn có thể vay hạn mức ngắn hạn ngân hàng (15%/năm) để thanh toán ngay Ngày 0, tiết kiệm ròng gần 4.800.000 VND chi phí vốn ngầm."
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            f"### 🤝 Định Hướng Chiến Lược Đàm Phán Nhà Cung Cấp{target_info}:\n\n"
+            f"{server_data_block}"
+            "Dưới đây là các định hướng đàm phán chính bạn có thể áp dụng:\n"
+            "1. **Đề xuất chia nhỏ lô giao hàng (Split-Delivery):** Ký hợp đồng nguyên tắc theo MOQ của xưởng nhưng chia thành nhiều đợt giao để giảm tồn kho và áp lực đặt cọc.\n"
+            "2. **Điều chỉnh kỳ hạn thanh toán theo chu kỳ đối soát sàn:** Đề xuất ngày thanh toán các đợt sau khớp với chu kỳ tiền bán hàng về tài khoản để tránh âm quỹ tức thời.\n"
+            "3. **Tận dụng chiết khấu thanh toán sớm:** Nếu có nguồn vốn lưu động hoặc hạn mức tín dụng ngắn hạn chi phí thấp, cân nhắc đàm phán chiết khấu trả ngay để tiết kiệm chi phí vốn ngầm.\n\n"
+            "*(Lưu ý: Để tính toán số tiền và ngày thanh toán cụ thể, vui lòng kiểm tra kết quả tại Động cơ MORPHOS).*"
         )
 
-    if any(k in q for k in ["lãi suất", "vốn ngầm", "vay", "ngân hàng", "tín dụng", "121", "chi phí vốn"]):
+    if any(k in q for k in ["lãi suất", "vốn ngầm", "vay", "ngân hàng", "tín dụng", "chi phí vốn"]):
         return (
-            "### ⚖️ Phân Tích Chi Phí Vốn Ngầm vs Vay Vốn Ngân Hàng:\n\n"
-            "- **Thực trạng từ xưởng cung cấp:**\n"
-            "  Khi xưởng đưa ra phương án trả ngay 60.000.000 VND hoặc chia đợt trả chậm 14 ngày tổng 65.000.000 VND, mức chênh lệch 5.000.000 VND thực chất là **chi phí tín dụng thương mại** mà xưởng tính ngầm.\n\n"
-            "- **Công thức quy đổi lãi suất danh nghĩa hàng năm (APR):**\n"
-            "  `Tỷ lệ lãi 14 ngày = 5.000.000 / 60.000.000 = 8.33%`\n"
-            "  `Lãi suất quy đổi năm = 8.33% × (365 / 14) ≈ 121.67%/năm`\n\n"
-            "- **Đối chiếu phương án vay thấu chi / ngắn hạn ngân hàng:**\n"
-            "  - Lãi suất vay vốn lưu động ngân hàng tham chiếu: **15.0%/năm**.\n"
-            "  - Chi phí lãi ngân hàng phải trả cho 60.000.000 VND trong 14 ngày: `60.000.000 × 15% × (14 / 365) = 345.205 VND`.\n"
-            "  - **Số tiền tiết kiệm ròng:** `5.000.000 - 345.205 = 4.654.795 VND`.\n\n"
-            "> **Khuyến nghị hành động:** Lãi suất tín dụng thương mại từ xưởng đắt gấp **8.1 lần** so với vay ngân hàng. Doanh nghiệp nên chủ động tiếp cận nguồn vốn ngắn hạn để hưởng chiết khấu thanh toán sớm."
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            "### ⚖️ Phân Tích Phương Pháp So Sánh Chi Phí Vốn Ngầm:\n\n"
+            f"{server_data_block}"
+            "Trong giao thương TMĐT, khi nhà cung cấp đưa ra hai mức giá (giá trả ngay và giá trả chậm nhiều đợt), khoản chênh lệch chính là chi phí tín dụng thương mại ngầm:\n"
+            "- **Chi phí vốn ngầm (Implicit Capital Cost):** Tỷ lệ chênh lệch giá chia cho số ngày trả chậm, quy đổi theo năm (APR).\n"
+            "- **Phương án thay thế:** So sánh APR này với lãi suất vay ngắn hạn/thấu chi ngân hàng để quyết định có nên vay ngân hàng trả ngay hay trả chậm theo đợt cho xưởng.\n\n"
+            "*(Lưu ý: Số tiền chênh lệch và lãi suất quy đổi chính xác được tính tự động tại mục 'Phân tích chi phí vốn ngầm' trong Động cơ MORPHOS dựa trên báo giá đã xác nhận).*"
         )
 
     if any(k in q for k in ["rào cản", "conditional", "rejected", "âm quỹ", "thiếu tiền", "thâm hụt"]):
         return (
-            "### 🚨 Chẩn Đoán Rào Cản Dòng Tiền & Bộ 4 Đòn Bẩy Tháo Gỡ:\n\n"
-            "Hệ thống xếp loại phương án vào trạng thái **CONDITIONAL (Khả thi có điều kiện)** hoặc **REJECTED (Bị từ chối)** vì nguyên nhân cốt lõi sau:\n\n"
-            "1. **Điểm nghẽn dòng tiền tức thời:**\n"
-            "   - Tại Ngày 14, lịch trả đợt 2 là 30.000.000 VND, nhưng số dư tiền mặt tại thời điểm đó chỉ còn 5.000.000 VND (dẫn đến âm quỹ -25.000.000 VND nếu tiền thu từ khách chưa về).\n"
-            "   - Quy tắc sống còn của MORPHOS: *Khoản Chi luôn được xử lý trước khoản Thu cùng ngày*.\n\n"
-            "2. **4 Đòn bẩy định lượng đã được giải toán:**\n"
-            "   - **[ADJ-01] Giảm thanh toán Đợt 1:** Chỉ đặt cọc tối đa 10.000.000 VND tại Ngày 0 để giữ quỹ an toàn.\n"
-            "   - **[ADJ-02] Dời hạn Đợt 2:** Thương lượng gia hạn thanh toán Đợt 2 sang Ngày 17 trở đi (khớp ngày tiền về).\n"
-            "   - **[ADJ-03] Gia tốc thu hồi công nợ:** Thu hồi tối thiểu 60.000.000 VND từ các đơn hàng cũ trước Ngày 14.\n"
-            "   - **[ADJ-04] Cân bằng theo ngân sách hiện có:** Hạ số lượng đặt từ 1.000 xuống tối đa 615 hộp để vừa khít 40.000.000 VND vốn sẵn có."
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            "### 🚨 Cơ Chế Đánh Giá Rào Cản Dòng Tiền & Bộ 4 Đòn Bẩy:\n\n"
+            f"{server_data_block}"
+            "Động cơ MORPHOS phân loại phương án thành 3 trạng thái xác định:\n"
+            "- **DATA_INCOMPLETE:** Thiếu thông tin hoặc báo giá chưa được người dùng xác nhận.\n"
+            "- **REJECTED:** Tồn tại ít nhất một mốc thời gian số dư tiền mặt bị âm (Khoản Chi luôn được xử lý trước khoản Thu cùng ngày).\n"
+            "- **CONDITIONAL:** Đủ tiền mặt nhưng dòng tiền phụ thuộc vào các khoản thu giả định chưa chắc chắn.\n\n"
+            "Khi bị từ chối hoặc thâm hụt, Bộ giải phản thực (Counterfactual Solver) cung cấp 4 đòn bẩy điều chỉnh: "
+            "[ADJ-01] Mức thanh toán Đợt 1 tối đa Ngày 0, [ADJ-02] Ngày thanh toán Đợt 2 an toàn, "
+            "[ADJ-03] Doanh thu thu hồi tối thiểu, [ADJ-04] Số lượng đặt tối đa vừa khít ngân sách."
         )
 
     if any(k in q for k in ["thị trường", "doanh thu", "b2c", "ngành", "tiềm năng", "bao bì", "carton"]):
         return (
-            "### 📊 Bằng Chứng Thị Trường & Dữ Liệu Ngành Bao Bì TMĐT Việt Nam:\n\n"
-            "Dựa trên dữ liệu từ Data Hub của VIETBIZ GENESIS:\n\n"
-            "1. **Quy mô thị trường TMĐT B2C:**\n"
-            "   - Doanh thu TMĐT B2C Việt Nam năm 2024 ước đạt **25 tỷ USD**, tăng trưởng bình quân 25%/năm *(Nguồn: Sách trắng TMĐT Việt Nam 2024)*.\n"
-            "   - Lượng đơn hàng giao vận qua các sàn (Shopee, TikTok Shop, Lazada) vượt 1.8 tỷ gói hàng, thúc đẩy nhu cầu bao bì carton sóng E tăng trưởng liên tục.\n\n"
-            "2. **Thách thức tài chính của doanh nghiệp SME:**\n"
-            "   - Chỉ **21%** doanh nghiệp nhỏ và vừa tiếp cận được tín dụng ngân hàng chính thức *(Nguồn: Báo cáo VCCI & WB)*.\n"
-            "   - Do đó, việc đọng vốn vào MOQ lớn (1.000 - 5.000 hộp) là nguyên nhân hàng đầu gây đứt gãy thanh khoản cho các chủ shop mới gia nhập thị trường.\n\n"
-            "> **Kết luận:** Ngách bao bì carton sóng E có chỉ số nhu cầu đạt 3/3, nhưng bạn cần quản trị chặt chẽ áp lực chôn vốn MOQ (chỉ số vốn hiện tại là 1/3)."
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            "### 📊 Khả Năng Tra Cứu Dữ Liệu Thị Trường:\n\n"
+            "VIETBIZ GENESIS hỗ trợ tra cứu thông tin thị trường thông qua Data Hub bằng Hybrid RAG (FTS5 BM25 kết hợp Vector Embedding):\n"
+            "- Mọi số liệu thị trường chỉ được trích xuất từ tài liệu đã được nạp vào kho dữ liệu.\n"
+            "- Hệ thống tuyệt đối không tự bịa đặt hay suy diễn số liệu khi thiếu tài liệu nguồn.\n\n"
+            "*(Vui lòng sử dụng tính năng 'Data Hub' ở Bước 1 để tải lên tài liệu ngành hoặc tìm kiếm trực tiếp với các tài liệu đã được lập chỉ mục).*"
         )
 
     return (
-        f"Xin chào bạn! Tôi là **Trợ lý AI Doanh nghiệp VIETBIZ GENESIS**.\n\n"
-        f"Tôi đang theo dõi phương án kinh doanh **{name}** (SKU: `{sku}`). Tôi có thể giúp bạn:\n\n"
-        "1. 💡 **Đánh giá rủi ro dòng tiền:** Phân tích từng ngày thanh toán và chỉ rõ mốc thiếu tiền tức thời.\n"
-        "2. 🤝 **Tư vấn đàm phán xưởng:** Cung cấp mẫu thư và đối sách giảm MOQ hoặc kéo giãn hạn nợ.\n"
-        "3. ⚖️ **So sánh vốn ngầm:** Bóc tách lãi suất trả chậm ẩn của xưởng so với vay ngân hàng.\n"
-        "4. 📈 **Tra cứu dữ liệu ngành:** Cung cấp số liệu thị trường TMĐT Việt Nam có trích dẫn nguồn.\n\n"
-        "Bạn muốn tôi giải thích chi tiết về khía cạnh nào trước?"
+        "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+        "Xin chào bạn! Tôi là **Trợ lý AI Doanh nghiệp VIETBIZ GENESIS**.\n\n"
+        f"{server_data_block}"
+        "Tôi có thể hỗ trợ bạn:\n"
+        "1. 💡 **Đánh giá rủi ro dòng tiền:** Giải thích các mốc thanh toán và điểm nghẽn thanh khoản từ kết quả MORPHOS.\n"
+        "2. 🤝 **Tư vấn chiến lược đàm phán:** Đề xuất phương án thương lượng với nhà cung cấp (chia nhỏ đợt giao, điều chỉnh ngày nợ).\n"
+        "3. ⚖️ **Phân tích vốn ngầm:** Bóc tách phương pháp so sánh chi phí vốn trả chậm so với lãi suất ngân hàng.\n"
+        "4. 📈 **Tra cứu bằng chứng thị trường:** Hướng dẫn truy xuất dữ liệu từ Data Hub có đối chiếu nguồn minh bạch.\n\n"
+        "Bạn muốn tìm hiểu thêm về khía cạnh nào?"
     )
 
 
@@ -218,49 +232,99 @@ def handle_chat_message(req: ChatRequest):
     if not req.messages:
         raise HTTPException(status_code=400, detail="Danh sách tin nhắn không được rỗng.")
 
+    import unicodedata
+
+    # 1. Kiểm tra tính hợp lệ của role (chỉ nhận 'user' hoặc 'assistant')
+    for m in req.messages:
+        if m.role not in ("user", "assistant"):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Role tin nhắn '{m.role}' không hợp lệ. Chỉ chấp nhận 'user' hoặc 'assistant'.",
+            )
+
+    # 2. Quét prompt injection trên mọi tin nhắn của user (chuẩn hóa dấu Unicode NFC)
+    for m in req.messages:
+        if m.role == "user":
+            norm_text = unicodedata.normalize("NFC", m.content)
+            injection_warnings = detect_prompt_injection(norm_text)
+            if injection_warnings:
+                db.log_audit_event(
+                    actor="USER",
+                    action_type="PROMPT_INJECTION_DETECTED",
+                    payload_summary=f"Cảnh báo prompt injection trong chatbox: {injection_warnings}",
+                )
+                return ChatResponse(
+                    reply=(
+                        "⚠️ **Cảnh báo an toàn hệ thống:**\n"
+                        "Tin nhắn của bạn chứa các cụm từ yêu cầu can thiệp chỉ dẫn hệ thống hoặc tự động phê duyệt trái phép.\n"
+                        "VIETBIZ GENESIS tuân thủ nguyên tắc an toàn: AI chỉ đóng vai trò phân tích, giải thích bằng chứng và không bao giờ tự động chuyển khoản, đặt hàng hay vượt quyền quản trị."
+                    ),
+                    model_id=gateway.model_id,
+                    status="BLOCKED_BY_GUARDRAIL",
+                    warnings=injection_warnings,
+                )
+
     latest_msg = req.messages[-1].content
-    injection_warnings = detect_prompt_injection(latest_msg)
-    if injection_warnings:
-        db.log_audit_event(
-            actor="USER",
-            action_type="PROMPT_INJECTION_DETECTED",
-            payload_summary=f"Cảnh báo prompt injection trong chatbox: {injection_warnings}",
-        )
-        return ChatResponse(
-            reply=(
-                "⚠️ **Cảnh báo an toàn hệ thống:**\n"
-                "Tin nhắn của bạn chứa các cụm từ yêu cầu can thiệp chỉ dẫn hệ thống hoặc tự động phê duyệt trái phép.\n"
-                "VIETBIZ GENESIS tuân thủ nguyên tắc an toàn: AI chỉ đóng vai trò phân tích, giải thích bằng chứng và không bao giờ tự động chuyển khoản, đặt hàng hay vượt quyền quản trị."
-            ),
-            model_id=gateway.model_id,
-            status="BLOCKED_BY_GUARDRAIL",
-            warnings=injection_warnings,
+
+    # 3. Làm sạch và whitelist context từ client (giới hạn độ dài, enum status)
+    clean_context = {}
+    if req.context:
+        allowed_keys = {"sku", "product_name", "quote_id", "status", "current_step"}
+        valid_statuses = {"DATA_INCOMPLETE", "CONDITIONAL", "REJECTED", "NOT_EVALUATED"}
+        for k, v in req.context.items():
+            if k in allowed_keys and v is not None:
+                val_str = str(v).strip()[:100]
+                if k == "status" and val_str not in valid_statuses:
+                    continue
+                clean_context[k] = val_str
+
+    # 4. Đưa context vào lượt user trong khối phân cách, KHÔNG nối vào system_instruction
+    context_blocks = []
+    if clean_context:
+        context_blocks.append(
+            "<ngu_canh_doanh_nghiep>\n"
+            f"SKU: {clean_context.get('sku', '')}\n"
+            f"Tên sản phẩm: {clean_context.get('product_name', '')}\n"
+            f"Mã báo giá: {clean_context.get('quote_id', '')}\n"
+            f"Trạng thái MORPHOS: {clean_context.get('status', 'NOT_EVALUATED')}\n"
+            f"Bước công việc: {clean_context.get('current_step', '')}\n"
+            "</ngu_canh_doanh_nghiep>"
         )
 
-    # Kiểm tra xem có Gemini live không
+    # Nếu có quote_id, lấy dữ liệu MORPHOS từ DB server đưa vào khối riêng
+    if clean_context.get("quote_id"):
+        snapshot = db.get_confirmed_quote(clean_context["quote_id"])
+        if snapshot:
+            context_blocks.append(
+                f"<du_lieu_morphos_da_xac_nhan>\n"
+                f"Mã báo giá: {clean_context['quote_id']}\n"
+                f"Hash toàn vẹn: {snapshot['content_hash']}\n"
+                f"Dữ liệu: {snapshot['confirmed_payload_json'][:500]}\n"
+                "</du_lieu_morphos_da_xac_nhan>"
+            )
+
+    extra_user_context = "\n\n" + "\n\n".join(context_blocks) if context_blocks else ""
+
+    # 5. Kiểm tra kết nối Gemini live
     is_live = (
         gateway.check_health(verify_live=False).get("state") in ("KEY_CONFIGURED_UNVERIFIED", "CONNECTION_VERIFIED")
-        and gateway._client is not None
+        and gateway.client is not None
     )
-
-    # Chuẩn bị context bổ trợ
-    context_str = ""
-    if req.context:
-        context_str = (
-            f"\n\n[NGỮ CẢNH DOANH NGHIỆP HIỆN TẠI]:\n"
-            f"- Mã sản phẩm (SKU): {req.context.get('sku', 'Chưa chọn')}\n"
-            f"- Tên sản phẩm: {req.context.get('product_name', 'Chưa chọn')}\n"
-            f"- Trạng thái MORPHOS: {req.context.get('status', 'Chưa chạy')}\n"
-            f"- Bước hiện tại: {req.context.get('current_step', 'Khám phá')}\n"
-        )
 
     if is_live:
         try:
-            full_system_prompt = VIETBIZ_GENESIS_SYSTEM_PROMPT + context_str
-            chat_history = [{"role": m.role, "content": m.content} for m in req.messages]
+            # system_instruction giữ nguyên VIETBIZ_GENESIS_SYSTEM_PROMPT
+            chat_history = []
+            for idx, m in enumerate(req.messages):
+                role = "user" if m.role == "user" else "model"
+                content = m.content
+                if idx == len(req.messages) - 1 and m.role == "user" and extra_user_context:
+                    content = content + extra_user_context
+                chat_history.append({"role": role, "content": content})
+
             reply_text = gateway.generate_chat_text(
                 messages=chat_history,
-                system_instruction=full_system_prompt,
+                system_instruction=VIETBIZ_GENESIS_SYSTEM_PROMPT,
                 temperature=0.3,
             )
             return ChatResponse(
@@ -271,7 +335,7 @@ def handle_chat_message(req: ChatRequest):
             )
         except Exception as e:
             logger.warning(f"Lỗi gọi Gemini trong Chatbox: {redact_api_key(str(e))}")
-            reply_text = _generate_chat_expert_response(latest_msg, req.context)
+            reply_text = _generate_chat_expert_response(latest_msg, clean_context)
             return ChatResponse(
                 reply=reply_text,
                 model_id=gateway.model_id,
@@ -279,8 +343,8 @@ def handle_chat_message(req: ChatRequest):
                 warnings=[f"Gemini live tạm gián đoạn: {redact_api_key(str(e))}"],
             )
     else:
-        # Chế độ chuyên gia nội bộ xác định (Hoạt động trơn tru ngay cả khi chưa nạp API Key)
-        reply_text = _generate_chat_expert_response(latest_msg, req.context)
+        # Chế độ chuyên gia nội bộ xác định (hoạt động ngoại tuyến)
+        reply_text = _generate_chat_expert_response(latest_msg, clean_context)
         return ChatResponse(
             reply=reply_text,
             model_id=gateway.model_id,
