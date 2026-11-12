@@ -1,114 +1,174 @@
-export interface User {
-  id: string;
-  email: string;
-  full_name: string;
+export type HealthState = 
+  | 'UNCONFIGURED' 
+  | 'KEY_CONFIGURED_UNVERIFIED' 
+  | 'CONNECTION_VERIFIED' 
+  | 'CONNECTION_ERROR';
+
+export interface SystemHealth {
+  state: HealthState;
+  ready?: boolean;
+  model_id: string;
+  embedding_model_id?: string;
+  display_name?: string;
+  message_vi?: string;
+  message?: string;
+  key_masked?: string;
+  error_detail?: string;
 }
 
-export interface Workspace {
-  id: string;
-  name: string;
-  description: string;
-  created_at: string;
-}
-
-export interface DocumentSource {
-  id: string;
-  name: string;
-  file_type: string;
-  version_id: string;
-  status: 'pending' | 'indexing' | 'completed' | 'error';
-  char_count: number;
-  page_count: number;
-  ocr_disclaimer?: string;
-  created_at: string;
+export interface McpStatus {
+  status: string;
+  server_name: string;
+  allowlisted_tools: string[];
+  transport: string;
+  message: string;
 }
 
 export interface Citation {
   source_id: string;
   title: string;
-  url_or_path: string;
-  page_number?: number;
+  url: string;
+  access_date: string;
   snippet: string;
-  access_date?: string;
+  claim_supported: string;
 }
 
-export interface ChartDataPoint {
-  label: string;
-  [key: string]: any;
-}
-
-export interface ChartPayload {
-  chart_type: 'bar' | 'line' | 'pie';
-  title: string;
-  description?: string;
-  data: ChartDataPoint[];
-  source_citation: string;
-}
-
-export interface Message {
-  id: string;
-  role: 'user' | 'assistant' | 'system';
+export interface RAGChunkMatch {
+  chunk_id: string;
+  document_id: string;
+  filename: string;
+  page_number: number;
   content: string;
-  data_status?: 'verified' | 'unverified' | 'simulation_only' | 'no_evidence';
-  citations?: Citation[];
-  chart?: ChartPayload;
-  created_at: string;
+  bm25_rank?: number;
+  vector_rank?: number;
+  rrf_score: number;
 }
 
-export interface ProviderStatus {
-  provider: string;
-  configured: boolean;
-  status: 'unconfigured' | 'configured' | 'verified' | 'rate_limited' | 'auth_error' | 'service_error' | 'misconfigured';
-  message: string;
-  active_model: string;
-  embedding_model: string;
-  masked_key?: string;
+export interface RAGQueryResponse {
+  query: string;
+  workspace_id: string;
+  chunks: RAGChunkMatch[];
+  synthesis: string;
+  data_status: string;
+  citations: Citation[];
+  model_id: string;
 }
 
-export interface McpStatus {
-  mcp_connected: boolean;
-  server_name: string;
-  status: string;
-  tools: Array<{
-    name: string;
-    description: string;
-  }>;
-}
-
-export interface QuoteField {
+export interface ExtractedField {
+  field_name: string;
   value: any;
-  confirmed: boolean;
   source_snippet: string;
+  confirmed: boolean;
+  required: boolean;
 }
 
-export interface ExtractedQuote {
-  supplier_name: string;
+export interface QuoteCrossCheckResult {
+  is_consistent: boolean;
+  expected_total_vnd?: number;
+  actual_scheduled_sum_vnd?: number;
+  discrepancy_vnd?: number;
+  detail: string;
+}
+
+export interface QuoteExtractionResponse {
+  document_name: string;
+  security_warnings: string[];
+  fields: Record<string, ExtractedField>;
+  missing_required_fields: string[];
+  cross_check?: QuoteCrossCheckResult;
+  disclaimer: string;
+}
+
+export interface NicheCandidateInput {
   sku: string;
-  unit_price_vnd: QuoteField;
-  moq: QuoteField;
-  lead_time_days: QuoteField;
-  payment_terms: QuoteField;
-  validity_period_days: QuoteField;
-  valid_until_date?: QuoteField;
-  overall_confirmed: boolean;
+  name: string;
+  category: string;
+  region: string;
+  moq?: number;
+  unit_price_vnd?: number;
+  working_capital_vnd?: number;
+  industry_growth_positive?: boolean;
+  search_trend_non_declining?: boolean;
+  competitor_count?: number;
+  competitor_threshold_defined: boolean;
+  has_supply_source?: boolean;
+  has_sales_channel?: boolean;
+  evidence_sources?: string[];
 }
 
-export interface MorphosResult {
-  status: 'CONDITIONAL' | 'REJECTED' | 'DATA_INCOMPLETE';
-  runway_days: number;
-  min_cash_required: number;
-  cash_deficit: number;
-  expected_profit: number;
-  gross_margin_pct: number;
-  total_cogs: number;
-  explanation: string;
-  conditions: string[];
-  cashflow_timeline: Array<{
-    day: number;
-    description: string;
-    cash_inflow: number;
-    cash_outflow: number;
-    net_change: number;
-    closing_balance: number;
-  }>;
+export interface NicheScoreResponse {
+  sku: string;
+  name: string;
+  category: string;
+  region: string;
+  scores: Record<string, number | null>;
+  explanations: Record<string, string>;
+  capital_tie_up_ratio?: number;
+  all_four_criteria_complete: boolean;
+  total_score_out_of_12?: number;
+  weighted_score?: number;
+  missing_fields: string[];
+  evidence_sources: string[];
+  transfer_payload_to_morphos: Record<string, string>;
+}
+
+export interface PaymentScheduleItem {
+  day: number;
+  amount_vnd: number;
+  label: string;
+}
+
+export interface ExpectedInflowItem {
+  day: number;
+  amount_vnd: number;
+  label: string;
+  is_uncertain?: boolean;
+}
+
+export interface CashflowDaySnapshot {
+  day: number;
+  opening_balance_vnd: number;
+  total_outflow_vnd: number;
+  total_inflow_vnd: number;
+  closing_balance_vnd: number;
+  outflow_details: string[];
+  inflow_details: string[];
+  is_negative: boolean;
+}
+
+export interface NegativeMilestone {
+  day: number;
+  negative_balance_vnd: number;
+  shortfall_vnd: number;
+  cause: string;
+}
+
+export interface ImplicitCapitalAnalysis {
+  trade_credit_implied_annual_rate_pct: number;
+  bank_annual_rate_pct: number;
+  deferred_is_more_expensive_than_bank: boolean;
+  summary: string;
+}
+
+export interface MorphosEvaluationResponse {
+  status: 'DATA_INCOMPLETE' | 'REJECTED' | 'CONDITIONAL';
+  sku: string;
+  product_name: string;
+  missing_fields: string[];
+  violations: string[];
+  conditional_notes: string[];
+  merchandise_subtotal_vnd?: number;
+  total_scheduled_payment_vnd?: number;
+  cashflow_timeline: CashflowDaySnapshot[];
+  negative_milestones: NegativeMilestone[];
+  implicit_capital_analysis?: ImplicitCapitalAnalysis;
+  disclaimer: string;
+}
+
+export interface CounterfactualResult {
+  max_day0_payment_vnd?: number;
+  earliest_safe_batch2_day?: number;
+  min_required_inflow_vnd?: number;
+  max_affordable_qty?: number;
+  notes: string[];
 }

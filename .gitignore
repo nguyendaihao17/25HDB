@@ -1,9 +1,13 @@
 .venv/
 __pycache__/
 *.pyc
-*.db
+*.pyo
 .env
+*.db
+data/
+node_modules/
+dist/
+.DS_Store
+*.egg-info/
 .pytest_cache/
-frontend/node_modules/
-frontend/dist/
-*.log
+graphify-out/

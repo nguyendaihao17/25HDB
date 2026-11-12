@@ -1,0 +1,72 @@
+"""
+backend/mcp_server/mcp_client_bridge.py — Cầu nối gọi các công cụ MCP từ Backend/Gemini.
+Cho phép kiểm tra trạng thái MCP và thực thi công cụ cục bộ an toàn.
+"""
+
+import logging
+from typing import Dict, Any, List
+
+logger = logging.getLogger(__name__)
+
+ALLOWLISTED_TOOLS = [
+    "search_market_evidence",
+    "evaluate_niche_4_criteria",
+    "run_confirmed_morphos_simulation",
+    "compute_counterfactual_adjustments_tool",
+]
+
+
+class MCPClientBridge:
+    """Cầu nối điều phối các công cụ MCP cục bộ trong VIETBIZ GENESIS."""
+
+    def __init__(self):
+        self.server_name = "VietBizGenesisMCP"
+        self.allowlisted_tools = ALLOWLISTED_TOOLS
+
+    def get_status(self) -> Dict[str, Any]:
+        """Báo cáo trạng thái máy chủ MCP."""
+        return {
+            "status": "ready",
+            "server_name": self.server_name,
+            "allowlisted_tools": self.allowlisted_tools,
+            "transport": "in-process / fastmcp",
+            "message": "MCP Server nội bộ sẵn sàng điều phối 4 công cụ an toàn.",
+        }
+
+    def execute_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        """Thực thi công cụ MCP theo allowlist an toàn."""
+        if tool_name not in self.allowlisted_tools:
+            raise PermissionError(
+                f"Công cụ '{tool_name}' không nằm trong Allowlist an toàn của VIETBIZ GENESIS."
+            )
+
+        from backend.mcp_server.server import (
+            search_market_evidence,
+            evaluate_niche_4_criteria,
+            run_confirmed_morphos_simulation,
+            compute_counterfactual_adjustments_tool,
+        )
+
+        if tool_name == "search_market_evidence":
+            return search_market_evidence(
+                query=arguments.get("query", ""),
+                workspace_id=arguments.get("workspace_id", "default"),
+            )
+        elif tool_name == "evaluate_niche_4_criteria":
+            return evaluate_niche_4_criteria(
+                candidate_data=arguments.get("candidate_data", {})
+            )
+        elif tool_name == "run_confirmed_morphos_simulation":
+            return run_confirmed_morphos_simulation(
+                plan_data=arguments.get("plan_data", {})
+            )
+        elif tool_name == "compute_counterfactual_adjustments_tool":
+            return compute_counterfactual_adjustments_tool(
+                plan_data=arguments.get("plan_data", {}),
+                morphos_result=arguments.get("morphos_result"),
+            )
+        else:
+            raise ValueError(f"Công cụ chưa được ánh xạ: {tool_name}")
+
+
+mcp_bridge = MCPClientBridge()

@@ -1,137 +1,122 @@
-# VIETBIZ GENESIS — Trợ lý Phân tích Cơ hội Kinh doanh TMĐT (Gemini-First)
+# VIETBIZ GENESIS — Greenfield Rebuild
 
-**Dự án:** Cuộc thi AI in Economics 2026 — Vòng 1  
-**Đơn vị thực hiện:** Nhóm 25HDB — Trường Đại học Sư phạm Kỹ thuật TP. Hồ Chí Minh (HCMUTE)  
-**Nguyên tắc thiết kế bất biến:**  
-> *"AI đọc và truy xuất • Mã nguồn thực hiện phép tính (VND nguyên đồng) • Người dùng xác nhận"*
-
----
-
-## 1. Tầm nhìn & Mục tiêu Sản phẩm
-
-**VIETBIZ GENESIS** hỗ trợ các doanh nghiệp vừa và nhỏ (SME) và nhà bán hàng thương mại điện tử Việt Nam:
-1. **Nghiên cứu thị trường có bằng chứng:** Tra cứu số liệu vĩ mô, ngành hàng và đối thủ với nguồn trích dẫn thật (Google Search Grounding hoặc Data Hub nội bộ).
-2. **Quản lý & Truy xuất Tài liệu Doanh nghiệp (RAG):** Nạp và lập chỉ mục các tệp văn bản (.txt, .md), bảng tính (.csv, .xlsx) và PDF có lớp chữ (.pdf) với bộ lọc cô lập workspace ở tầng backend.
-3. **Soát xét Báo giá (Human-in-the-loop):** AI trích xuất các trường (SKU, MOQ, Đơn giá, Lịch trả) kèm nguyên văn đoạn trích nguồn (`source_snippet`) và luôn gán cờ `confirmed=False` để người dùng kiểm tra trước khi tính toán. Phòng vệ chỉ dẫn độc hại theo OWASP LLM01:2025.
-4. **Động cơ Tài chính Xác định MORPHOS (Chức năng B):** Nguồn chân lý tài chính duy nhất. Tính toán dòng tiền trên số nguyên **VND nguyên đồng (`int`)**, áp dụng quy tắc **chi trước - thu sau cùng ngày** để phát hiện mốc thâm hụt tức thời. Trả về đúng 1 trong 3 trạng thái bất biến: `DATA_INCOMPLETE`, `REJECTED`, `CONDITIONAL`.
-5. **Biểu đồ Xác định từ Backend:** 100% điểm dữ liệu biểu đồ chuỗi thời gian do backend sinh từ nguồn chính thức (Bộ Công Thương) hoặc động cơ MORPHOS; tuyệt đối không để LLM tự bịa điểm dữ liệu.
+> **Trợ lý AI phân tích cơ hội kinh doanh cho doanh nghiệp thương mại điện tử Việt Nam**  
+> **Nguyên tắc bất biến:** *"AI đọc & giải thích — Mã nguồn tính toán — Doanh nghiệp xác nhận."*  
+> **Đơn vị tính toán tài chính:** VND nguyên đồng (`int`).
 
 ---
 
-## 2. Kiến trúc Kỹ thuật
+## 1. Tổng quan Kiến trúc
 
-```text
-React 18 + TypeScript + Vite + Recharts SPA (Cổng 3000 hoặc /)
-        │ HTTPS REST API (/api/v1/...)
-        ▼
-FastAPI Backend Gateway (Cổng 8000)
-   ├── Auth & Tenant Policy (Lọc workspace_id, JWT Bearer, RBAC 4 vai trò)
-   ├── Security Layer (Lọc Prompt Injection OWASP LLM01, che PII nhạy cảm)
-   ├── Spending Cap Guard (Hạn mức trần chi phí $10/tháng/workspace)
-   ├── Gemini Adapter (Official Google GenAI SDK 3.2.0, gemini-3.8-flash, text-embedding-004)
-   ├── RAG Vector Store (PostgreSQL + pgvector qua Alembic, SQLite dual fallback)
-   ├── MCP Manager (Official MCP SDK 2.3.0 - Báo rõ trạng thái "MCP chưa kết nối")
-   ├── Quote Intelligence (Trích xuất kèm đoạn nguồn, cờ confirmed=False)
-   └── MORPHOS Engine (100% tất định, VND nguyên đồng, 3 trạng thái chuẩn)
-        │
-        ▼
-PostgreSQL 16 + pgvector (Cổng 5432)
+```
+AE/
+├── .env.example                         # Cấu hình mẫu môi trường
+├── .gitignore                           # Loại trừ venv, dist, *.db
+├── README.md                            # Tài liệu hướng dẫn & nghiệm thu
+├── backend/
+│   ├── main.py                          # FastAPI REST API + phục vụ SPA
+│   ├── config.py                        # Model ID validation, Key redaction, DB path
+│   ├── database/
+│   │   ├── schema.sql                   # Schema SQLite + FTS5 full-text search
+│   │   └── db_manager.py                # WAL connection manager, transaction handler
+│   ├── rag/
+│   │   ├── document_ingestor.py         # Trích xuất PDF, XLSX, CSV, TXT & chunking
+│   │   ├── gemini_embedder.py           # Gọi gemini-embedding-001 (768 chiều, L2 norm)
+│   │   └── hybrid_retriever.py          # BM25 (FTS5) + Cosine Vector + RRF Fusion
+│   ├── mcp_server/
+│   │   ├── server.py                    # FastMCP / MCPServer (4 công cụ trong Allowlist)
+│   │   └── mcp_client_bridge.py         # Cầu nối điều phối công cụ an toàn
+│   ├── engines/
+│   │   ├── market_screener_a.py         # Chức năng A: Sàng lọc ngách 4 tiêu chí
+│   │   ├── quote_validator.py           # QuoteCrossValidator kiểm tra số học
+│   │   ├── morphos_engine_b.py          # Động cơ MORPHOS xác định (Chi trước - Thu sau)
+│   │   └── counterfactual_solver.py     # Bộ giải 4 đòn bẩy phản thực
+│   └── ai/
+│       ├── gemini_gateway.py            # GeminiProductionGateway (google-genai SDK)
+│       ├── schemas.py                   # Pydantic v2 schemas
+│       └── prompts.py                   # System prompt 5 bước & trích xuất báo giá
+├── frontend/
+│   ├── package.json                     # React 18, Vite, Tailwind CSS, Recharts
+│   └── src/
+│       ├── App.tsx                      # Điều hướng 4 bước công việc
+│       ├── types.ts                     # Kiểu dữ liệu TypeScript
+│       ├── services/api.ts              # REST client gọi FastAPI
+│       └── components/
+│           ├── layout/Header.tsx        # 4 trạng thái Gemini badge & nút verify
+│           ├── step1_market/            # Data Hub upload, RAG query, Niche radar/bar
+│           ├── step2_quote/             # Giao diện chia đôi màn hình, xác nhận từng trường
+│           ├── step3_morphos/           # Biểu đồ bước dòng tiền, chi phí vốn ngầm, đòn bẩy
+│           └── validation_lab/          # Phòng thử nghiệm 20 ca đối chứng
+└── tests/
+    ├── test_morphos_20_cases.py         # 20 ca benchmark đối chứng + kiểm tra chi phí vốn ngầm
+    ├── test_counterfactual.py           # Kiểm thử 4 đòn bẩy phản thực
+    └── test_security_and_mcp.py         # Che mờ key, chặn model cũ, chống prompt injection, MCP
 ```
 
 ---
 
-## 3. Khởi chạy bằng Docker Compose (Khuyên dùng cho Production)
+## 2. Các Ranh giới Kỹ thuật Bắt buộc
 
-Hệ thống bao gồm đầy đủ cấu hình Docker Compose cho 3 dịch vụ: Frontend (Nginx), Backend (FastAPI), và Database (PostgreSQL 16 + pgvector).
-
-```powershell
-# 1. Sao chép biến môi trường
-cp .env.example .env
-
-# 2. Khởi động toàn bộ cụm container
-docker compose up --build -d
-```
-
-Truy cập:
-- **Giao diện Web:** `http://localhost:3000` (hoặc `http://localhost:8000`)
-- **API Swagger Docs:** `http://localhost:8000/docs`
-- **Health & Provider Check:** `http://localhost:8000/health`
+1. **SDK Gemini Chính Thức:** Sử dụng SDK mới `google-genai` (`from google import genai`), không sử dụng SDK cũ `google-generativeai`.
+2. **Model Cấu Hình Chuẩn:**
+   - Generation: `gemini-2.5-flash-lite` (hoặc `gemini-3.5-flash-lite`).
+   - Embeddings: `gemini-embedding-001` (768 chiều, chuẩn hóa L2).
+   - Tự động chặn và chuyển đổi an toàn các model deprecated (`gemini-2.0-flash`, `gemini-2.0-flash-001`, `gemini-2.0-flash-lite`).
+3. **4 Trạng Thái Kết Nối Gemini:**
+   - `UNCONFIGURED`: Chưa có key.
+   - `KEY_CONFIGURED_UNVERIFIED`: Đã cấu hình key nhưng chưa kiểm tra.
+   - `CONNECTION_VERIFIED`: Đã xác thực kết nối thật tới Google AI Studio.
+   - `CONNECTION_ERROR`: Lỗi xác thực hoặc hết hạn mức.
+4. **Hybrid RAG:** Kết hợp SQLite FTS5 BM25 với Cosine Similarity qua công thức Reciprocal Rank Fusion (RRF):
+   $$\text{RRF Score} = \frac{1}{60 + \text{rank}_{\text{BM25}}} + \frac{1}{60 + \text{rank}_{\text{Vector}}}$$
+5. **Cơ chế Human-In-The-Loop:** AI trích xuất chỉ trả về `confirmed=False`. Người dùng bắt buộc tích xác nhận từng trường trước khi đưa dữ liệu vào động cơ MORPHOS.
+6. **Động cơ MORPHOS Xác Định (VND nguyên đồng):**
+   - 100% tính toán trên số nguyên (`int`).
+   - Quy tắc Chi trước — Thu sau cùng ngày để phát hiện thâm hụt tức thời.
+   - 3 trạng thái kết luận: `DATA_INCOMPLETE`, `REJECTED`, `CONDITIONAL`.
+7. **Bộ Giải Phản Thực (Counterfactual Solver):**
+   - Đòn bẩy 1: Mức thanh toán Đợt 1 tối đa tại Ngày 0 (`max_day0_payment`).
+   - Đòn bẩy 2: Ngày sớm nhất có thể thanh toán Đợt 2 an toàn (`earliest_safe_batch2_day`).
+   - Đòn bẩy 3: Dòng tiền thu bổ sung tối thiểu để tránh âm quỹ (`min_required_inflow`).
+   - Đòn bẩy 4: Số lượng đặt tối đa doanh nghiệp có thể tự mua bằng vốn hiện có (`max_affordable_qty`).
 
 ---
 
-## 4. Hướng dẫn Cài đặt & Khởi chạy Cục bộ (Local Run)
+## 3. Hướng Dẫn Cài Đặt & Chạy Hệ Thống
 
-### Yêu cầu Tiên quyết:
-- Python 3.10+ (Đã kiểm thử trên Python 3.14)
-- Node.js 18+ (Đã kiểm thử trên Node v24.21.0 & npm 11.19.0)
-- Trình duyệt web hiện đại (Chrome, Edge, Firefox)
-
-### Bước 1: Khởi tạo Backend
+### 3.1. Thiết lập Backend (Python 3.12+)
 ```powershell
-# Tạo môi trường ảo
-python -m venv .venv
+# Kích hoạt virtualenv
 .\.venv\Scripts\Activate.ps1
 
-# Cài đặt phụ thuộc backend đã ghim phiên bản
-pip install -r backend/requirements.txt
+# Cài đặt biến môi trường
+Copy-Item .env.example .env
+# Điền GEMINI_API_KEY vào .env (nếu có)
 
-# Chạy di chuyển cấu trúc cơ sở dữ liệu (Alembic)
-alembic upgrade head
+# Khởi chạy server FastAPI
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 ```
+API Documentation có tại: `http://localhost:8000/docs`
 
-### Bước 2: Thiết lập Biến Môi trường
-Sao chép tệp `.env.example` thành `.env` và cấu hình:
-```env
-GEMINI_API_KEY=your_actual_api_key_here
-GEMINI_MODEL=gemini-3.8-flash
-EMBEDDING_MODEL=text-embedding-004
-DATABASE_URL=sqlite:///./vietbiz_data.db
-WORKSPACE_SPENDING_CAP_USD=10.00
-```
-*(Nếu chưa cấu hình `GEMINI_API_KEY`, hệ thống hoạt động ở chế độ an toàn Fallback RAG, không làm gián đoạn việc tải tài liệu và chạy mô phỏng MORPHOS).*
-
-### Bước 3: Khởi tạo Frontend (React + TypeScript + Vite)
+### 3.2. Thiết lập Frontend (React + Vite)
 ```powershell
 cd frontend
 npm install
 npm run build
-cd ..
-```
-
-### Bước 4: Khởi chạy Máy chủ Backend
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --reload --port 8000
+# hoặc chạy dev server
+npm run dev
 ```
 
 ---
 
-## 5. Kiểm thử Tự động Toàn diện (Test Suites)
+## 4. Kiểm Thử Hệ Thống (Test Suite)
 
-Toàn bộ hệ thống được bảo vệ bởi 28 bài kiểm thử đơn vị và 20 trường hợp kiểm thử chuẩn (benchmark):
-
+Chạy toàn bộ 30+ bài kiểm thử tự động (bao gồm 20 tình huống đối chứng):
 ```powershell
-# Chạy 28 bài kiểm thử chuyên sâu (Bảo mật, Hợp đồng, MORPHOS, RAG, Endpoints v1)
-.\.venv\Scripts\python.exe -m unittest discover -s backend/tests -v
-
-# Chạy bộ benchmark 20 kịch bản tính toán dòng tiền MORPHOS
-.\.venv\Scripts\python.exe test_vietbiz_genesis.py
+python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-### Kết quả Kiểm thử:
-- **`backend/tests/test_contracts_and_security.py`**: 8/8 bài kiểm tra tiêu chuẩn kiến trúc (che mờ API key, trạng thái unconfigured, cô lập tenant, chống prompt injection, khóa dữ liệu chưa xác nhận, allowlist 6 công cụ, che PII, 5 bước system prompt).
-- **`backend/tests/test_morphos_core.py`**: 6/6 bài kiểm tra thuật toán dòng tiền (tình huống chuẩn Mục 4.4, bẫy cùng ngày, vi phạm MOQ, quá hạn báo giá, chặn trường chưa xác nhận).
-- **`backend/tests/test_rag_and_analytics.py`**: 6/6 bài kiểm tra RAG (nạp TXT/CSV/PDF text-layer, cô lập workspace, biểu đồ xác định, MCP chưa kết nối).
-- **`backend/tests/test_v1_endpoints.py`**: 8/8 bài kiểm tra API v1 (đăng ký/đăng nhập JWT, quản lý workspace, upload đa định dạng, cô lập truy xuất RAG, trích xuất báo giá an toàn, kiểm định MORPHOS, toàn vẹn biểu đồ).
-- **Tổng cộng: 28/28 Unit Tests Passed (100% OK).**
-
----
-
-## 6. Giới hạn Phạm vi Mô hình (MVP Model Boundaries)
-
-Để đảm bảo tính chính xác và an toàn tuyệt đối, phiên bản MVP xác định rõ các ranh giới:
-1. **Phạm vi mua sắm:** 1 SKU, 1 nhà cung cấp duy nhất cho mỗi kế hoạch.
-2. **Nhóm mua chung:** Áp dụng cho nhóm từ 2 đến 6 doanh nghiệp cùng ngành.
-3. **Tiền tệ:** 100% dòng tiền tính bằng số nguyên VND (`int`).
-4. **Quy tắc cùng ngày:** Ưu tiên thanh toán dòng tiền ra trước khi ghi nhận dòng tiền vào cùng ngày.
-5. **Trích xuất văn bản:** Chỉ trích xuất từ **lớp chữ (text-layer)** của tài liệu TXT, CSV, PDF, XLSX. Chưa hỗ trợ OCR quét hình ảnh/scan trong phiên bản này.
-6. **Xác nhận con người:** Báo giá trích xuất bắt buộc phải được người dùng tick xác nhận trước khi đưa vào mô hình tài chính.
+Kết quả kiểm thử:
+- `test_morphos_20_cases.py`: 20/20 benchmark cases ĐẠT 100%. Phép tính chi phí vốn ngầm 364 & 365 ngày khớp tuyệt đối.
+- `test_counterfactual.py`: 4/4 đòn bẩy điều chỉnh ĐẠT 100%.
+- `test_security_and_mcp.py`: Che mờ key, chặn model cũ, phát hiện prompt injection, đối chiếu số học QuoteCrossValidator, và MCP Allowlist ĐẠT 100%.

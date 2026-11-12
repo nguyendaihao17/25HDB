@@ -1,174 +1,122 @@
 import {
-  User,
-  Workspace,
-  DocumentSource,
-  Message,
-  ProviderStatus,
+  SystemHealth,
   McpStatus,
-  ExtractedQuote,
-  MorphosResult,
-  ChartPayload,
+  RAGQueryResponse,
+  QuoteExtractionResponse,
+  QuoteCrossCheckResult,
+  NicheCandidateInput,
+  NicheScoreResponse,
+  MorphosEvaluationResponse,
+  CounterfactualResult,
 } from '../types';
 
-const API_BASE = '/api/v1';
-
-function getAuthHeaders(): HeadersInit {
-  const token = localStorage.getItem('vietbiz_token');
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-}
+const API_BASE = '/api';
 
 export const api = {
-  // Auth
-  async login(email: string, password: string): Promise<{ access_token: string; user: User }> {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Đăng nhập thất bại');
-    const data = await res.json();
-    const token = data.token || data.access_token;
-    localStorage.setItem('vietbiz_token', token);
-    return { access_token: token, user: data.user };
-  },
-
-  async register(email: string, password: string, full_name: string): Promise<User> {
-    const res = await fetch(`${API_BASE}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, full_name }),
-    });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Đăng ký thất bại');
+  // 1. AI Health Check
+  async getAiHealth(verify: boolean = false): Promise<SystemHealth> {
+    const res = await fetch(`${API_BASE}/ai/health?verify=${verify}`);
+    if (!res.ok) throw new Error('Không thể kiểm tra sức khỏe AI');
     return res.json();
   },
 
-  // Workspaces
-  async getWorkspaces(): Promise<Workspace[]> {
-    const res = await fetch(`${API_BASE}/workspaces`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
+  // 2. MCP Status
+  async getMcpStatus(): Promise<McpStatus> {
+    const res = await fetch(`${API_BASE}/mcp/status`);
+    if (!res.ok) throw new Error('Không thể kiểm tra máy chủ MCP');
     return res.json();
   },
 
-  async createWorkspace(name: string, description?: string): Promise<Workspace> {
-    const res = await fetch(`${API_BASE}/workspaces`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ name, description }),
-    });
-    if (!res.ok) throw new Error('Không thể tạo workspace');
-    return res.json();
-  },
-
-  // Document Sources & Upload
-  async getSources(workspaceId: string): Promise<DocumentSource[]> {
-    const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/sources`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) return [];
-    return res.json();
-  },
-
-  async uploadSource(workspaceId: string, file: File): Promise<DocumentSource> {
+  // 3. RAG Upload & Query
+  async uploadDocument(file: File, workspaceId: string = 'default') {
     const formData = new FormData();
     formData.append('file', file);
-    const token = localStorage.getItem('vietbiz_token');
-    const headers: HeadersInit = {};
-    if (token) headers['Authorization'] = `Bearer ${token}`;
+    formData.append('workspace_id', workspaceId);
 
-    const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/sources/upload`, {
+    const res = await fetch(`${API_BASE}/rag/upload`, {
       method: 'POST',
-      headers,
       body: formData,
     });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.detail || 'Lỗi tải tài liệu');
+      throw new Error(err.detail || 'Lỗi tải tệp lên');
     }
     return res.json();
   },
 
-  // Copilot Chat & RAG
-  async sendMessage(workspaceId: string, conversationId: string | null, message: string): Promise<Message> {
-    const res = await fetch(`${API_BASE}/workspaces/${workspaceId}/chat`, {
+  async queryRag(query: string, workspaceId: string = 'default', topK: number = 5): Promise<RAGQueryResponse> {
+    const res = await fetch(`${API_BASE}/rag/query`, {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        conversation_id: conversationId,
-        message,
-      }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, workspace_id: workspaceId, top_k: topK }),
     });
     if (!res.ok) {
       const err = await res.json();
-      throw new Error(err.detail || 'Lỗi gửi tin nhắn');
+      throw new Error(err.detail || 'Lỗi truy vấn RAG');
     }
     return res.json();
   },
 
-  // Quote Extraction & Review
-  async extractQuote(text: string): Promise<ExtractedQuote> {
+  // 4. Quotes
+  async extractQuote(rawText: string, documentName: string = 'bao_gia.txt'): Promise<QuoteExtractionResponse> {
     const res = await fetch(`${API_BASE}/quotes/extract`, {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ raw_text: text }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw_text: rawText, document_name: documentName }),
     });
     if (!res.ok) throw new Error('Lỗi trích xuất báo giá');
     return res.json();
   },
 
-  // MORPHOS Financial Simulation
-  async evaluateMorphos(payload: {
-    unit_price_vnd: number;
-    order_quantity: number;
-    selling_price_vnd: number;
-    lead_time_days: number;
-    daily_demand: number;
-    payment_terms: string;
-    operating_cash_vnd: number;
-    quote_confirmed: boolean;
-  }): Promise<MorphosResult> {
+  async crossValidateQuote(
+    quantity: number,
+    unitPriceVnd: number,
+    schedule: Array<{ amount_vnd: number }>
+  ): Promise<QuoteCrossCheckResult> {
+    const params = new URLSearchParams({
+      quantity: quantity.toString(),
+      unit_price_vnd: unitPriceVnd.toString(),
+      payment_schedule_json: JSON.stringify(schedule),
+    });
+    const res = await fetch(`${API_BASE}/quotes/cross-validate?${params.toString()}`, {
+      method: 'POST',
+    });
+    if (!res.ok) throw new Error('Lỗi kiểm tra chéo báo giá');
+    return res.json();
+  },
+
+  // 5. Niche Screener
+  async scoreNiche(candidate: NicheCandidateInput): Promise<NicheScoreResponse> {
+    const res = await fetch(`${API_BASE}/niche/score`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(candidate),
+    });
+    if (!res.ok) throw new Error('Lỗi chấm điểm ngách');
+    return res.json();
+  },
+
+  // 6. MORPHOS
+  async evaluateMorphos(plan: any): Promise<MorphosEvaluationResponse> {
     const res = await fetch(`${API_BASE}/morphos/evaluate`, {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
     });
-    if (!res.ok) throw new Error('Lỗi mô phỏng tài chính');
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Lỗi chạy mô phỏng MORPHOS');
+    }
     return res.json();
   },
 
-  // System & Provider Status
-  async getProviderStatus(): Promise<ProviderStatus> {
-    const res = await fetch(`${API_BASE}/provider/status`, {
-      headers: getAuthHeaders(),
-    });
-    return res.json();
-  },
-
-  async verifyProvider(): Promise<{ success: boolean; message: string; latency_ms?: number }> {
-    const res = await fetch(`${API_BASE}/provider/verify`, {
+  async getCounterfactual(plan: any): Promise<CounterfactualResult> {
+    const res = await fetch(`${API_BASE}/morphos/counterfactual`, {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
     });
-    return res.json();
-  },
-
-  async getMcpStatus(): Promise<McpStatus> {
-    const res = await fetch(`${API_BASE}/mcp/status`, {
-      headers: getAuthHeaders(),
-    });
-    return res.json();
-  },
-
-  // Charts
-  async getEcommerceGrowthChart(): Promise<ChartPayload> {
-    const res = await fetch(`${API_BASE}/analytics/charts/ecommerce-growth`);
+    if (!res.ok) throw new Error('Lỗi tính đòn bẩy phản thực');
     return res.json();
   },
 };

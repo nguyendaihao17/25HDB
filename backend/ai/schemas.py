@@ -1,0 +1,279 @@
+"""
+backend/ai/schemas.py — Pydantic v2 Models cho toàn bộ giao diện API của VIETBIZ GENESIS.
+"""
+
+from enum import Enum
+from typing import Dict, List, Optional, Any
+from pydantic import BaseModel, Field
+
+
+# ============================================================================
+# 1. TRẠNG THÁI HỆ THỐNG & NHÀ CUNG CẤP AI
+# ============================================================================
+
+class HealthState(str, Enum):
+    """Đúng 4 trạng thái kết nối Gemini theo đặc tả."""
+    UNCONFIGURED = "UNCONFIGURED"
+    KEY_CONFIGURED_UNVERIFIED = "KEY_CONFIGURED_UNVERIFIED"
+    CONNECTION_VERIFIED = "CONNECTION_VERIFIED"
+    CONNECTION_ERROR = "CONNECTION_ERROR"
+
+
+class SystemHealthResponse(BaseModel):
+    state: HealthState
+    model_id: str
+    embedding_model_id: str
+    key_masked: str
+    message: str
+    error_detail: Optional[str] = None
+
+
+# ============================================================================
+# 2. DATA HUB & BẰNG CHỨNG THỊ TRƯỜNG
+# ============================================================================
+
+class DataLabel(str, Enum):
+    ACTUAL = "actual"
+    ASSUMPTION = "assumption"
+    SYNTHETIC = "synthetic"
+    AI_DERIVED = "ai_derived"
+
+
+class EvidenceCitation(BaseModel):
+    source_id: str
+    title: str
+    url: str
+    access_date: str
+    snippet: str
+    claim_supported: str
+
+
+# ============================================================================
+# 3. RAG — Truy xuất Tăng cường Sinh (Retrieval-Augmented Generation)
+# ============================================================================
+
+class RAGUploadResponse(BaseModel):
+    document_id: str
+    workspace_id: str
+    filename: str
+    chunks_created: int
+    page_count: int
+    char_count: int
+    embedding_model: str
+    disclaimer: str
+
+
+class RAGChunkMatch(BaseModel):
+    chunk_id: str
+    document_id: str
+    filename: str
+    page_number: int
+    content: str
+    bm25_rank: Optional[int] = None
+    vector_rank: Optional[int] = None
+    rrf_score: float
+
+
+class RAGQueryRequest(BaseModel):
+    query: str
+    workspace_id: str = "default"
+    top_k: int = 5
+
+
+class RAGQueryResponse(BaseModel):
+    query: str
+    workspace_id: str
+    chunks: List[RAGChunkMatch]
+    synthesis: str
+    data_status: str
+    citations: List[EvidenceCitation]
+    model_id: str
+
+
+# ============================================================================
+# 4. TRÍCH XUẤT BÁO GIÁ (HUMAN-IN-THE-LOOP)
+# ============================================================================
+
+class ExtractedField(BaseModel):
+    field_name: str
+    value: Any
+    source_snippet: str = ""
+    confirmed: bool = False
+    required: bool = True
+
+
+class QuoteCrossCheckResult(BaseModel):
+    is_consistent: bool
+    expected_total_vnd: Optional[int] = None
+    actual_scheduled_sum_vnd: Optional[int] = None
+    discrepancy_vnd: Optional[int] = None
+    detail: str
+
+
+class QuoteExtractionRequest(BaseModel):
+    workspace_id: str = "default"
+    raw_text: str
+    document_name: str = "bao_gia.txt"
+
+
+class QuoteExtractionResponse(BaseModel):
+    document_name: str
+    security_warnings: List[str] = []
+    fields: Dict[str, ExtractedField]
+    missing_required_fields: List[str]
+    cross_check: Optional[QuoteCrossCheckResult] = None
+    disclaimer: str = (
+        "Mọi trường trích xuất từ AI chỉ là ĐỀ XUẤT (confirmed=False). "
+        "Người dùng bắt buộc phải xác nhận từng trường trước khi đưa vào tính toán MORPHOS."
+    )
+
+
+# ============================================================================
+# 5. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ
+# ============================================================================
+
+class NicheCandidateInput(BaseModel):
+    sku: str
+    name: str
+    category: str
+    region: str
+    moq: Optional[int] = None
+    unit_price_vnd: Optional[int] = None
+    working_capital_vnd: Optional[int] = None
+    industry_growth_positive: Optional[bool] = None
+    search_trend_non_declining: Optional[bool] = None
+    competitor_count: Optional[int] = None
+    competitor_threshold_defined: bool = False
+    has_supply_source: Optional[bool] = None
+    has_sales_channel: Optional[bool] = None
+    evidence_sources: List[str] = []
+
+
+class NicheScoreResponse(BaseModel):
+    sku: str
+    name: str
+    category: str
+    region: str
+    scores: Dict[str, Optional[int]]
+    explanations: Dict[str, str]
+    capital_tie_up_ratio: Optional[float] = None
+    all_four_criteria_complete: bool
+    total_score_out_of_12: Optional[int] = None
+    weighted_score: Optional[float] = None
+    missing_fields: List[str]
+    evidence_sources: List[str]
+    transfer_payload_to_morphos: Dict[str, str]
+
+
+# ============================================================================
+# 6. ĐỘNG CƠ MORPHOS: CHÂN LÝ TÀI CHÍNH XÁC ĐỊNH (VND NGUYÊN ĐỒNG)
+# ============================================================================
+
+class MorphosStatus(str, Enum):
+    DATA_INCOMPLETE = "DATA_INCOMPLETE"
+    REJECTED = "REJECTED"
+    CONDITIONAL = "CONDITIONAL"
+
+
+class PriceTier(BaseModel):
+    min_qty: int
+    max_qty: Optional[int] = None
+    unit_price_vnd: int
+
+
+class PaymentScheduleItem(BaseModel):
+    day: int
+    amount_vnd: int
+    label: str
+
+
+class ExpectedInflowItem(BaseModel):
+    day: int
+    amount_vnd: int
+    label: str
+    is_uncertain: bool = False
+
+
+class MorphosEvaluationRequest(BaseModel):
+    workspace_id: str = "default"
+    sku: str = ""
+    product_name: str = ""
+    quantity: Optional[int] = None
+    unit: str = "hộp"
+    moq: Optional[int] = None
+    base_unit_price_vnd: Optional[int] = None
+    price_tiers: List[PriceTier] = []
+    quote_valid_until_day: Optional[int] = None
+    acceptance_day: int = 0
+    initial_cash_vnd: Optional[int] = None
+    min_reserve_vnd: int = 0
+    payment_schedule: List[PaymentScheduleItem] = []
+    expected_inflows: List[ExpectedInflowItem] = []
+    inflow_realization_rate: float = 1.0
+    inflow_delay_days: int = 0
+    shipping_fee_vnd: Optional[int] = None
+    tax_vnd: Optional[int] = None
+    other_cost_vnd: Optional[int] = None
+    # Trạng thái xác nhận của con người (Bắt buộc)
+    all_required_fields_confirmed: bool = True
+    unconfirmed_field_names: List[str] = []
+    # So sánh chi phí vốn ngầm
+    spot_total_price_vnd: Optional[int] = None
+    spot_payment_day: int = 0
+    short_term_loan_rate_annual: float = 0.15
+
+
+class CashflowDaySnapshot(BaseModel):
+    day: int
+    opening_balance_vnd: int
+    total_outflow_vnd: int
+    total_inflow_vnd: int
+    closing_balance_vnd: int
+    outflow_details: List[str]
+    inflow_details: List[str]
+    is_negative: bool
+
+
+class NegativeMilestone(BaseModel):
+    day: int
+    negative_balance_vnd: int
+    shortfall_vnd: int
+    cause: str
+
+
+class ImplicitCapitalAnalysis(BaseModel):
+    trade_credit_implied_annual_rate_pct: float
+    bank_annual_rate_pct: float
+    deferred_is_more_expensive_than_bank: bool
+    summary: str
+
+
+class MorphosEvaluationResponse(BaseModel):
+    status: MorphosStatus
+    sku: str
+    product_name: str
+    missing_fields: List[str] = []
+    violations: List[str] = []
+    conditional_notes: List[str] = []
+    merchandise_subtotal_vnd: Optional[int] = None
+    total_scheduled_payment_vnd: Optional[int] = None
+    cashflow_timeline: List[CashflowDaySnapshot] = []
+    negative_milestones: List[NegativeMilestone] = []
+    implicit_capital_analysis: Optional[ImplicitCapitalAnalysis] = None
+    disclaimer: str = (
+        "Kết quả do Động cơ toán học MORPHOS tính toán trên đơn vị VND nguyên đồng. "
+        "Tuyệt đối không có trạng thái AI 'đã phê duyệt' hay 'chắc chắn thành công'."
+    )
+
+
+# ============================================================================
+# 7. BỘ GIẢI PHẢN THỰC (COUNTERFACTUAL SOLVER)
+# ============================================================================
+
+class CounterfactualResult(BaseModel):
+    """Kết quả 4 đòn bẩy điều chỉnh khi MORPHOS trả về REJECTED hoặc CONDITIONAL."""
+    max_day0_payment_vnd: Optional[int] = None
+    earliest_safe_batch2_day: Optional[int] = None
+    min_required_inflow_vnd: Optional[int] = None
+    max_affordable_qty: Optional[int] = None
+    notes: List[str] = []
