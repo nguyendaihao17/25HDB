@@ -4,3 +4,6 @@ __pycache__/
 *.db
 .env
 .pytest_cache/
+frontend/node_modules/
+frontend/dist/
+*.log

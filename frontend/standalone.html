@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VIETBIZ GENESIS — Trợ lý Phân tích Cơ hội Kinh doanh TMĐT (Gemini-First)</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    .badge-unconfigured { background-color: #f3f4f6; color: #4b5563; border: 1px solid #d1d5db; }
+    .badge-verified { background-color: #def7ec; color: #03543f; border: 1px solid #84e1bc; }
+    .badge-rate_limited { background-color: #feecdc; color: #9a3412; border: 1px solid #fbd5c0; }
+    .badge-conditional { background-color: #e1effe; color: #1e429f; border: 1px solid #b4c6fc; }
+    .badge-rejected { background-color: #fde8e8; color: #9b1c1c; border: 1px solid #f8b4b4; }
+    .badge-incomplete { background-color: #fef08a; color: #854d0e; border: 1px solid #fde047; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- TOP HEADER -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between items-center h-16">
+        <!-- Logo & Title -->
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-xl shadow">
+            VB
+          </div>
+          <div>
+            <div class="flex items-center space-x-2">
+              <span class="font-bold text-lg text-slate-900 tracking-tight">VIETBIZ GENESIS</span>
+              <span class="px-2 py-0.5 text-xs font-semibold rounded bg-indigo-100 text-indigo-700">v0.2 Gemini-First</span>
+            </div>
+            <p class="text-xs text-slate-500">Trợ lý phân tích cơ hội kinh doanh TMĐT • Nhóm 25HDB (HCMUTE)</p>
+          </div>
+        </div>
+
+        <!-- Live Status Indicators -->
+        <div class="flex items-center space-x-4">
+          <!-- Gemini Status Badge -->
+          <div class="flex items-center space-x-2">
+            <span class="text-xs text-slate-500 font-medium">Gemini API:</span>
+            <span id="gemini-status-badge" class="px-2.5 py-1 text-xs font-semibold rounded-full badge-unconfigured flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-slate-400 animate-pulse"></span>
+              <span id="gemini-status-text">Đang kiểm tra...</span>
+            </span>
+          </div>
+
+          <!-- Spending Cap Badge -->
+          <div class="hidden sm:flex items-center space-x-1.5 px-3 py-1 bg-slate-100 rounded-lg text-xs text-slate-600">
+            <span>Ngân sách:</span>
+            <span id="spending-text" class="font-semibold text-slate-900">$0.00 / $10.00</span>
+          </div>
+
+          <!-- Probe Button -->
+          <button onclick="probeGeminiConnection()" class="px-3 py-1.5 text-xs font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg transition border border-indigo-200">
+            Kiểm tra kết nối
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex space-x-8 -mb-px overflow-x-auto text-sm font-medium">
+        <button onclick="switchTab('overview')" id="tab-btn-overview" class="py-3 px-1 border-b-2 border-indigo-600 text-indigo-600 font-semibold whitespace-nowrap">
+          1. Tổng quan & Trạng thái
+        </button>
+        <button onclick="switchTab('datahub')" id="tab-btn-datahub" class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 whitespace-nowrap">
+          2. Kho Dữ liệu & RAG
+        </button>
+        <button onclick="switchTab('copilot')" id="tab-btn-copilot" class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 whitespace-nowrap">
+          3. Nghiên cứu & Trợ lý Copilot
+        </button>
+        <button onclick="switchTab('morphos')" id="tab-btn-morphos" class="py-3 px-1 border-b-2 border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 whitespace-nowrap">
+          4. Báo giá & Động cơ MORPHOS
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- MAIN CONTAINER -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full">
+
+    <!-- ===================================================================== -->
+    <!-- TAB 1: TỔNG QUAN & TRẠNG THÁI HỆ THỐNG -->
+    <!-- ===================================================================== -->
+    <section id="tab-content-overview" class="space-y-6">
+      <!-- Invariant Banner -->
+      <div class="bg-gradient-to-r from-indigo-900 to-slate-900 rounded-2xl p-6 text-white shadow-lg">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-2">
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
+              Nguyên tắc Bất biến Cốt lõi
+            </span>
+            <h1 class="text-2xl font-bold tracking-tight">"AI đọc và truy xuất • Mã nguồn thực hiện phép tính • Người dùng xác nhận"</h1>
+            <p class="text-sm text-slate-300 max-w-3xl leading-relaxed">
+              VIETBIZ GENESIS hỗ trợ doanh nghiệp TMĐT Việt Nam tìm cơ hội kinh doanh có nguồn dẫn, kiểm tra báo giá và dòng tiền khả thi. 
+              <strong>AI tuyệt đối không phê duyệt số tiền, không tự đặt hàng, không chuyển tiền hay vay vốn.</strong>
+            </p>
+          </div>
+          <div class="bg-white/10 backdrop-blur rounded-xl p-4 border border-white/10 text-xs space-y-1.5 shrink-0">
+            <div class="text-indigo-200 font-semibold">Giới hạn mô hình hiện tại:</div>
+            <div>• Tối đa: <strong>1 SKU</strong></div>
+            <div>• Doanh nghiệp: <strong>2–6 DN</strong></div>
+            <div>• Nhà cung cấp: <strong>1 NCC / phương án</strong></div>
+            <div>• Tiền tệ: <strong>VND nguyên đồng</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- System Health & Contracts Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- Card 1: Trạng thái Gemini API -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-slate-800 text-sm">Cổng AI Gemini (Backend)</h2>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono" id="card-model-id">gemini-3.8-flash</span>
+          </div>
+          <p class="text-xs text-slate-500">Mọi lượt gọi API đều thực hiện từ server; browser không nắm giữ key.</p>
+          <div class="pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+            <div class="flex justify-between">
+              <span>Key (Che mờ):</span>
+              <span class="font-mono font-medium text-slate-800" id="card-key-masked">Đang đọc...</span>
+            </div>
+            <div class="flex justify-between">
+              <span>Embedding model:</span>
+              <span class="font-mono font-medium text-slate-800" id="card-embedding-model">text-embedding-004</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: Hạn mức Ngân sách -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-slate-800 text-sm">Hạn mức Ngân sách (Spending Cap)</h2>
+            <span class="text-xs px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-medium">Bảo vệ chi phí</span>
+          </div>
+          <p class="text-xs text-slate-500">Khống chế chi phí tối đa theo Workspace. Tự động ngắt khi chạm ngưỡng.</p>
+          <div class="pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+            <div class="flex justify-between">
+              <span>Đã chi tiêu tháng này:</span>
+              <span class="font-semibold text-slate-900" id="card-spent-val">$0.0000 USD</span>
+            </div>
+            <div class="flex justify-between">
+              <span>Hạn mức trần (Hard Cap):</span>
+              <span class="font-semibold text-indigo-600" id="card-cap-val">$10.00 USD</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: Trạng thái MCP -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold text-slate-800 text-sm">Model Context Protocol (MCP)</h2>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium" id="card-mcp-badge">Kiểm tra...</span>
+          </div>
+          <p class="text-xs text-slate-500">Kết nối công cụ ngoài theo chuẩn MCP. Chỉ chấp nhận công cụ chỉ đọc trong Allowlist.</p>
+          <div class="pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+            <div class="flex justify-between">
+              <span>Trạng thái:</span>
+              <span class="font-medium text-slate-800" id="card-mcp-status">MCP chưa kết nối</span>
+            </div>
+            <div class="flex justify-between">
+              <span>Công cụ cho phép:</span>
+              <span class="text-slate-500">search_workspace_data</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Macro Chart Preview -->
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="font-bold text-base text-slate-900" id="macro-chart-title">Quy mô Doanh thu TMĐT B2C Việt Nam (2021–2025)</h2>
+            <p class="text-xs text-slate-500" id="macro-chart-source">Nguồn: Bộ Công Thương / Sách trắng TMĐT</p>
+          </div>
+          <span class="text-xs px-2.5 py-1 bg-emerald-50 text-emerald-700 font-semibold rounded-lg border border-emerald-200">
+            Dữ liệu Xác định từ Backend
+          </span>
+        </div>
+        <div class="h-64 w-full">
+          <canvas id="macroGrowthChart"></canvas>
+        </div>
+        <div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg border border-slate-100" id="macro-chart-desc">
+          Đang nạp dữ liệu phân tích...
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 2: KHO DỮ LIỆU & RAG UPLOAD -->
+    <!-- ===================================================================== -->
+    <section id="tab-content-datahub" class="hidden space-y-6">
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <h2 class="font-bold text-lg text-slate-900">Nạp Tài liệu Doanh nghiệp & Lập chỉ mục RAG</h2>
+        <p class="text-xs text-slate-500">
+          Hỗ trợ tải lên tệp văn bản <strong>(.txt, .md)</strong>, bảng tính <strong>(.csv)</strong> và tài liệu <strong>PDF có lớp chữ (.pdf)</strong>. 
+          <span class="text-amber-600 font-medium">*Lưu ý: PDF scan/ảnh chưa được hỗ trợ OCR trong phiên bản này.</span>
+        </p>
+
+        <!-- Upload Form -->
+        <div class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-indigo-500 transition bg-slate-50/50">
+          <input type="file" id="file-input" class="hidden" accept=".txt,.md,.csv,.pdf" onchange="handleFileSelected(event)">
+          <div class="space-y-2">
+            <svg class="mx-auto h-10 w-10 text-slate-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+              <path d="M28 8H12a4 4 0 00-4 4v24a4 4 0 004 4h24a4 4 0 004-4V20L28 8z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M28 8v12h12M18 28l6-6 6 6M24 22v14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div class="text-sm text-slate-600">
+              <label for="file-input" class="cursor-pointer font-semibold text-indigo-600 hover:text-indigo-500">
+                Nhấp để chọn tệp
+              </label>
+              <span> hoặc kéo thả tệp vào đây</span>
+            </div>
+            <p class="text-xs text-slate-400">TXT, CSV, PDF (Tối đa 10MB)</p>
+          </div>
+        </div>
+
+        <!-- Upload Progress & Status -->
+        <div id="upload-status-box" class="hidden p-4 rounded-lg text-xs space-y-1"></div>
+      </div>
+
+      <!-- Document List & Search Chunks -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Col 1: Danh sách tài liệu đã tải lên -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-slate-800">Tài liệu đã Lập Chỉ mục trong Workspace</h3>
+            <button onclick="loadDocumentList()" class="text-xs text-indigo-600 hover:underline">Làm mới</button>
+          </div>
+          <div id="doc-list-container" class="space-y-2 text-xs text-slate-600 max-h-80 overflow-y-auto">
+            <div class="p-4 text-center text-slate-400">Đang tải danh sách tài liệu...</div>
+          </div>
+        </div>
+
+        <!-- Col 2: Tra cứu Nhanh Chunks (RAG Search) -->
+        <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <h3 class="font-bold text-sm text-slate-800">Tra cứu Đoạn Bằng chứng (RAG Chunks)</h3>
+          <div class="flex gap-2">
+            <input type="text" id="rag-search-input" placeholder="Nhập từ khóa (hỗ trợ tiếng Việt có dấu/không dấu)..." class="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <button onclick="searchRAGChunks()" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-medium hover:bg-indigo-700 transition">
+              Tìm kiếm
+            </button>
+          </div>
+          <div id="rag-chunks-results" class="space-y-2 text-xs max-h-80 overflow-y-auto">
+            <div class="p-4 text-center text-slate-400">Nhập từ khóa để tra cứu các đoạn văn bản tương đồng.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 3: NGHIÊN CỨU THỊ TRƯỜNG & COPILOT -->
+    <!-- ===================================================================== -->
+    <section id="tab-content-copilot" class="hidden space-y-6">
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 class="font-bold text-lg text-slate-900">Trợ lý Nghiên cứu Cơ hội & Hỏi đáp có Nguồn dẫn</h2>
+            <p class="text-xs text-slate-500">Truy xuất ngữ nghĩa từ tài liệu đã nạp kết hợp đối chiếu dữ liệu ngành.</p>
+          </div>
+          <!-- Web Grounding Toggle -->
+          <div class="flex items-center space-x-2 bg-slate-50 p-2 rounded-lg border border-slate-200">
+            <input type="checkbox" id="web-grounding-toggle" class="rounded text-indigo-600 focus:ring-indigo-500 h-4 w-4">
+            <label for="web-grounding-toggle" class="text-xs font-medium text-slate-700 cursor-pointer">
+              Bật Google Search Grounding (Web ngoài)
+            </label>
+          </div>
+        </div>
+
+        <!-- Preset Prompt Buttons -->
+        <div class="flex flex-wrap gap-2 text-xs">
+          <span class="text-slate-500 py-1 font-medium">Gợi ý câu hỏi:</span>
+          <button onclick="askPreset('Thị trường hộp bao bì carton đóng gói TMĐT Việt Nam năm 2025 có tiềm năng không?')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700 transition">
+            1. Quy mô thị trường bao bì carton TMĐT?
+          </button>
+          <button onclick="askPreset('Rủi ro chiếm dụng vốn và độ trễ công nợ sàn TMĐT ảnh hưởng thế nào đến dòng tiền?')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700 transition">
+            2. Rủi ro dòng tiền & độ trễ công nợ sàn?
+          </button>
+          <button onclick="askPreset('Giá bán và MOQ một lô thùng carton thông thường là bao nhiêu?')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700 transition">
+            3. Tham chiếu đơn giá & MOQ thùng carton?
+          </button>
+        </div>
+
+        <!-- Chat Input -->
+        <div class="flex gap-2">
+          <textarea id="copilot-input" rows="2" placeholder="Nhập câu hỏi phân tích cơ hội kinh doanh hoặc tra cứu dữ liệu..." class="flex-1 p-3 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+          <button onclick="sendCopilotQuestion()" id="copilot-send-btn" class="px-5 bg-indigo-600 text-white rounded-lg text-xs font-medium hover:bg-indigo-700 transition flex items-center justify-center shrink-0">
+            Gửi câu hỏi
+          </button>
+        </div>
+      </div>
+
+      <!-- Copilot Response Area (5-step structured view) -->
+      <div id="copilot-response-container" class="hidden bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div class="flex items-center space-x-2">
+            <span class="font-bold text-sm text-slate-900">Phản hồi Phân tích VIETBIZ GENESIS</span>
+            <span id="response-status-badge" class="px-2.5 py-0.5 rounded text-xs font-bold badge-incomplete">DATA_INCOMPLETE</span>
+          </div>
+          <span class="text-xs text-slate-400" id="response-model-used">Model: gemini-3.8-flash</span>
+        </div>
+
+        <!-- Markdown Structured Text -->
+        <div id="response-content" class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap font-sans bg-slate-50 p-4 rounded-lg border border-slate-100">
+        </div>
+
+        <!-- Citation Cards -->
+        <div id="response-citations-box" class="space-y-2">
+          <h4 class="text-xs font-bold text-slate-800 uppercase tracking-wider">Thẻ Bằng chứng & Trích dẫn Nguồn Thực tế:</h4>
+          <div id="response-citations-list" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- TAB 4: BÁO GIÁ & ĐỘNG CƠ DÒNG TIỀN MORPHOS -->
+    <!-- ===================================================================== -->
+    <section id="tab-content-morphos" class="hidden space-y-6">
+      <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-bold text-lg text-slate-900">Soát xét Báo giá & Động cơ Tài chính MORPHOS</h2>
+            <p class="text-xs text-slate-500">Mọi trường do AI trích xuất chỉ là đề xuất (confirmed=False). Người dùng phải soát xét trước khi tính toán.</p>
+          </div>
+          <button onclick="loadSampleQuote()" class="px-3 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition font-medium">
+            Nạp mẫu Báo giá Mục 4.4 (1.000 hộp)
+          </button>
+        </div>
+
+        <!-- Quote Input Textarea -->
+        <div class="space-y-2">
+          <label class="text-xs font-semibold text-slate-700">Dán văn bản báo giá hoặc hợp đồng từ nhà cung cấp:</label>
+          <textarea id="quote-raw-input" rows="5" class="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none" placeholder="Dán văn bản báo giá..."></textarea>
+        </div>
+
+        <button onclick="extractQuoteFields()" id="quote-extract-btn" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-xs font-medium hover:bg-indigo-700 transition">
+          1. AI Đọc & Đề xuất Trường Báo giá
+        </button>
+
+        <!-- Security Warning Box -->
+        <div id="quote-security-box" class="hidden p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700"></div>
+      </div>
+
+      <!-- Extracted Fields Review Panel (Human-in-the-loop) -->
+      <div id="quote-review-panel" class="hidden bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="font-bold text-sm text-slate-900">2. Soát xét Thủ công Từng Trường (Human-in-the-loop)</h3>
+            <p class="text-xs text-slate-500">Đối chiếu từng trường với đoạn trích nguồn trước khi xác nhận.</p>
+          </div>
+          <button onclick="confirmAllFields()" class="text-xs text-indigo-600 hover:underline font-semibold">
+            Xác nhận nhanh tất cả
+          </button>
+        </div>
+
+        <!-- Field Rows -->
+        <div id="fields-review-list" class="space-y-3 text-xs">
+        </div>
+
+        <!-- Financial Inputs for MORPHOS -->
+        <div class="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Tiền mặt sẵn có ban đầu (VND):</label>
+            <input type="number" id="initial-cash-input" value="80000000" class="w-full p-2 border border-slate-300 rounded text-xs">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Dự trữ tiền mặt tối thiểu (VND):</label>
+            <input type="number" id="min-reserve-input" value="10000000" class="w-full p-2 border border-slate-300 rounded text-xs">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Ngày quyết định duyệt (Ngày):</label>
+            <input type="number" id="acceptance-day-input" value="0" class="w-full p-2 border border-slate-300 rounded text-xs">
+          </div>
+        </div>
+
+        <button onclick="runMorphosEvaluation()" id="morphos-run-btn" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold transition shadow">
+          3. Chạy Động cơ Tài chính Xác định MORPHOS (Chức năng B)
+        </button>
+      </div>
+
+      <!-- MORPHOS Results View -->
+      <div id="morphos-results-panel" class="hidden bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
+        <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div class="flex items-center space-x-3">
+            <h3 class="font-bold text-base text-slate-900">Kết quả Động cơ MORPHOS</h3>
+            <span id="morphos-status-badge" class="px-3 py-1 rounded-full text-xs font-bold badge-conditional">CONDITIONAL</span>
+          </div>
+          <span class="text-xs text-slate-500">Đơn vị: VND nguyên đồng (int)</span>
+        </div>
+
+        <!-- Metric highlights -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div class="p-4 bg-slate-50 rounded-lg border border-slate-100">
+            <span class="text-slate-500">Tổng giá trị đơn hàng:</span>
+            <div class="text-lg font-bold text-slate-900 mt-1" id="res-merchandise-subtotal">0 VND</div>
+          </div>
+          <div class="p-4 bg-slate-50 rounded-lg border border-slate-100">
+            <span class="text-slate-500">Tổng tiền theo lịch trả:</span>
+            <div class="text-lg font-bold text-slate-900 mt-1" id="res-scheduled-payment">0 VND</div>
+          </div>
+          <div class="p-4 bg-slate-50 rounded-lg border border-slate-100">
+            <span class="text-slate-500">Phân tích vốn ngầm:</span>
+            <div class="text-sm font-medium text-indigo-700 mt-1" id="res-implicit-capital">Chưa áp dụng</div>
+          </div>
+        </div>
+
+        <!-- Violations or Notes -->
+        <div id="morphos-notes-box" class="p-4 rounded-lg text-xs space-y-1"></div>
+
+        <!-- Cashflow Timeline Chart -->
+        <div class="space-y-2">
+          <h4 class="font-bold text-xs text-slate-800">Biểu đồ Diễn biến Dòng tiền (Quy tắc Chi trước - Thu sau cùng ngày):</h4>
+          <div class="h-60 w-full">
+            <canvas id="cashflowChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Cashflow Detail Table -->
+        <div class="space-y-2">
+          <h4 class="font-bold text-xs text-slate-800">Chi tiết Bảng Dòng tiền Số dư theo Ngày:</h4>
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+              <thead class="bg-slate-50 text-slate-600 font-semibold">
+                <tr>
+                  <th class="px-3 py-2 text-left">Mốc ngày</th>
+                  <th class="px-3 py-2 text-right">Số dư đầu ngày</th>
+                  <th class="px-3 py-2 text-right">Chi trong ngày</th>
+                  <th class="px-3 py-2 text-right">Thu trong ngày</th>
+                  <th class="px-3 py-2 text-right">Số dư cuối ngày</th>
+                  <th class="px-3 py-2 text-center">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="cashflow-table-body" class="divide-y divide-slate-100">
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="bg-white border-t border-slate-200 py-6 text-xs text-slate-500 text-center">
+    <div class="max-w-7xl mx-auto px-4 space-y-1">
+      <p>VIETBIZ GENESIS — Sản phẩm Nghiên cứu & Ứng dụng AI Hỗ trợ Ra Quyết định Kinh tế.</p>
+      <p>Nhóm 25HDB — Cuộc thi AI in Economics 2026 (HCMUTE). Tuân thủ NIST AI 600-1 & Nghị định 13/2023/NĐ-CP.</p>
+    </div>
+  </footer>
+
+  <!-- APPLICATION JAVASCRIPT LOGIC -->
+  <script>
+    // State
+    let currentWorkspace = 'default_workspace';
+    let macroChartInstance = null;
+    let cashflowChartInstance = null;
+    let extractedQuoteState = null;
+
+    // Switch Tabs
+    function switchTab(tabName) {
+      const tabs = ['overview', 'datahub', 'copilot', 'morphos'];
+      tabs.forEach(t => {
+        document.getElementById(`tab-content-${t}`).classList.add('hidden');
+        const btn = document.getElementById(`tab-btn-${t}`);
+        btn.classList.remove('border-indigo-600', 'text-indigo-600', 'font-semibold');
+        btn.classList.add('border-transparent', 'text-slate-500');
+      });
+
+      document.getElementById(`tab-content-${tabName}`).classList.remove('hidden');
+      const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+      activeBtn.classList.remove('border-transparent', 'text-slate-500');
+      activeBtn.classList.add('border-indigo-600', 'text-indigo-600', 'font-semibold');
+
+      if (tabName === 'datahub') {
+        loadDocumentList();
+      }
+    }
+
+    // Health Status Check
+    async function checkHealth() {
+      try {
+        const resp = await fetch('/api/v1/health');
+        if (resp.ok) {
+          const data = await resp.json();
+          const badge = document.getElementById('gemini-status-badge');
+          const txt = document.getElementById('gemini-status-text');
+          
+          badge.className = 'px-2.5 py-1 text-xs font-semibold rounded-full flex items-center gap-1.5 ';
+          if (data.gemini_provider_status === 'verified') {
+            badge.classList.add('badge-verified');
+            txt.innerText = 'Đã xác thực (Verified)';
+          } else if (data.gemini_provider_status === 'rate_limited') {
+            badge.classList.add('badge-rate_limited');
+            txt.innerText = 'Hết Quota (429 Rate Limited)';
+          } else if (data.gemini_provider_status === 'configured') {
+            badge.classList.add('badge-conditional');
+            txt.innerText = 'Đã cấu hình key';
+          } else {
+            badge.classList.add('badge-unconfigured');
+            txt.innerText = 'Chưa cấu hình API Key';
+          }
+
+          document.getElementById('spending-text').innerText = `$${data.current_spent_usd.toFixed(4)} / $${data.spending_cap_usd.toFixed(2)}`;
+          document.getElementById('card-model-id').innerText = data.model_id;
+          document.getElementById('card-key-masked').innerText = data.key_masked;
+          document.getElementById('card-embedding-model').innerText = data.embedding_model_id;
+          document.getElementById('card-spent-val').innerText = `$${data.current_spent_usd.toFixed(4)} USD`;
+          document.getElementById('card-cap-val').innerText = `$${data.spending_cap_usd.toFixed(2)} USD`;
+          document.getElementById('card-mcp-status').innerText = data.mcp_status;
+          document.getElementById('card-mcp-badge').innerText = data.mcp_status === 'MCP chưa kết nối' ? 'Offline' : 'Connected';
+        }
+      } catch (err) {
+        console.error('Lỗi khi gọi /health:', err);
+      }
+    }
+
+    // Probe Gemini
+    async function probeGeminiConnection() {
+      alert('Đang gửi probe kiểm tra kết nối và hạn mức quota tới Google Gemini API...');
+      try {
+        const resp = await fetch('/api/v1/health/verify-gemini', { method: 'POST' });
+        const res = await resp.json();
+        alert(`Kết quả kiểm tra: ${res.message} (Trạng thái: ${res.status})`);
+        checkHealth();
+      } catch (e) {
+        alert('Lỗi kiểm tra: ' + e.message);
+      }
+    }
+
+    // Load Macro Chart
+    async function loadMacroChart() {
+      try {
+        const resp = await fetch('/api/v1/analytics/charts/ecommerce-growth');
+        if (resp.ok) {
+          const chartData = await resp.json();
+          document.getElementById('macro-chart-title').innerText = chartData.title;
+          document.getElementById('macro-chart-source').innerText = `Nguồn: ${chartData.source_ref} (${chartData.period})`;
+          document.getElementById('macro-chart-desc').innerText = chartData.how_to_read;
+
+          const ctx = document.getElementById('macroGrowthChart').getContext('2d');
+          if (macroChartInstance) macroChartInstance.destroy();
+
+          macroChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: chartData.data_points.map(p => p.x),
+              datasets: [{
+                label: `Doanh thu TMĐT B2C (${chartData.unit})`,
+                data: chartData.data_points.map(p => p.y),
+                backgroundColor: 'rgba(79, 70, 229, 0.7)',
+                borderColor: 'rgba(79, 70, 229, 1)',
+                borderWidth: 1.5,
+                borderRadius: 6
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                y: { beginAtZero: true, title: { display: true, text: chartData.unit } },
+                x: { title: { display: true, text: chartData.x_axis_label } }
+              }
+            }
+          });
+        }
+      } catch (e) {
+        console.error('Lỗi tải biểu đồ vĩ mô:', e);
+      }
+    }
+
+    // Document Ingestion
+    async function handleFileSelected(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const statusBox = document.getElementById('upload-status-box');
+      statusBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-indigo-50 border border-indigo-200 text-indigo-700 block';
+      statusBox.innerHTML = `<div>Đang tải lên và chia đoạn tài liệu <strong>${file.name}</strong>...</div>`;
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('workspace_id', currentWorkspace);
+
+      try {
+        const resp = await fetch('/api/v1/documents/upload', {
+          method: 'POST',
+          body: formData,
+        });
+        const res = await resp.json();
+        if (resp.ok) {
+          statusBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-emerald-50 border border-emerald-200 text-emerald-800 block';
+          statusBox.innerHTML = `
+            <div class="font-bold">Đã nạp thành công: ${res.filename} (ID: ${res.document_id})</div>
+            <div>• Số đoạn (chunks): <strong>${res.chunks_created}</strong> đoạn | Trang: <strong>${res.page_count}</strong></div>
+            <div>• Model Embedding: <strong>${res.embedding_model}</strong></div>
+            <div>• Ghi chú: <em>${res.disclaimer}</em></div>
+          `;
+          loadDocumentList();
+        } else {
+          statusBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-red-50 border border-red-200 text-red-800 block';
+          statusBox.innerHTML = `<strong>Lỗi:</strong> ${res.detail || 'Không thể tải lên tệp'}`;
+        }
+      } catch (err) {
+        statusBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-red-50 border border-red-200 text-red-800 block';
+        statusBox.innerHTML = `<strong>Lỗi mạng:</strong> ${err.message}`;
+      }
+    }
+
+    // List Documents
+    async function loadDocumentList() {
+      const container = document.getElementById('doc-list-container');
+      try {
+        const resp = await fetch(`/api/v1/documents?workspace_id=${currentWorkspace}`);
+        const docs = await resp.json();
+        if (!docs || docs.length === 0) {
+          container.innerHTML = '<div class="p-4 text-center text-slate-400">Chưa có tài liệu nào trong workspace.</div>';
+          return;
+        }
+        container.innerHTML = docs.map(d => `
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-start justify-between gap-2">
+            <div>
+              <div class="font-semibold text-slate-900">${d.filename}</div>
+              <div class="text-[11px] text-slate-500">ID: ${d.document_id} • ${d.page_count} trang • ${d.char_count} ký tự</div>
+              <div class="text-[11px] text-indigo-600 mt-0.5">${d.ocr_disclaimer}</div>
+            </div>
+            <span class="px-2 py-0.5 uppercase text-[10px] font-bold rounded bg-slate-200 text-slate-700">${d.file_type}</span>
+          </div>
+        `).join('');
+      } catch (e) {
+        container.innerHTML = `<div class="p-4 text-center text-red-500">Lỗi khi tải danh sách: ${e.message}</div>`;
+      }
+    }
+
+    // Search Chunks
+    async function searchRAGChunks() {
+      const q = document.getElementById('rag-search-input').value.trim();
+      const container = document.getElementById('rag-chunks-results');
+      if (!q) return;
+
+      container.innerHTML = '<div class="p-4 text-center text-slate-400">Đang tìm kiếm đoạn văn bản...</div>';
+      try {
+        const resp = await fetch('/api/v1/rag/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: q, workspace_id: currentWorkspace, top_k: 4 })
+        });
+        const res = await resp.json();
+        if (!res.chunks_retrieved || res.chunks_retrieved.length === 0) {
+          container.innerHTML = '<div class="p-4 text-center text-slate-400">Không tìm thấy đoạn văn bản tương đồng trong workspace.</div>';
+          return;
+        }
+
+        container.innerHTML = res.chunks_retrieved.map(c => `
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-1">
+            <div class="flex justify-between items-center text-[11px]">
+              <span class="font-semibold text-slate-900">${c.filename} (${c.position_snippet})</span>
+              <span class="text-indigo-600 font-medium">Tương đồng: ${(c.similarity_score * 100).toFixed(1)}%</span>
+            </div>
+            <div class="text-slate-700 text-xs bg-white p-2 rounded border border-slate-100">${c.content}</div>
+          </div>
+        `).join('');
+      } catch (e) {
+        container.innerHTML = `<div class="p-4 text-center text-red-500">Lỗi: ${e.message}</div>`;
+      }
+    }
+
+    // Copilot
+    function askPreset(txt) {
+      document.getElementById('copilot-input').value = txt;
+      sendCopilotQuestion();
+    }
+
+    async function sendCopilotQuestion() {
+      const input = document.getElementById('copilot-input');
+      const question = input.value.trim();
+      if (!question) return;
+
+      const btn = document.getElementById('copilot-send-btn');
+      btn.disabled = true;
+      btn.innerText = 'Đang suy luận...';
+
+      const enableGrounding = document.getElementById('web-grounding-toggle').checked;
+      const respBox = document.getElementById('copilot-response-container');
+      respBox.classList.remove('hidden');
+
+      const contentBox = document.getElementById('response-content');
+      contentBox.innerText = 'VIETBIZ GENESIS đang truy xuất bằng chứng và tổng hợp câu trả lời theo cấu trúc 5 bước...';
+
+      try {
+        const resp = await fetch('/api/v1/rag/query', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: question,
+            workspace_id: currentWorkspace,
+            top_k: 4
+          })
+        });
+        const res = await resp.json();
+
+        // Status Badge
+        const stBadge = document.getElementById('response-status-badge');
+        stBadge.innerText = res.data_status;
+        stBadge.className = 'px-2.5 py-0.5 rounded text-xs font-bold ';
+        if (res.data_status === 'CONDITIONAL') stBadge.classList.add('badge-conditional');
+        else if (res.data_status === 'REJECTED') stBadge.classList.add('badge-rejected');
+        else stBadge.classList.add('badge-incomplete');
+
+        document.getElementById('response-model-used').innerText = `Engine / Model: ${res.model_id}`;
+        contentBox.innerText = res.answer;
+
+        // Render Citations
+        const citList = document.getElementById('response-citations-list');
+        if (res.citations && res.citations.length > 0) {
+          citList.innerHTML = res.citations.map(c => `
+            <div class="p-3 bg-white rounded-lg border border-slate-200 space-y-1 shadow-2xs">
+              <div class="font-semibold text-indigo-700 flex items-center justify-between">
+                <span>[${c.source_id}] ${c.title}</span>
+                <span class="text-[10px] text-slate-400">${c.access_date}</span>
+              </div>
+              <p class="text-slate-600 text-[11px]">"${c.snippet}"</p>
+              <div class="text-[10px] text-slate-400 truncate">${c.url}</div>
+            </div>
+          `).join('');
+        } else {
+          citList.innerHTML = '<div class="text-slate-400 p-2">Không có trích dẫn nguồn trực tiếp (DATA_INCOMPLETE).</div>';
+        }
+      } catch (e) {
+        contentBox.innerText = 'Lỗi kết nối: ' + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Gửi câu hỏi';
+      }
+    }
+
+    // Sample Quote
+    function loadSampleQuote() {
+      const sample = `CÔNG TY TNHH BAO BÌ ĐÓNG GÓI HOÀNG GIA
+BÁO GIÁ THÙNG CARTON 3 LỚP ĐÓNG GÓI TMĐT
+Mã SKU: CARTON-HG-2026
+Sản phẩm: Hộp carton gói hàng Shopee/Lazada chuẩn xuất khẩu
+Số lượng: 1.000 hộp
+MOQ (Số lượng đặt tối thiểu): 1.000 hộp
+Đơn giá cơ sở: 60.000 đồng/hộp
+Thời hạn báo giá: 30 ngày kể từ ngày báo
+Lịch thanh toán:
+- Đợt 1 (Ngày 0): thanh toán 60.000.000 VND (Trả ngay khi chốt đơn)`;
+      document.getElementById('quote-raw-input').value = sample;
+    }
+
+    // Extract Quote Fields
+    async function extractQuoteFields() {
+      const text = document.getElementById('quote-raw-input').value.trim();
+      if (!text) {
+        alert('Vui lòng nhập hoặc dán nội dung báo giá.');
+        return;
+      }
+
+      const btn = document.getElementById('quote-extract-btn');
+      btn.disabled = true;
+      btn.innerText = 'Đang trích xuất...';
+
+      try {
+        const resp = await fetch('/api/v1/quotes/extract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ raw_text: text, workspace_id: currentWorkspace })
+        });
+        const res = await resp.json();
+        extractedQuoteState = res;
+
+        // Security Box
+        const secBox = document.getElementById('quote-security-box');
+        if (res.security_warnings && res.security_warnings.length > 0) {
+          secBox.classList.remove('hidden');
+          secBox.innerHTML = `<strong>CẢNH BÁO AN TOÀN (OWASP LLM01):</strong><br>${res.security_warnings.join('<br>')}`;
+        } else {
+          secBox.classList.add('hidden');
+        }
+
+        // Render Review Panel
+        const panel = document.getElementById('quote-review-panel');
+        panel.classList.remove('hidden');
+
+        const list = document.getElementById('fields-review-list');
+        list.innerHTML = Object.entries(res.fields).map(([k, f]) => `
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-slate-800 uppercase text-[11px]">${f.field_name}:</span>
+                <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold font-mono">${JSON.stringify(f.value)}</span>
+              </div>
+              <div class="text-[11px] text-slate-500 italic">Đoạn trích nguồn: "${f.source_snippet}"</div>
+            </div>
+            <label class="flex items-center space-x-2 shrink-0 cursor-pointer bg-white px-3 py-1.5 rounded border border-slate-300">
+              <input type="checkbox" id="chk-${f.field_name}" class="field-confirm-checkbox h-4 w-4 rounded text-indigo-600 focus:ring-indigo-500" onchange="updateFieldConfirmStatus('${f.field_name}')">
+              <span class="text-xs font-medium text-slate-700">Xác nhận đúng</span>
+            </label>
+          </div>
+        `).join('');
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '1. AI Đọc & Đề xuất Trường Báo giá';
+      }
+    }
+
+    function updateFieldConfirmStatus(fieldName) {
+      if (extractedQuoteState && extractedQuoteState.fields[fieldName]) {
+        const chk = document.getElementById(`chk-${fieldName}`);
+        extractedQuoteState.fields[fieldName].confirmed = chk.checked;
+      }
+    }
+
+    function confirmAllFields() {
+      if (!extractedQuoteState) return;
+      Object.keys(extractedQuoteState.fields).forEach(k => {
+        extractedQuoteState.fields[k].confirmed = true;
+        const chk = document.getElementById(`chk-${k}`);
+        if (chk) chk.checked = true;
+      });
+    }
+
+    // Run MORPHOS
+    async function runMorphosEvaluation() {
+      if (!extractedQuoteState) {
+        alert('Vui lòng trích xuất và soát xét báo giá trước.');
+        return;
+      }
+
+      // Check if all confirmed
+      const unconfirmed = [];
+      Object.entries(extractedQuoteState.fields).forEach(([k, f]) => {
+        if (!f.confirmed && f.required) unconfirmed.push(k);
+      });
+
+      const initialCash = parseInt(document.getElementById('initial-cash-input').value) || 0;
+      const minReserve = parseInt(document.getElementById('min-reserve-input').value) || 0;
+      const acceptDay = parseInt(document.getElementById('acceptance-day-input').value) || 0;
+
+      const f = extractedQuoteState.fields;
+      const payload = {
+        workspace_id: currentWorkspace,
+        sku: f.sku?.value || 'SKU-UNKNOWN',
+        product_name: f.product_name?.value || 'Sản phẩm',
+        quantity: f.quantity?.value || 1000,
+        moq: f.moq?.value || 1000,
+        base_unit_price_vnd: f.base_unit_price_vnd?.value || 60000,
+        quote_valid_until_day: f.quote_valid_until_day?.value || 30,
+        acceptance_day: acceptDay,
+        initial_cash_vnd: initialCash,
+        min_reserve_vnd: minReserve,
+        payment_schedule: Array.isArray(f.payment_schedule?.value) && f.payment_schedule.value.length > 0 
+          ? f.payment_schedule.value 
+          : [{ day: 0, amount_vnd: (f.quantity?.value || 1000) * (f.base_unit_price_vnd?.value || 60000), label: 'Thanh toán ngay' }],
+        all_required_fields_confirmed: (unconfirmed.length === 0),
+        unconfirmed_field_names: unconfirmed,
+        spot_total_price_vnd: 60000000
+      };
+
+      const btn = document.getElementById('morphos-run-btn');
+      btn.disabled = true;
+      btn.innerText = 'Đang tính toán dòng tiền...';
+
+      try {
+        const resp = await fetch('/api/v1/morphos/evaluate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const res = await resp.json();
+
+        const resultsPanel = document.getElementById('morphos-results-panel');
+        resultsPanel.classList.remove('hidden');
+
+        // Status badge
+        const badge = document.getElementById('morphos-status-badge');
+        badge.innerText = res.status;
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold ';
+        if (res.status === 'CONDITIONAL') badge.classList.add('badge-conditional');
+        else if (res.status === 'REJECTED') badge.classList.add('badge-rejected');
+        else badge.classList.add('badge-incomplete');
+
+        document.getElementById('res-merchandise-subtotal').innerText = res.merchandise_subtotal_vnd ? `${res.merchandise_subtotal_vnd.toLocaleString('vi-VN')} VND` : 'Chưa tính';
+        document.getElementById('res-scheduled-payment').innerText = res.total_scheduled_payment_vnd ? `${res.total_scheduled_payment_vnd.toLocaleString('vi-VN')} VND` : 'Chưa tính';
+        document.getElementById('res-implicit-capital').innerText = res.implicit_capital_analysis ? res.implicit_capital_analysis.summary : 'Phương án chuẩn';
+
+        // Notes / Violations box
+        const notesBox = document.getElementById('morphos-notes-box');
+        if (res.violations && res.violations.length > 0) {
+          notesBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-red-50 border border-red-200 text-red-800 block';
+          notesBox.innerHTML = `<strong>VI PHẠM RÀNG BUỘC (REJECTED):</strong><br>• ${res.violations.join('<br>• ')}`;
+        } else if (res.missing_fields && res.missing_fields.length > 0) {
+          notesBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-amber-50 border border-amber-200 text-amber-800 block';
+          notesBox.innerHTML = `<strong>THIẾU TRƯỜNG DỮ LIỆU (DATA_INCOMPLETE):</strong><br>• ${res.missing_fields.join('<br>• ')}`;
+        } else {
+          notesBox.className = 'p-4 rounded-lg text-xs space-y-1 bg-emerald-50 border border-emerald-200 text-emerald-800 block';
+          notesBox.innerHTML = `<strong>ĐẠT ĐIỀU KIỆN (CONDITIONAL):</strong><br>• ${res.conditional_notes.join('<br>• ')}`;
+        }
+
+        // Render Cashflow Table
+        const tbody = document.getElementById('cashflow-table-body');
+        tbody.innerHTML = (res.cashflow_timeline || []).map(row => `
+          <tr class="${row.is_negative ? 'bg-red-50 text-red-900 font-semibold' : ''}">
+            <td class="px-3 py-2">Ngày ${row.day}</td>
+            <td class="px-3 py-2 text-right">${row.opening_balance_vnd.toLocaleString('vi-VN')}</td>
+            <td class="px-3 py-2 text-right text-red-600">${row.total_outflow_vnd > 0 ? '-' + row.total_outflow_vnd.toLocaleString('vi-VN') : '0'}</td>
+            <td class="px-3 py-2 text-right text-emerald-600">${row.total_inflow_vnd > 0 ? '+' + row.total_inflow_vnd.toLocaleString('vi-VN') : '0'}</td>
+            <td class="px-3 py-2 text-right font-bold">${row.closing_balance_vnd.toLocaleString('vi-VN')}</td>
+            <td class="px-3 py-2 text-center">
+              <span class="px-2 py-0.5 rounded text-[10px] ${row.is_negative ? 'bg-red-200 text-red-800' : 'bg-emerald-100 text-emerald-800'}">
+                ${row.is_negative ? 'Âm quỹ' : 'An toàn'}
+              </span>
+            </td>
+          </tr>
+        `).join('');
+
+        // Render Cashflow Chart
+        if (res.cashflow_timeline && res.cashflow_timeline.length > 0) {
+          const ctx = document.getElementById('cashflowChart').getContext('2d');
+          if (cashflowChartInstance) cashflowChartInstance.destroy();
+
+          cashflowChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: res.cashflow_timeline.map(r => `Ngày ${r.day}`),
+              datasets: [{
+                label: 'Số dư Tiền mặt (VND)',
+                data: res.cashflow_timeline.map(r => r.closing_balance_vnd),
+                borderColor: 'rgba(16, 185, 129, 1)',
+                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                fill: true,
+                tension: 0.2,
+                pointRadius: 5,
+                pointBackgroundColor: res.cashflow_timeline.map(r => r.is_negative ? '#ef4444' : '#10b981')
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                y: { title: { display: true, text: 'VND' } }
+              }
+            }
+          });
+        }
+      } catch (e) {
+        alert('Lỗi: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = '3. Chạy Động cơ Tài chính Xác định MORPHOS (Chức năng B)';
+      }
+    }
+
+    // Init on Page Load
+    window.addEventListener('DOMContentLoaded', () => {
+      checkHealth();
+      loadMacroChart();
+    });
+  </script>
+</body>
+</html>
