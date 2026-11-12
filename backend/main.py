@@ -54,6 +54,7 @@ from backend.ai.schemas import (
     PriceTier as SchemaPriceTier,
     CounterfactualResult,
     NegotiationMessagesResponse,
+    StressMatrixResponse,
     ExtractionTelemetryRequest,
     ConfigureApiKeyRequest,
     ChatMessage,
@@ -81,6 +82,7 @@ from backend.engines.morphos_engine_b import (
 )
 from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
 from backend.engines.negotiation_advisor import generate_negotiation_strategies
+from backend.engines.stress_matrix import compute_stress_matrix
 from backend.mcp_server.mcp_client_bridge import mcp_bridge
 
 logging.basicConfig(level=logging.INFO)
@@ -1043,6 +1045,23 @@ def get_negotiation_messages(plan_req: MorphosEvaluationRequest):
         actor="NEGOTIATION_ADVISOR",
         action_type="GENERATE_NEGOTIATION_MESSAGES",
         payload_summary=f"Sinh 3 chiến thuật đàm phán cho SKU {plan.sku}",
+    )
+    return res
+
+
+@app.post("/api/morphos/stress-matrix", response_model=StressMatrixResponse)
+def get_stress_matrix(plan_req: MorphosEvaluationRequest):
+    """
+    Tính toàn bộ ma trận ứng suất 4x3 và điểm gãy thanh khoản trên server:
+    Lưới: Tỷ lệ thu {100, 80, 60, 40} x Độ trễ {0, 7, 14}.
+    Bảo đảm server trực tiếp tính toán qua MORPHOS trên số nguyên VND (int).
+    """
+    plan = _build_morphos_input(plan_req)
+    res = compute_stress_matrix(plan)
+    db.log_audit_event(
+        actor="STRESS_MATRIX_ENGINE",
+        action_type="COMPUTE_STRESS_MATRIX",
+        payload_summary=f"Tính ma trận ứng suất cho SKU {plan.sku}",
     )
     return res
 

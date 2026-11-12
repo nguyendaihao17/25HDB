@@ -9,6 +9,7 @@ import {
   MorphosEvaluationResponse,
   CounterfactualResult,
   NegotiationMessagesResponse,
+  StressMatrixResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -191,6 +192,19 @@ export const api = {
     });
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi sinh tin nhắn đàm phán');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async getStressMatrix(plan: any): Promise<StressMatrixResponse> {
+    const res = await fetch(`${API_BASE}/morphos/stress-matrix`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi tính toán ma trận ứng suất');
       throw new Error(msg);
     }
     return res.json();

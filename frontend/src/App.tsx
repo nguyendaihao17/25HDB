@@ -416,6 +416,7 @@ const MainAppContent: React.FC = () => {
                       expectedInflows={morphosPlan.expected_inflows || []}
                       initialCashVnd={morphosPlan.initial_cash_vnd || 0}
                       minReserveVnd={morphosPlan.min_reserve_vnd || 0}
+                      rawPlanRequest={morphosPlan}
                     />
                   </>
                 )}

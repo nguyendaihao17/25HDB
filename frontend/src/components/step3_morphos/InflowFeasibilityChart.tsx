@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ComposedChart,
   Bar,
@@ -10,16 +10,19 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { Layers, ShieldCheck, AlertTriangle, ArrowUpDown } from 'lucide-react';
+import { Layers, ShieldCheck, AlertTriangle, ArrowUpDown, ShieldAlert, Sparkles } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { Card } from '../common/Card';
 import { formatVnd, formatCompactVnd } from '../../utils/formatters';
+import { api } from '../../services/api';
+import { StressMatrixResponse } from '../../types';
 
 interface InflowFeasibilityChartProps {
   paymentSchedule: Array<{ day: number; amount_vnd: number; label: string }>;
   expectedInflows: Array<{ day: number; amount_vnd: number; label: string; is_uncertain?: boolean }>;
   initialCashVnd: number;
   minReserveVnd: number;
+  rawPlanRequest?: any;
 }
 
 export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
@@ -27,12 +30,35 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
   expectedInflows,
   initialCashVnd,
   minReserveVnd,
+  rawPlanRequest,
 }) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
   const [realizationRate, setRealizationRate] = useState<number>(100);
   const [delayDays, setDelayDays] = useState<number>(0);
+  const [stressData, setStressData] = useState<StressMatrixResponse | null>(null);
+  const [isLoadingStress, setIsLoadingStress] = useState<boolean>(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchMatrix = async () => {
+      if (!rawPlanRequest) return;
+      setIsLoadingStress(true);
+      try {
+        const res = await api.getStressMatrix(rawPlanRequest);
+        if (isMounted) setStressData(res);
+      } catch (err) {
+        console.error('Stress matrix fetch error:', err);
+      } finally {
+        if (isMounted) setIsLoadingStress(false);
+      }
+    };
+    fetchMatrix();
+    return () => {
+      isMounted = false;
+    };
+  }, [rawPlanRequest]);
 
   // Tập hợp tất cả các mốc ngày xuất hiện
   const daySet = new Set<number>([0]);
@@ -50,7 +76,7 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
       .filter((inf) => inf.day + delayDays === d)
       .reduce((sum, inf) => sum + Math.round(inf.amount_vnd * (realizationRate / 100)), 0);
 
-    // Quy tắc sống còn: Chi trước, Thu sau cùng ngày
+    // Quy tắc: Chi trước, Thu sau cùng ngày
     const balanceAfterOutflow = runningBalance - outflow;
     runningBalance = balanceAfterOutflow + inflow;
 
@@ -64,34 +90,13 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
     };
   });
 
-  // Ma trận độ nhạy khả thi (Inflow Realization vs Inflow Delay)
+  // Ma trận độ nhạy khả thi từ Server (Inflow Realization vs Inflow Delay)
   const rateOptions = [100, 80, 60, 40];
   const delayOptions = [0, 7, 14];
 
-  const evaluateScenario = (rate: number, delay: number) => {
-    let bal = initialCashVnd;
-    const allDays = new Set<number>([0]);
-    paymentSchedule.forEach((p) => allDays.add(p.day));
-    expectedInflows.forEach((inf) => allDays.add(inf.day + delay));
-    const days = Array.from(allDays).sort((a, b) => a - b);
-
-    let hasDeficit = false;
-    for (const d of days) {
-      const out = paymentSchedule
-        .filter((p) => p.day === d)
-        .reduce((sum, p) => sum + p.amount_vnd, 0);
-      const inf = expectedInflows
-        .filter((i) => i.day + delay === d)
-        .reduce((sum, i) => sum + Math.round(i.amount_vnd * (rate / 100)), 0);
-
-      bal -= out;
-      if (bal < minReserveVnd) {
-        hasDeficit = true;
-        break;
-      }
-      bal += inf;
-    }
-    return { isFeasible: !hasDeficit, endingBalance: bal };
+  const getCellData = (r: number, d: number) => {
+    if (!stressData) return null;
+    return stressData.grid.find((c) => c.realization_pct === r && c.delay_days === d);
   };
 
   return (
@@ -241,16 +246,18 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
                     Thu {r}%
                   </td>
                   {delayOptions.map((d) => {
-                    const sc = evaluateScenario(r, d);
+                    const cell = getCellData(r, d);
                     const isSelected = r === realizationRate && d === delayDays;
-                    const isPositive = sc.endingBalance >= 0;
+                    const isFeasible = cell ? cell.is_safe : false;
+                    const endBal = cell ? cell.ending_balance_vnd : 0;
+                    const isPositive = endBal >= 0;
 
                     return (
                       <td
                         key={d}
                         role="button"
                         tabIndex={0}
-                        aria-label={`Kịch bản: Thu ${r}%, Trễ ${d} ngày. Kết quả: ${sc.isFeasible ? 'An toàn' : 'Âm quỹ'}`}
+                        aria-label={`Kịch bản: Thu ${r}%, Trễ ${d} ngày. Kết quả: ${isFeasible ? 'An toàn' : 'Âm quỹ'}`}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
@@ -268,20 +275,20 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
                       >
                         <span
                           className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-caption font-semibold border transition-transform hover:scale-105 ${
-                            sc.isFeasible
+                            isFeasible
                               ? 'bg-success/15 text-success border-success/30'
                               : 'bg-danger/15 text-danger border-danger/30'
                           }`}
                         >
-                          {sc.isFeasible ? (
+                          {isFeasible ? (
                             <>
                               <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
-                              <span>{isPositive ? '+' : ''}{formatCompactVnd(sc.endingBalance)}</span>
+                              <span>{isPositive ? '+' : ''}{formatCompactVnd(endBal)}</span>
                             </>
                           ) : (
                             <>
                               <AlertTriangle className="w-3.5 h-3.5 text-danger shrink-0" />
-                              <span>Âm quỹ ({formatCompactVnd(sc.endingBalance)})</span>
+                              <span>Âm quỹ ({formatCompactVnd(endBal)})</span>
                             </>
                           )}
                         </span>
@@ -293,6 +300,52 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
             </tbody>
           </table>
         </div>
+
+        {/* Breaking Point Diagnostics */}
+        {stressData?.breaking_point && (
+          <div className="p-3.5 rounded-card bg-bg border border-border text-caption space-y-2.5 mt-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/50 pb-2">
+              <div className="flex items-center space-x-2">
+                <ShieldAlert className="w-4 h-4 text-warning shrink-0" />
+                <span className="font-semibold text-fg">Điểm Gãy Thanh Khoản (Liquidity Breaking Point)</span>
+              </div>
+              {stressData.breaking_point.max_safe_delay_days_at_100 !== null && stressData.breaking_point.max_safe_delay_days_at_100 !== undefined && (
+                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-primary/10 text-primary border border-primary/20 shrink-0">
+                  Trễ tối đa an toàn: {stressData.breaking_point.max_safe_delay_days_at_100} ngày (@ 100% thu)
+                </span>
+              )}
+            </div>
+
+            <p className="text-fg leading-relaxed text-caption">{stressData.breaking_point.summary_vi}</p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
+              <div className="p-2 rounded bg-surface border border-border flex justify-between items-center">
+                <span className="text-muted">Đúng hạn (0d):</span>
+                <span className="font-semibold text-fg">
+                  {stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_0 !== null && stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_0 !== undefined
+                    ? `>= ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_0}%`
+                    : 'Không an toàn'}
+                </span>
+              </div>
+              <div className="p-2 rounded bg-surface border border-border flex justify-between items-center">
+                <span className="text-muted">Trễ 7 ngày:</span>
+                <span className="font-semibold text-fg">
+                  {stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_7 !== null && stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_7 !== undefined
+                    ? `>= ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_7}%`
+                    : 'Gãy thanh khoản'}
+                </span>
+              </div>
+              <div className="p-2 rounded bg-surface border border-border flex justify-between items-center">
+                <span className="text-muted">Trễ 14 ngày:</span>
+                <span className="font-semibold text-fg">
+                  {stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_14 !== null && stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_14 !== undefined
+                    ? `>= ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_14}%`
+                    : 'Gãy thanh khoản'}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Legend */}
         <div className="flex items-center space-x-4 pt-2 text-[11px] text-muted">

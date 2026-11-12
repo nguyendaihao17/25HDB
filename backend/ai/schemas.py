@@ -396,6 +396,30 @@ class NegotiationMessagesResponse(BaseModel):
     strategies: List[NegotiationStrategyItem]
 
 
+class StressGridCell(BaseModel):
+    realization_pct: int
+    delay_days: int
+    status: str
+    min_balance_vnd: int
+    ending_balance_vnd: int
+    is_safe: bool
+    deficit_days: List[int] = []
+
+
+class LiquidityBreakingPoint(BaseModel):
+    min_safe_realization_pct_by_delay: Dict[str, Optional[int]]
+    max_safe_delay_days_at_100: Optional[int] = None
+    first_failing_cell: Optional[Dict[str, int]] = None
+    summary_vi: str
+
+
+class StressMatrixResponse(BaseModel):
+    sku: str
+    product_name: str
+    grid: List[StressGridCell]
+    breaking_point: LiquidityBreakingPoint
+
+
 # ============================================================================
 # 9. CHATBOX & CẤU HÌNH API KEY TƯƠNG TÁC
 # ============================================================================

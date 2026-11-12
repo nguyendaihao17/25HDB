@@ -226,6 +226,30 @@ export interface NegotiationMessagesResponse {
   strategies: NegotiationStrategyItem[];
 }
 
+export interface StressGridCell {
+  realization_pct: number;
+  delay_days: number;
+  status: string;
+  min_balance_vnd: number;
+  ending_balance_vnd: number;
+  is_safe: boolean;
+  deficit_days: number[];
+}
+
+export interface LiquidityBreakingPoint {
+  min_safe_realization_pct_by_delay: Record<string, number | null>;
+  max_safe_delay_days_at_100?: number | null;
+  first_failing_cell?: { realization_pct: number; delay_days: number } | null;
+  summary_vi: string;
+}
+
+export interface StressMatrixResponse {
+  sku: string;
+  product_name: string;
+  grid: StressGridCell[];
+  breaking_point: LiquidityBreakingPoint;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'model';
   content: string;
