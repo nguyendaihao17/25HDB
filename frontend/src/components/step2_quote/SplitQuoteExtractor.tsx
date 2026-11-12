@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -9,8 +9,17 @@ import {
   ArrowRight,
   Calculator,
   PlusCircle,
-  AlertOctagon,
+  AlertTriangle,
+  HelpCircle,
+  Upload,
+  Check,
 } from 'lucide-react';
+import { Button } from '../common/Button';
+import { Card } from '../common/Card';
+import { DataLabelBadge } from '../common/DataLabelBadge';
+import { EmptyState } from '../common/EmptyState';
+import { Skeleton } from '../common/Skeleton';
+import { formatVnd } from '../../utils/formatters';
 
 interface SplitQuoteExtractorProps {
   onQuoteConfirmed?: (confirmedQuoteData: any) => void;
@@ -53,16 +62,18 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   initialProductName,
 }) => {
   const { showToast } = useToast();
-  // 1. Trạng thái đầu rỗng và chưa xác nhận
   const [rawText, setRawText] = useState<string>('');
+  const [hasExtracted, setHasExtracted] = useState<boolean>(false);
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [isConfirmingServer, setIsConfirmingServer] = useState<boolean>(false);
   const [maskPii, setMaskPii] = useState<boolean>(true);
   const [hoveredField, setHoveredField] = useState<string | null>(null);
   const [securityWarnings, setSecurityWarnings] = useState<string[]>([]);
   const [acceptMismatch, setAcceptMismatch] = useState<boolean>(false);
-  const [quoteId, setQuoteId] = useState<string>(`QUOTE-${Date.now().toString().slice(-6)}`);
+  const [quoteId] = useState<string>(`QUOTE-${Date.now().toString().slice(-6)}`);
   const [confirmedSnapshotHash, setConfirmedSnapshotHash] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState<boolean>(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [fields, setFields] = useState<Record<string, FieldState>>({
     sku: { label: 'Mã sản phẩm (SKU)', value: initialSku ?? '', confirmed: false, confidence: 0, snippet: '' },
@@ -71,7 +82,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     unit: { label: 'Đơn vị tính', value: '', confirmed: false, confidence: 0, snippet: '' },
     moq: { label: 'Số lượng tối thiểu (MOQ)', value: '', confirmed: false, confidence: 0, snippet: '' },
     base_unit_price_vnd: { label: 'Đơn giá (VND)', value: '', confirmed: false, confidence: 0, snippet: '' },
-    quote_valid_until_day: { label: 'Hạn báo giá (Ngày)', value: '', confirmed: false, confidence: 0, snippet: '' },
+    quote_valid_until_day: { label: 'Hạn báo giá (Số ngày)', value: '', confirmed: false, confidence: 0, snippet: '' },
   });
 
   const [paymentSchedule, setPaymentSchedule] = useState<Array<{ day: number; amount_vnd: number; label: string; snippet?: string }>>([]);
@@ -86,7 +97,6 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   const isMathConsistent = hasSchedule && totalMerchandise > 0 ? totalMerchandise === totalScheduled : true;
   const mismatchVnd = Math.abs(totalMerchandise - totalScheduled);
 
-  // 2. Dữ liệu mẫu chỉ nạp qua nút riêng có nhãn synthetic
   const handleLoadSample = () => {
     setRawText(SAMPLE_SYNTHETIC_QUOTE);
     setSecurityWarnings([]);
@@ -110,12 +120,10 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         : rawText;
       const res = await api.extractQuote(textToSend);
 
-      // Hiển thị cảnh báo bảo mật nếu có
       if (res.security_warnings && res.security_warnings.length > 0) {
         setSecurityWarnings(res.security_warnings);
       }
 
-      // 3. Trường không tìm thấy hiển thị "Chưa tìm thấy", dùng ?? thay vì || để không lấy giá trị cũ
       setFields({
         sku: {
           label: 'Mã sản phẩm (SKU)',
@@ -160,7 +168,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           snippet: res.fields.base_unit_price_vnd?.source_snippet ?? '',
         },
         quote_valid_until_day: {
-          label: 'Hạn báo giá (Ngày)',
+          label: 'Hạn báo giá (Số ngày)',
           value: res.fields.quote_valid_until_day?.value ?? '',
           confirmed: false,
           confidence: res.fields.quote_valid_until_day?.confidence_score ?? 0,
@@ -168,7 +176,6 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         },
       });
 
-      // Lịch thanh toán
       const rawSchedule = res.fields.payment_schedule?.value;
       if (Array.isArray(rawSchedule) && rawSchedule.length > 0) {
         setPaymentSchedule(
@@ -183,6 +190,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         setPaymentSchedule([]);
       }
       setScheduleConfirmed(false);
+      setHasExtracted(true);
 
       showToast('Đã trích xuất các trường. Vui lòng kiểm tra và xác nhận từng trường.', 'info');
     } catch (err: any) {
@@ -192,35 +200,69 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     }
   };
 
-  const allFieldsConfirmed =
-    Object.values(fields).every((f) => f.confirmed && f.value !== '' && f.value !== null) &&
-    scheduleConfirmed &&
-    paymentSchedule.length > 0;
+  // Drag and drop file text
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+      const file = files[0];
+      try {
+        const text = await file.text();
+        setRawText(text);
+        showToast(`Đã nạp tệp: ${file.name}`, 'info');
+      } catch (err) {
+        showToast('Không thể đọc nội dung file văn bản.', 'error');
+      }
+    }
+  };
 
-  // Lệch số học chặn nút chuyển trừ khi người dùng đánh dấu chấp nhận rõ ràng
+  // Hover highlighting
+  const handleFieldHover = (fieldKey: string | null, snippet?: string) => {
+    setHoveredField(fieldKey);
+    if (snippet && textareaRef.current && rawText) {
+      const idx = rawText.indexOf(snippet);
+      if (idx !== -1) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(idx, idx + snippet.length);
+      }
+    }
+  };
+
+  // Field stats
+  const fieldList = Object.entries(fields);
+  const totalFields = fieldList.length + 1; // +1 for payment schedule
+  const confirmedCount =
+    fieldList.filter(([_, f]) => f.confirmed && f.value !== '' && f.value !== null).length +
+    (scheduleConfirmed && paymentSchedule.length > 0 ? 1 : 0);
+
+  const allFieldsConfirmed = confirmedCount === totalFields;
   const canProceedTransfer = allFieldsConfirmed && (isMathConsistent || acceptMismatch);
 
   const handleConfirmAll = () => {
     setFields((prev) => {
       const updated: any = {};
       Object.keys(prev).forEach((k) => {
-        updated[k] = { ...prev[k], confirmed: true };
+        if (prev[k].value !== '' && prev[k].value !== null) {
+          updated[k] = { ...prev[k], confirmed: true };
+        } else {
+          updated[k] = { ...prev[k] };
+        }
       });
       return updated;
     });
     if (paymentSchedule.length > 0) {
       setScheduleConfirmed(true);
     }
-    showToast('Đã đánh dấu xác nhận toàn bộ các trường báo giá!', 'success');
+    showToast('Đã đánh dấu xác nhận tất cả các trường đang có dữ liệu!', 'success');
   };
 
-  // 4. Cờ xác nhận lấy từ POST /quotes/confirm
   const handleTransfer = async () => {
     if (!canProceedTransfer) {
       if (!isMathConsistent && !acceptMismatch) {
         showToast('Tổng tiền hàng không khớp lịch trả! Bạn phải xác nhận chấp nhận chênh lệch trước khi tiếp tục.', 'error');
       } else {
-        showToast('Vui lòng kiểm tra và tích xác nhận đầy đủ tất cả các trường báo giá.', 'warning');
+        showToast('Vui lòng kiểm tra và xác nhận đầy đủ tất cả các trường báo giá.', 'warning');
       }
       return;
     }
@@ -243,7 +285,6 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         })),
       };
 
-      // Gửi snapshot lên server lưu trữ HITL
       const serverConfirmRes = await api.confirmQuote(confirmPayload);
       setConfirmedSnapshotHash(serverConfirmRes.content_hash);
 
@@ -267,54 +308,58 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Banner Notice & Actions */}
-      <div className="p-5 rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0F1622] dark:border-t-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-fintech">
+      <Card className="flex flex-col sm:flex-row items-center justify-between gap-3 text-caption">
         <div className="flex items-center space-x-2.5">
-          <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-          <span className="text-slate-700 dark:text-slate-200 text-xs">
-            <strong className="font-semibold text-slate-900 dark:text-slate-100">Nguyên tắc Human-in-the-Loop:</strong> AI chỉ đọc &amp; đề xuất. Doanh nghiệp bắt buộc kiểm tra và xác nhận snapshot lên server trước khi MORPHOS tính toán.
+          <ShieldCheck className="w-5 h-5 text-primary shrink-0" />
+          <span className="text-fg">
+            <strong className="font-semibold text-fg">Nguyên tắc Human-in-the-Loop:</strong> AI chỉ đọc &amp; bóc tách đề xuất. Doanh nghiệp bắt buộc kiểm tra và xác nhận snapshot trước khi nạp vào MORPHOS.
           </span>
         </div>
 
         <div className="flex items-center space-x-2.5 shrink-0 flex-wrap">
-          {/* Nút nạp dữ liệu mẫu synthetic */}
-          <button
+          {/* Nạp dữ liệu mẫu */}
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={handleLoadSample}
-            type="button"
-            className="px-3 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 font-semibold text-xs transition-colors flex items-center space-x-1.5 cursor-pointer"
+            leftIcon={<PlusCircle className="w-3.5 h-3.5 text-primary" />}
           >
-            <PlusCircle className="w-3.5 h-3.5" />
             <span>Nạp Dữ Liệu Mẫu</span>
-            <span className="text-[10px] px-1 py-0.2 rounded bg-purple-500/20 text-purple-800 dark:text-purple-200 uppercase font-mono font-semibold">Synthetic</span>
-          </button>
+            <DataLabelBadge label="synthetic" />
+          </Button>
 
-          <label className="flex items-center space-x-1.5 cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200">
+          {/* Ẩn PII */}
+          <label className="flex items-center space-x-1.5 cursor-pointer text-muted hover:text-fg text-caption">
             <input
               type="checkbox"
               checked={maskPii}
               onChange={(e) => setMaskPii(e.target.checked)}
-              className="accent-emerald-600 rounded cursor-pointer"
+              className="accent-primary rounded cursor-pointer"
             />
-            <span className="text-xs">Ẩn SĐT/Email</span>
+            <span>Ẩn SĐT/Email</span>
           </label>
 
-          <button
+          {/* Trích xuất bằng AI */}
+          <Button
+            variant="primary"
+            size="sm"
             onClick={handleExtract}
-            disabled={isExtracting || !rawText.trim()}
-            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs transition-colors flex items-center space-x-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+            isLoading={isExtracting}
+            disabled={!rawText.trim()}
+            leftIcon={<Sparkles className="w-3.5 h-3.5" />}
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{isExtracting ? 'Đang đọc...' : 'Trích Xuất Bằng AI'}</span>
-          </button>
+            {isExtracting ? 'Đang đọc...' : 'Trích Xuất Bằng AI'}
+          </Button>
         </div>
-      </div>
+      </Card>
 
-      {/* Cảnh báo bảo mật / Prompt injection warnings */}
+      {/* Security Warnings if any */}
       {securityWarnings.length > 0 && (
-        <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs flex items-start space-x-2.5">
-          <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-card border border-danger/30 bg-danger/10 text-danger text-caption flex items-start space-x-2.5">
+          <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <span className="font-bold">Cảnh báo an toàn dữ liệu đầu vào (Prompt Injection):</span>
-            <ul className="list-disc list-inside text-xs space-y-0.5">
+            <span className="font-semibold">Cảnh báo an toàn dữ liệu đầu vào:</span>
+            <ul className="list-disc list-inside space-y-0.5">
               {securityWarnings.map((w, idx) => (
                 <li key={idx}>{w}</li>
               ))}
@@ -326,275 +371,350 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
       {/* Split Screen 5/7 (Desktop lg:grid-cols-12 gap-6) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* NỬA TRÁI (5 phần): VĂN BẢN BÁO GIÁ NGUỒN */}
-        <div className="lg:col-span-5 p-6 rounded-2xl border bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 flex flex-col space-y-3 shadow-fintech">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-            <div className="flex items-center space-x-2">
-              <FileText className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-              <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 uppercase tracking-wide">
-                1. Văn Bản Báo Giá Gốc
-              </h3>
-            </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-              Hover trường để xem trích xuất
-            </span>
-          </div>
-
-          <textarea
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="Dán toàn bộ nội dung văn bản báo giá từ nhà cung cấp vào đây, hoặc bấm 'Nạp Dữ Liệu Mẫu' ở trên..."
-            className="flex-1 min-h-[400px] p-4 rounded-xl bg-slate-50 text-slate-900 placeholder:text-slate-400 border border-slate-200 dark:bg-[#080C12] dark:text-slate-100 dark:placeholder:text-slate-500 dark:border-slate-800 font-mono text-xs leading-relaxed resize-none focus:outline-none focus:ring-1 focus:ring-emerald-500 shadow-inner"
-          />
-
-          <div className="text-xs text-slate-500 dark:text-slate-400 pt-1 flex items-center justify-between">
-            <span>Độ dài văn bản: <strong className="font-mono text-slate-800 dark:text-slate-200">{rawText.length.toLocaleString()}</strong> ký tự</span>
-            <span className="text-xs text-emerald-700 dark:text-emerald-400 font-semibold">✓ An toàn &lt; 20.000 ký tự</span>
-          </div>
-        </div>
-
-        {/* NỬA PHẢI (7 phần): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
-        <div className="lg:col-span-7 p-6 rounded-2xl border bg-white border-slate-200 dark:bg-[#0F1622] dark:border-slate-800 dark:border-t-slate-700/60 flex flex-col justify-between space-y-4 shadow-fintech">
-          <div>
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-3">
+        <div className="lg:col-span-5 flex flex-col space-y-3">
+          <Card className="flex-1 flex flex-col space-y-3">
+            <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
-                <h3 className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 uppercase tracking-wide">
-                  2. Đối Chiếu &amp; Xác Nhận Từng Trường
-                </h3>
+                <FileText className="w-4 h-4 text-warning" />
+                <label
+                  htmlFor="raw-quote-textarea"
+                  className="text-body font-semibold text-fg uppercase tracking-wide cursor-pointer"
+                >
+                  1. Văn Bản Báo Giá Gốc
+                </label>
               </div>
-
-              <button
-                onClick={handleConfirmAll}
-                className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline cursor-pointer"
-              >
-                Xác nhận tất cả trường
-              </button>
+              <span className="text-caption text-muted font-mono">
+                Kéo thả file .txt/.pdf
+              </span>
             </div>
 
-            {/* Danh sách trường trích xuất */}
-            <div className="space-y-2.5">
-              {Object.entries(fields).map(([key, f]) => {
-                const isHovered = hoveredField === key;
-                const isNotFound = f.value === '' || f.value === null;
-
-                return (
-                  <div
-                    key={key}
-                    onMouseEnter={() => setHoveredField(key)}
-                    onMouseLeave={() => setHoveredField(null)}
-                    className={`p-3 rounded-xl border transition-all flex items-center justify-between gap-3 text-xs ${
-                      isHovered
-                        ? 'border-amber-400/60 bg-amber-500/10'
-                        : f.confirmed
-                        ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
-                        : isNotFound
-                        ? 'border-rose-500/30 bg-rose-500/5 dark:bg-rose-500/10'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C12]'
-                    }`}
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                        <span className="text-slate-800 dark:text-slate-200 text-xs font-medium">{f.label}</span>
-                        {/* Status Badge */}
-                        {f.confirmed ? (
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                            ✓ Đã xác nhận
-                          </span>
-                        ) : isNotFound ? (
-                          <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
-                            ?? Chưa tìm thấy
-                          </span>
-                        ) : (
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                            Chờ xác nhận
-                          </span>
-                        )}
-
-                        {f.confidence > 0 && (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-300">
-                            {f.confidence}% tin cậy
-                          </span>
-                        )}
-                        {f.snippet && (
-                          <span className="text-[11px] text-amber-700 dark:text-amber-300/90 truncate max-w-[160px]" title={f.snippet}>
-                            "{f.snippet}"
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-1">
-                        <input
-                          type={typeof f.value === 'number' ? 'number' : 'text'}
-                          value={isNotFound ? '' : f.value}
-                          placeholder="?? Chưa tìm thấy"
-                          onChange={(e) => {
-                            const val = typeof f.value === 'number' ? Number(e.target.value) : e.target.value;
-                            setFields((prev) => ({
-                              ...prev,
-                              [key]: { ...prev[key], value: val, confirmed: false },
-                            }));
-                          }}
-                          className={`bg-transparent font-mono font-bold px-1.5 py-0.5 rounded w-full text-xs focus:outline-none focus:bg-slate-200/80 dark:focus:bg-white/10 ${
-                            isNotFound ? 'text-rose-600 dark:text-rose-400 italic placeholder:text-rose-400' : 'text-slate-900 dark:text-slate-50'
-                          }`}
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      onClick={() =>
-                        setFields((prev) => ({
-                          ...prev,
-                          [key]: { ...prev[key], confirmed: !prev[key].confirmed },
-                        }))
-                      }
-                      disabled={isNotFound}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs ${
-                        isNotFound
-                          ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
-                          : f.confirmed
-                          ? 'bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-600'
-                          : 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white border border-transparent'
-                      }`}
-                    >
-                      <CheckCircle2 className={`w-3.5 h-3.5 ${f.confirmed ? 'text-white' : 'text-slate-400 dark:text-slate-600'}`} />
-                      <span>{f.confirmed ? 'Đã duyệt' : 'Xác nhận'}</span>
-                    </button>
-                  </div>
-                );
-              })}
-
-              {/* Lịch thanh toán */}
-              <div
-                onMouseEnter={() => setHoveredField('payment_schedule')}
-                onMouseLeave={() => setHoveredField(null)}
-                className={`p-3 rounded-xl border transition-all text-xs space-y-2 ${
-                  hoveredField === 'payment_schedule'
-                    ? 'border-amber-400/60 bg-amber-500/10'
-                    : scheduleConfirmed
-                    ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-500/10'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#080C12]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <span className="text-slate-800 dark:text-slate-200 text-xs font-medium">
-                      Lịch thanh toán ({paymentSchedule.length} đợt)
-                    </span>
-                    {scheduleConfirmed ? (
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                        ✓ Đã xác nhận
-                      </span>
-                    ) : paymentSchedule.length === 0 ? (
-                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30">
-                        ?? Chưa tìm thấy
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                        Chờ xác nhận
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setScheduleConfirmed(!scheduleConfirmed)}
-                    disabled={paymentSchedule.length === 0}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs ${
-                      paymentSchedule.length === 0
-                        ? 'opacity-40 cursor-not-allowed bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700'
-                        : scheduleConfirmed
-                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white border border-emerald-600'
-                        : 'bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white border border-transparent'
-                    }`}
-                  >
-                    <CheckCircle2 className={`w-3.5 h-3.5 ${scheduleConfirmed ? 'text-white' : 'text-slate-400 dark:text-slate-600'}`} />
-                    <span>{scheduleConfirmed ? 'Đã duyệt' : 'Xác nhận'}</span>
-                  </button>
-                </div>
-
-                {paymentSchedule.length === 0 ? (
-                  <div className="text-rose-500 dark:text-rose-400 italic text-xs py-1 font-mono">?? Chưa tìm thấy lịch thanh toán trong báo giá</div>
-                ) : (
-                  <div className="space-y-1.5 font-mono text-xs">
-                    {paymentSchedule.map((p, idx) => (
-                      <div key={idx} className="flex justify-between items-center text-slate-700 dark:text-slate-300 px-2.5 py-1.5 bg-slate-200/60 dark:bg-white/[0.04] rounded-lg">
-                        <span>{p.label} (Ngày {p.day})</span>
-                        <span className="font-bold tabular-nums">{(p.amount_vnd || 0).toLocaleString()} VND</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Arithmetic Cross-Check Validator */}
             <div
-              className={`p-3.5 rounded-xl border text-xs flex flex-col space-y-2 font-mono mt-3.5 ${
-                isMathConsistent
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-300'
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`relative flex-1 flex flex-col rounded-card transition-colors ${
+                isDragging ? 'ring-2 ring-primary bg-primary/5' : ''
               }`}
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <Calculator className="w-4 h-4" />
-                  <span className="font-sans text-xs font-medium">
-                    {isMathConsistent
-                      ? 'Đối chiếu khớp số học: Tiền hàng = Lịch trả'
-                      : `Cảnh báo lệch số học: Chênh lệch ${mismatchVnd.toLocaleString()} VND`}
-                  </span>
-                </div>
-                <span className="font-bold tabular-nums">
-                  {totalScheduled.toLocaleString()} / {totalMerchandise.toLocaleString()} VND
-                </span>
-              </div>
+              <textarea
+                ref={textareaRef}
+                id="raw-quote-textarea"
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+                placeholder="Dán toàn bộ nội dung văn bản báo giá từ nhà cung cấp vào đây, kéo thả tệp, hoặc bấm 'Nạp Dữ Liệu Mẫu' ở góc trên..."
+                className="w-full flex-1 min-h-[380px] max-h-[460px] p-3.5 rounded-card bg-bg text-fg placeholder:text-muted border border-border font-mono text-caption leading-relaxed resize-none focus:outline-none focus:border-primary shadow-inner"
+              />
 
-              {/* 5. Cảnh báo lệch tổng chặn nút chuyển trừ khi người dùng xác nhận rõ */}
-              {!isMathConsistent && (
-                <div className="pt-1.5 border-t border-rose-500/20 flex items-center space-x-2 font-sans text-xs">
-                  <input
-                    type="checkbox"
-                    id="accept-mismatch"
-                    checked={acceptMismatch}
-                    onChange={(e) => setAcceptMismatch(e.target.checked)}
-                    className="accent-rose-500 rounded cursor-pointer"
-                  />
-                  <label htmlFor="accept-mismatch" className="cursor-pointer text-rose-800 dark:text-rose-200 font-medium">
-                    Tôi đã kiểm tra và xác nhận chấp nhận khoản lệch số học này (sẽ ghi chú vào MORPHOS).
-                  </label>
+              {isDragging && (
+                <div className="absolute inset-0 bg-surface/90 border-2 border-dashed border-primary rounded-card flex flex-col items-center justify-center space-y-2 pointer-events-none">
+                  <Upload className="w-8 h-8 text-primary animate-bounce" />
+                  <span className="text-body font-semibold text-fg">Thả tệp báo giá vào đây</span>
                 </div>
               )}
             </div>
 
-            {confirmedSnapshotHash && (
-              <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 p-2.5 rounded-lg border border-emerald-500/20 mt-2.5">
-                ✓ Snapshot xác thực server: <span className="font-bold">{confirmedSnapshotHash.slice(0, 16)}...</span>
+            <div className="text-caption text-muted pt-1 flex items-center justify-between">
+              <span>
+                Độ dài: <strong className="font-mono text-fg">{rawText.length.toLocaleString()}</strong> ký tự
+              </span>
+              <span className="text-success font-medium">✓ An toàn &lt; 20.000 ký tự</span>
+            </div>
+          </Card>
+        </div>
+
+        {/* NỬA PHẢI (7 phần): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
+        <div className="lg:col-span-7 flex flex-col space-y-4">
+          <Card className="flex-1 flex flex-col justify-between space-y-4">
+            <div>
+              <div className="flex items-center justify-between border-b border-border pb-3 mb-3">
+                <div className="flex items-center space-x-2">
+                  <CheckCircle2 className="w-4 h-4 text-primary" />
+                  <h3 className="text-body font-semibold text-fg uppercase tracking-wide">
+                    2. Đối Chiếu &amp; Xác Nhận Từng Trường
+                  </h3>
+                </div>
+
+                {hasExtracted && (
+                  <div className="flex items-center space-x-3">
+                    <span className="text-caption font-mono text-muted">
+                      <strong className="text-fg">{confirmedCount}</strong>/{totalFields} đã duyệt
+                    </span>
+                    <button
+                      onClick={handleConfirmAll}
+                      className="text-caption font-semibold text-primary hover:underline cursor-pointer focus-ring rounded"
+                    >
+                      Xác nhận tất cả
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Khi chưa trích xuất: Neutral Empty State */}
+              {!hasExtracted ? (
+                <div className="py-6 space-y-4">
+                  <EmptyState
+                    icon={<FileText className="w-6 h-6" />}
+                    title="Chờ trích xuất báo giá"
+                    description="Dán nội dung báo giá từ xưởng hoặc bấm 'Nạp Dữ Liệu Mẫu' ở bên trái, sau đó nhấn 'Trích Xuất Bằng AI' để bóc tách thông tin."
+                  />
+                  <div className="space-y-2 opacity-40 pointer-events-none">
+                    <Skeleton className="h-12 w-full" />
+                    <Skeleton className="h-12 w-full" />
+                    <Skeleton className="h-12 w-full" />
+                  </div>
+                </div>
+              ) : (
+                /* Danh sách trường sau khi trích xuất */
+                <div className="space-y-2.5">
+                  {fieldList.map(([key, f]) => {
+                    const isHovered = hoveredField === key;
+                    const hasValue = f.value !== '' && f.value !== null;
+                    const isConfirmed = f.confirmed;
+
+                    return (
+                      <div
+                        key={key}
+                        onMouseEnter={() => handleFieldHover(key, f.snippet)}
+                        onMouseLeave={() => handleFieldHover(null)}
+                        className={`p-3 rounded-card border transition-all flex items-center justify-between gap-3 text-caption ${
+                          isHovered
+                            ? 'border-warning/80 bg-warning/5 ring-1 ring-warning/30'
+                            : isConfirmed
+                            ? 'border-success/40 bg-success/5'
+                            : !hasValue
+                            ? 'border-border bg-bg/50'
+                            : 'border-border bg-surface'
+                        }`}
+                      >
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                            <label
+                              htmlFor={`input-${key}`}
+                              className="text-fg text-caption font-medium cursor-pointer"
+                            >
+                              {f.label}
+                            </label>
+
+                            {/* Status Badge 3 states */}
+                            {isConfirmed ? (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 flex items-center space-x-1">
+                                <Check className="w-3 h-3 stroke-[2.5]" />
+                                <span>Đã duyệt</span>
+                              </span>
+                            ) : hasValue ? (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30 flex items-center space-x-1">
+                                <AlertTriangle className="w-3 h-3" />
+                                <span>Cần kiểm tra</span>
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-muted/10 text-muted border border-border flex items-center space-x-1">
+                                <HelpCircle className="w-3 h-3" />
+                                <span>Chưa tìm thấy</span>
+                              </span>
+                            )}
+
+                            {f.confidence > 0 && (
+                              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-bg text-muted border border-border">
+                                {f.confidence}%
+                              </span>
+                            )}
+
+                            {f.snippet && (
+                              <span
+                                className="text-[11px] text-warning truncate max-w-[160px] font-mono"
+                                title={f.snippet}
+                              >
+                                "{f.snippet}"
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="mt-1">
+                            <input
+                              id={`input-${key}`}
+                              type={typeof f.value === 'number' ? 'number' : 'text'}
+                              value={hasValue ? f.value : ''}
+                              placeholder="Chưa tìm thấy thông tin"
+                              onChange={(e) => {
+                                const val =
+                                  typeof f.value === 'number' ? Number(e.target.value) : e.target.value;
+                                setFields((prev) => ({
+                                  ...prev,
+                                  [key]: { ...prev[key], value: val, confirmed: false },
+                                }));
+                              }}
+                              className={`bg-bg font-mono font-semibold px-2 py-1 rounded-button w-full text-caption border border-border focus:outline-none focus:border-primary ${
+                                !hasValue ? 'text-muted italic' : 'text-fg'
+                              }`}
+                            />
+                          </div>
+                        </div>
+
+                        <Button
+                          variant={isConfirmed ? 'primary' : 'secondary'}
+                          size="sm"
+                          disabled={!hasValue}
+                          onClick={() =>
+                            setFields((prev) => ({
+                              ...prev,
+                              [key]: { ...prev[key], confirmed: !prev[key].confirmed },
+                            }))
+                          }
+                          aria-label={`${isConfirmed ? 'Đã duyệt' : 'Xác nhận'} ${f.label}`}
+                          leftIcon={<CheckCircle2 className={`w-3.5 h-3.5 ${isConfirmed ? 'text-white' : 'text-muted'}`} />}
+                        >
+                          {isConfirmed ? 'Đã duyệt' : 'Xác nhận'}
+                        </Button>
+                      </div>
+                    );
+                  })}
+
+                  {/* Lịch thanh toán */}
+                  <div
+                    onMouseEnter={() => handleFieldHover('payment_schedule')}
+                    onMouseLeave={() => handleFieldHover(null)}
+                    className={`p-3 rounded-card border transition-all text-caption space-y-2 ${
+                      hoveredField === 'payment_schedule'
+                        ? 'border-warning/80 bg-warning/5 ring-1 ring-warning/30'
+                        : scheduleConfirmed
+                        ? 'border-success/40 bg-success/5'
+                        : paymentSchedule.length === 0
+                        ? 'border-border bg-bg/50'
+                        : 'border-border bg-surface'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <span className="text-fg text-caption font-medium">
+                          Lịch thanh toán ({paymentSchedule.length} đợt)
+                        </span>
+                        {scheduleConfirmed ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-success/15 text-success border border-success/30 flex items-center space-x-1">
+                            <Check className="w-3 h-3 stroke-[2.5]" />
+                            <span>Đã duyệt</span>
+                          </span>
+                        ) : paymentSchedule.length > 0 ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30 flex items-center space-x-1">
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>Cần kiểm tra</span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-muted/10 text-muted border border-border flex items-center space-x-1">
+                            <HelpCircle className="w-3 h-3" />
+                            <span>Chưa tìm thấy</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <Button
+                        variant={scheduleConfirmed ? 'primary' : 'secondary'}
+                        size="sm"
+                        disabled={paymentSchedule.length === 0}
+                        onClick={() => setScheduleConfirmed(!scheduleConfirmed)}
+                        leftIcon={<CheckCircle2 className={`w-3.5 h-3.5 ${scheduleConfirmed ? 'text-white' : 'text-muted'}`} />}
+                      >
+                        {scheduleConfirmed ? 'Đã duyệt' : 'Xác nhận'}
+                      </Button>
+                    </div>
+
+                    {paymentSchedule.length === 0 ? (
+                      <div className="text-muted italic text-caption py-1">
+                        Chưa tìm thấy lịch thanh toán chia đợt trong báo giá
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 font-mono text-caption">
+                        {paymentSchedule.map((p, idx) => (
+                          <div
+                            key={idx}
+                            className="flex justify-between items-center text-fg px-2.5 py-1.5 bg-bg rounded-button border border-border/50"
+                          >
+                            <span>
+                              {p.label} (Ngày {p.day})
+                            </span>
+                            <span className="font-semibold tabular-nums text-fg">
+                              {formatVnd(p.amount_vnd || 0)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Arithmetic Reconciliation Banner */}
+              {hasExtracted && (
+                <div
+                  className={`p-3.5 rounded-card border text-caption flex flex-col space-y-2 font-mono mt-3.5 transition-colors ${
+                    totalMerchandise === 0 && totalScheduled === 0
+                      ? 'bg-bg border-border text-muted'
+                      : isMathConsistent
+                      ? 'bg-success/10 border-success/30 text-success'
+                      : 'bg-danger/10 border-danger/30 text-danger'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Calculator className="w-4 h-4 shrink-0" />
+                      <span className="font-sans text-caption font-medium">
+                        {isMathConsistent
+                          ? 'Đối chiếu khớp số học: Tiền hàng = Lịch thanh toán'
+                          : `Cảnh báo lệch số học: Chênh lệch ${formatVnd(mismatchVnd)}`}
+                      </span>
+                    </div>
+                    <span className="font-semibold tabular-nums">
+                      {formatVnd(totalScheduled)} / {formatVnd(totalMerchandise)}
+                    </span>
+                  </div>
+
+                  {!isMathConsistent && (
+                    <div className="pt-1.5 border-t border-danger/20 flex items-center space-x-2 font-sans text-caption">
+                      <input
+                        type="checkbox"
+                        id="accept-mismatch"
+                        checked={acceptMismatch}
+                        onChange={(e) => setAcceptMismatch(e.target.checked)}
+                        className="accent-danger rounded cursor-pointer"
+                      />
+                      <label htmlFor="accept-mismatch" className="cursor-pointer font-medium text-danger">
+                        Tôi đã kiểm tra và chấp nhận khoản chênh lệch này (sẽ ghi chú vào MORPHOS).
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {confirmedSnapshotHash && (
+                <div className="text-caption font-mono text-success bg-success/10 p-2.5 rounded-card border border-success/20 mt-2.5">
+                  ✓ Snapshot xác thực server: <span className="font-semibold">{confirmedSnapshotHash.slice(0, 16)}...</span>
+                </div>
+              )}
+            </div>
+
+            {/* Action Button: Chuyển sang MORPHOS */}
+            {hasExtracted && (
+              <div className="pt-2">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  disabled={!canProceedTransfer || isConfirmingServer}
+                  isLoading={isConfirmingServer}
+                  onClick={handleTransfer}
+                  rightIcon={<ArrowRight className="w-4 h-4" />}
+                >
+                  {canProceedTransfer
+                    ? 'Xác Nhận & Nạp Vào MORPHOS'
+                    : !allFieldsConfirmed
+                    ? `Cần xác nhận đủ ${totalFields} trường trước`
+                    : 'Cần xác nhận chấp nhận lệch số học'}
+                </Button>
               </div>
             )}
-          </div>
-
-          {/* Action Button: Chuyển sang MORPHOS */}
-          <div className="pt-2">
-            <button
-              onClick={handleTransfer}
-              disabled={!canProceedTransfer || isConfirmingServer}
-              className={`w-full py-3.5 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center space-x-2 shadow-md ${
-                canProceedTransfer
-                  ? 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-emerald-700/25 cursor-pointer'
-                  : 'bg-slate-100 text-slate-400 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 opacity-60 cursor-not-allowed'
-              }`}
-            >
-              <span>
-                {isConfirmingServer
-                  ? 'Đang lưu snapshot xác nhận...'
-                  : canProceedTransfer
-                  ? 'Xác Nhận & Chạy MORPHOS'
-                  : !allFieldsConfirmed
-                  ? 'Cần Xác Nhận 100% Trường Trước'
-                  : 'Cần Xác Nhận Chấp Nhận Lệch Số Học'}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+          </Card>
         </div>
       </div>
     </div>
