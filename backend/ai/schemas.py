@@ -267,8 +267,25 @@ class MorphosEvaluationResponse(BaseModel):
 
 
 # ============================================================================
-# 7. BỘ GIẢI PHẢN THỰC (COUNTERFACTUAL SOLVER)
+# 8. TELEMETRY & NHẬT KÝ KIỂM TOÁN (AUDIT EVENTS)
 # ============================================================================
+
+class ExtractionTelemetryRequest(BaseModel):
+    quote_id: str
+    model_id: str = "gemini-2.5-flash-lite"
+    ai_suggested_json: str
+    user_confirmed_json: str
+    edited_fields_count: int = 0
+    time_to_confirm_ms: int = 0
+
+
+class AuditEventRecord(BaseModel):
+    event_id: str
+    actor: str
+    action_type: str
+    payload_summary: str
+    created_at: str
+
 
 class CounterfactualAdjustment(BaseModel):
     option_id: str  # ADJ-01, ADJ-02, ADJ-03, ADJ-04

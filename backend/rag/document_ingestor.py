@@ -118,10 +118,9 @@ def ingest_document(
     chunk_count = 0
     insert_sql = """
         INSERT INTO market_chunks
-        (record_id, version_id, workspace_id, document_id, filename, page_number, data_label,
-         topic, metric, content, content_text, embedding_json, source_ref, source_url, source_date,
-         period, region, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'actual', ?, 'Trích xuất văn bản', ?, ?, ?, ?, '', ?, '2026', 'Việt Nam', ?)
+        (record_id, version_id, topic, metric, content_text, unit, period, region,
+         source_ref, source_url, source_date, data_label, embedding_json)
+        VALUES (?, ?, ?, 'Trích xuất văn bản', ?, 'text', '2026', 'Việt Nam', ?, '', ?, 'actual', ?)
     """
 
     with db_manager.transaction() as conn:
@@ -148,9 +147,8 @@ def ingest_document(
                     vec = _generate_fallback_768_vector(chunk_text_part).tolist()
 
                 conn.execute(insert_sql, (
-                    rec_id, version_id, workspace_id, doc_id, filename, page_num,
-                    filename, chunk_text_part, chunk_text_part, json.dumps(vec),
-                    filename, now_iso, now_iso,
+                    rec_id, version_id, filename, chunk_text_part,
+                    filename, now_iso, json.dumps(vec),
                 ))
 
     return {

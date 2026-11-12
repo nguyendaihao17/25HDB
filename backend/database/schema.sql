@@ -1,79 +1,77 @@
 -- schema.sql — Cấu trúc cơ sở dữ liệu SQLite cho VIETBIZ GENESIS
--- Bao gồm FTS5 cho tìm kiếm toàn văn (Full-Text Search)
+-- Chế độ Write-Ahead Logging (WAL) và ràng buộc khóa ngoại (Foreign Keys)
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
 
--- Bảng dữ liệu thị trường (chunks cho RAG)
+-- 1. BẢNG DỮ LIỆU THỊ TRƯỜNG (MARKET CHUNKS) CHO HYBRID RAG
 CREATE TABLE IF NOT EXISTS market_chunks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    record_id TEXT NOT NULL DEFAULT '',
-    version_id TEXT NOT NULL DEFAULT 'v1.0-production',
-    workspace_id TEXT NOT NULL DEFAULT 'default',
-    document_id TEXT NOT NULL DEFAULT '',
-    filename TEXT NOT NULL DEFAULT '',
-    page_number INTEGER NOT NULL DEFAULT 1,
-    topic TEXT NOT NULL DEFAULT '',
-    metric TEXT NOT NULL DEFAULT '',
-    content TEXT NOT NULL DEFAULT '',
-    content_text TEXT NOT NULL DEFAULT '',
-    source_ref TEXT NOT NULL DEFAULT '',
-    source_url TEXT NOT NULL DEFAULT '',
-    source_date TEXT NOT NULL DEFAULT '',
-    period TEXT NOT NULL DEFAULT '2026',
-    region TEXT NOT NULL DEFAULT 'Việt Nam',
-    data_label TEXT NOT NULL DEFAULT 'synthetic'
-        CHECK(data_label IN ('actual', 'assumption', 'synthetic', 'ai_derived')),
-    embedding_json TEXT NOT NULL DEFAULT '[]',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id TEXT UNIQUE NOT NULL,
+    version_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    content_text TEXT NOT NULL,
+    unit TEXT NOT NULL,
+    period TEXT NOT NULL,
+    region TEXT NOT NULL,
+    source_ref TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    source_date TEXT NOT NULL,
+    data_label TEXT CHECK(data_label IN ('actual', 'assumption', 'synthetic')) NOT NULL,
+    embedding_json TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- FTS5 Virtual Table cho tìm kiếm BM25
+-- 2. FTS5 VIRTUAL TABLE CHO TÌM KIẾM TỪ VỰNG BM25 (EXTERNAL CONTENT TABLE)
 CREATE VIRTUAL TABLE IF NOT EXISTS market_chunks_fts USING fts5(
-    topic,
-    content_text,
-    content='market_chunks',
-    content_rowid='id'
+    topic, metric, content_text, region, source_ref,
+    content='market_chunks', content_rowid='rowid'
 );
 
 -- Trigger đồng bộ FTS5 khi INSERT
 CREATE TRIGGER IF NOT EXISTS market_chunks_ai AFTER INSERT ON market_chunks BEGIN
-    INSERT INTO market_chunks_fts(rowid, topic, content_text) VALUES (new.id, new.topic, new.content_text);
+    INSERT INTO market_chunks_fts(rowid, topic, metric, content_text, region, source_ref)
+    VALUES (new.rowid, new.topic, new.metric, new.content_text, new.region, new.source_ref);
 END;
 
 -- Trigger đồng bộ FTS5 khi DELETE
 CREATE TRIGGER IF NOT EXISTS market_chunks_ad AFTER DELETE ON market_chunks BEGIN
-    INSERT INTO market_chunks_fts(market_chunks_fts, rowid, topic, content_text)
-        VALUES('delete', old.id, old.topic, old.content_text);
+    INSERT INTO market_chunks_fts(market_chunks_fts, rowid, topic, metric, content_text, region, source_ref)
+    VALUES('delete', old.rowid, old.topic, old.metric, old.content_text, old.region, old.source_ref);
 END;
 
 -- Trigger đồng bộ FTS5 khi UPDATE
 CREATE TRIGGER IF NOT EXISTS market_chunks_au AFTER UPDATE ON market_chunks BEGIN
-    INSERT INTO market_chunks_fts(market_chunks_fts, rowid, topic, content_text)
-        VALUES('delete', old.id, old.topic, old.content_text);
-    INSERT INTO market_chunks_fts(rowid, topic, content_text) VALUES (new.id, new.topic, new.content_text);
+    INSERT INTO market_chunks_fts(market_chunks_fts, rowid, topic, metric, content_text, region, source_ref)
+    VALUES('delete', old.rowid, old.topic, old.metric, old.content_text, old.region, old.source_ref);
+    INSERT INTO market_chunks_fts(rowid, topic, metric, content_text, region, source_ref)
+    VALUES (new.rowid, new.topic, new.metric, new.content_text, new.region, new.source_ref);
 END;
 
--- Bảng báo giá đã trích xuất
-CREATE TABLE IF NOT EXISTS quotes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    workspace_id TEXT NOT NULL,
-    document_name TEXT NOT NULL,
-    fields_json TEXT NOT NULL DEFAULT '{}',
-    confirmed INTEGER NOT NULL DEFAULT 0,
-    cross_check_result TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+-- 3. BẢNG TELEMETRY QUÁ TRÌNH TRÍCH XUẤT VÀ CON NGƯỜI XÁC NHẬN BÁO GIÁ
+CREATE TABLE IF NOT EXISTS extraction_telemetry (
+    telemetry_id TEXT PRIMARY KEY,
+    quote_id TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    ai_suggested_json TEXT NOT NULL,
+    user_confirmed_json TEXT NOT NULL,
+    edited_fields_count INTEGER NOT NULL,
+    time_to_confirm_ms INTEGER NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Bảng nhật ký kiểm toán
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    workspace_id TEXT NOT NULL,
-    action TEXT NOT NULL,
-    details TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+-- 4. BẢNG NHẬT KÝ KIỂM TOÁN BẤT BIẾN (AUDIT EVENTS)
+CREATE TABLE IF NOT EXISTS audit_events (
+    event_id TEXT PRIMARY KEY,
+    actor TEXT NOT NULL, -- 'USER' | 'GEMINI_AI' | 'MORPHOS_ENGINE' | 'MCP_SERVER'
+    action_type TEXT NOT NULL,
+    payload_summary TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Index tối ưu truy vấn
 CREATE INDEX IF NOT EXISTS idx_chunks_version ON market_chunks(version_id);
-CREATE INDEX IF NOT EXISTS idx_chunks_workspace ON market_chunks(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_record ON market_chunks(record_id);
-CREATE INDEX IF NOT EXISTS idx_quotes_workspace ON quotes(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_audit_workspace ON audit_logs(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_telemetry_quote ON extraction_telemetry(quote_id);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_type);

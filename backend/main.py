@@ -33,6 +33,7 @@ from backend.ai.schemas import (
     MorphosEvaluationResponse,
     PriceTier as SchemaPriceTier,
     CounterfactualResult,
+    ExtractionTelemetryRequest,
 )
 from backend.rag.document_ingestor import ingest_document
 from backend.rag.gemini_embedder import get_embedding_fn
@@ -263,6 +264,11 @@ def extract_quote(request: QuoteExtractionRequest):
     """
     result = extract_quote_fields_rule_based(request.raw_text)
     result.document_name = request.document_name
+    db.log_audit_event(
+        actor="GEMINI_AI",
+        action_type="EXTRACT_QUOTE_FIELDS",
+        payload_summary=f"Trích xuất {len(result.fields)} trường từ tài liệu {request.document_name}",
+    )
     return result
 
 
@@ -330,6 +336,11 @@ def evaluate_morphos(plan_req: MorphosEvaluationRequest):
         short_term_loan_rate_annual=plan_req.short_term_loan_rate_annual,
     )
     res_dict = evaluate_morphos_plan(plan)
+    db.log_audit_event(
+        actor="MORPHOS_ENGINE",
+        action_type="EVALUATE_PLAN",
+        payload_summary=f"Đánh giá phương án SKU '{plan.sku}' -> {res_dict['status']} (Tổng tiền hàng: {res_dict.get('merchandise_subtotal_vnd'):,} VND)",
+    )
     
     # Chuyển đổi timeline và milestones sang cấu trúc Pydantic
     timeline_objects = []
@@ -430,7 +441,42 @@ def get_counterfactual_adjustments(plan_req: MorphosEvaluationRequest):
 
 
 # ============================================================================
-# 8. PHỤC VỤ GIAO DIỆN WEB SPA
+# 8. TELEMETRY & NHẬT KÝ KIỂM TOÁN (AUDIT EVENTS)
+# ============================================================================
+
+@app.post("/api/telemetry/extraction")
+def log_extraction_telemetry_endpoint(req: ExtractionTelemetryRequest):
+    """Ghi nhận telemetry quá trình trích xuất và con người xác nhận."""
+    tid = db.log_extraction_telemetry(
+        quote_id=req.quote_id,
+        model_id=req.model_id,
+        ai_suggested_json=req.ai_suggested_json,
+        user_confirmed_json=req.user_confirmed_json,
+        edited_fields_count=req.edited_fields_count,
+        time_to_confirm_ms=req.time_to_confirm_ms,
+    )
+    db.log_audit_event(
+        actor="USER",
+        action_type="CONFIRM_QUOTE_FIELDS",
+        payload_summary=f"Xác nhận báo giá {req.quote_id} (chỉnh sửa {req.edited_fields_count} trường trong {req.time_to_confirm_ms}ms)",
+    )
+    return {"status": "SUCCESS", "telemetry_id": tid}
+
+
+@app.get("/api/telemetry/extraction")
+def get_extraction_telemetry_endpoint(limit: int = 50):
+    """Lấy danh sách telemetry trích xuất gần nhất."""
+    return db.get_extraction_telemetry(limit=limit)
+
+
+@app.get("/api/audit/events")
+def get_audit_events_endpoint(limit: int = 50):
+    """Lấy danh sách sự kiện kiểm toán gần nhất."""
+    return db.get_audit_events(limit=limit)
+
+
+# ============================================================================
+# 9. PHỤC VỤ GIAO DIỆN WEB SPA
 # ============================================================================
 
 dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../frontend/dist"))
