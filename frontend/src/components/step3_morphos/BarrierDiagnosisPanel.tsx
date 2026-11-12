@@ -119,19 +119,19 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
   };
 
   return (
-    <div className="p-5 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light flex flex-col justify-between space-y-4">
+    <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 flex flex-col justify-between space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-white/[0.06] pb-3">
         <div>
           <div className="flex items-center space-x-2">
             <span className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 border border-rose-500/20">
               <Wrench className="w-4 h-4" />
             </span>
-            <h3 className="text-xs font-bold text-white dark:text-white light:text-slate-900 uppercase tracking-wide">
+            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wide">
               Nguyên Nhân Rào Cản & Điều Kiện Cần Điều Chỉnh
             </h3>
           </div>
-          <p className="text-[11px] text-slate-400 dark:text-slate-400 light:text-slate-500 mt-1">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
             Bộ giải phản thực (Counterfactual Solver) tính toán định lượng các đòn bẩy tháo gỡ điểm thâm hụt tiền mặt.
           </p>
         </div>
@@ -139,9 +139,9 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
         <button
           onClick={handleComputeCounterfactual}
           disabled={isSolving}
-          className="px-3.5 py-1.5 rounded-lg bg-obsidian-800 dark:bg-obsidian-800 light:bg-slate-200 hover:bg-obsidian-750 text-white dark:text-white light:text-slate-900 border border-white/10 font-semibold text-xs transition-all flex items-center space-x-1.5 shadow-sm disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+          className="px-3.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 dark:border-slate-700 border font-semibold text-xs transition-all flex items-center space-x-1.5 shadow-sm disabled:opacity-50 cursor-pointer self-start sm:self-auto"
         >
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+          <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
           <span>{isSolving ? 'Đang giải...' : 'Giải 4 Đòn Bẩy'}</span>
         </button>
       </div>
@@ -149,11 +149,11 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
       {/* Rào cản vi phạm */}
       {isRejected && (
         <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl text-xs space-y-1.5">
-          <div className="font-bold text-rose-300 flex items-center space-x-1.5">
-            <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" />
+          <div className="font-bold text-rose-700 dark:text-rose-300 flex items-center space-x-1.5">
+            <AlertOctagon className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
             <span>RÀO CẢN VI PHẠM (TRẠNG THÁI REJECTED):</span>
           </div>
-          <ul className="list-disc pl-5 space-y-1 text-slate-300 text-[11px]">
+          <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300 text-[11px]">
             {morphosResponse.violations.map((v, idx) => (
               <li key={idx}>{v}</li>
             ))}
@@ -164,11 +164,11 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
       {/* Điều kiện ràng buộc nếu CONDITIONAL */}
       {isConditional && (
         <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs space-y-1.5">
-          <div className="font-bold text-amber-300 flex items-center space-x-1.5">
+          <div className="font-bold text-amber-700 dark:text-amber-300 flex items-center space-x-1.5">
             <span>⚠️</span>
             <span>ĐIỀU KIỆN RÀNG BUỘC (TRẠNG THÁI CONDITIONAL):</span>
           </div>
-          <ul className="list-disc pl-5 space-y-1 text-slate-300 text-[11px]">
+          <ul className="list-disc pl-5 space-y-1 text-slate-700 dark:text-slate-300 text-[11px]">
             {morphosResponse.conditional_notes.map((c, idx) => (
               <li key={idx}>{c}</li>
             ))}
@@ -179,21 +179,21 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
       {/* Danh sách 4 đòn bẩy phản thực */}
       {counterfactual?.recommended_adjustments && counterfactual.recommended_adjustments.length > 0 && (
         <div className="space-y-2.5">
-          <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
             Các phương án điều chỉnh định lượng khả thi:
           </div>
           <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
             {counterfactual.recommended_adjustments.map((adj) => (
               <div
                 key={adj.option_id}
-                className="p-3 rounded-xl bg-obsidian-900/90 dark:bg-obsidian-900/90 light:bg-slate-50 border border-white/[0.06] text-xs space-y-1.5 hover:border-emerald-500/30 transition-all"
+                className="p-3 rounded-xl bg-slate-50 border-slate-200 dark:bg-slate-950 dark:border-slate-800 border text-xs space-y-1.5 hover:border-emerald-500/30 transition-all shadow-sm"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                     {adj.option_id} • {adj.lever}
                   </span>
                 </div>
-                <p className="text-slate-300 dark:text-slate-300 light:text-slate-800 text-[11px] leading-relaxed">
+                <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
                   {adj.description_vi}
                 </p>
               </div>
@@ -203,7 +203,7 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
       )}
 
       {/* Action Buttons: Đàm phán & Xuất báo cáo */}
-      <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2.5">
+      <div className="pt-2 border-t border-slate-200 dark:border-white/[0.06] flex flex-wrap items-center gap-2.5">
         <button
           onClick={() => setShowNegotiationModal(true)}
           className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-sm cursor-pointer"
@@ -214,7 +214,7 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
 
         <button
           onClick={handleExportMarkdown}
-          className="py-2 px-3 rounded-xl bg-white/10 dark:bg-white/10 light:bg-slate-200 hover:bg-white/20 text-slate-200 dark:text-slate-200 light:text-slate-800 font-semibold text-xs transition-colors flex items-center justify-center space-x-1.5 cursor-pointer"
+          className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700 font-semibold text-xs transition-colors flex items-center justify-center space-x-1.5 cursor-pointer shadow-sm"
         >
           <Download className="w-3.5 h-3.5" />
           <span>Xuất Báo Cáo Markdown</span>
@@ -229,39 +229,39 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-xl rounded-2xl border border-white/15 bg-obsidian-850 p-6 shadow-2xl space-y-4 text-xs"
+              className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-slate-900 p-6 shadow-2xl space-y-4 text-xs"
             >
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
                 <div className="flex items-center space-x-2">
-                  <MessageSquare className="w-4 h-4 text-emerald-400" />
-                  <h3 className="text-sm font-bold text-white">Thư Đàm Phán Điều Khoản Gửi Nhà Cung Cấp</h3>
+                  <MessageSquare className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Thư Đàm Phán Điều Khoản Gửi Nhà Cung Cấp</h3>
                 </div>
                 <button
                   onClick={() => setShowNegotiationModal(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white transition-colors"
+                  className="p-1 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-obsidian-950 border border-white/5 font-mono text-[11px] leading-relaxed text-slate-300 max-h-80 overflow-y-auto whitespace-pre-wrap">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/5 font-mono text-[11px] leading-relaxed text-slate-800 dark:text-slate-300 max-h-80 overflow-y-auto whitespace-pre-wrap">
                 {generateNegotiationDraft()}
               </div>
 
               <div className="flex items-center justify-between pt-2">
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   Dựa trên 4 đòn bẩy phản thực của MORPHOS
                 </span>
                 <div className="flex items-center space-x-2">
                   <button
                     onClick={() => setShowNegotiationModal(false)}
-                    className="px-3 py-1.5 rounded-lg border border-white/10 text-slate-400 hover:text-white transition-colors"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:text-white transition-colors cursor-pointer"
                   >
                     Đóng
                   </button>
                   <button
                     onClick={handleCopyNegotiation}
-                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors flex items-center space-x-1.5 shadow-md"
+                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition-colors flex items-center space-x-1.5 shadow-md cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>Sao Chép Thư</span>

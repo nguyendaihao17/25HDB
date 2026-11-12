@@ -69,19 +69,19 @@ export const BenchmarkLab: React.FC = () => {
   });
 
   return (
-    <div className="p-5 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light space-y-5">
+    <div className="glass-panel p-5 pb-24 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 space-y-5 shadow-sm">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.06] pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
           <div className="flex items-center space-x-2">
-            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
               <FlaskConical className="w-4 h-4" />
             </span>
-            <h3 className="text-sm font-bold text-white dark:text-white light:text-slate-900 tracking-tight">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">
               Phòng Thử Nghiệm Kiểm Chứng: 20 Ca Biên Tài Chính (TC-01 → TC-20)
             </h3>
           </div>
-          <p className="text-xs text-slate-400 dark:text-slate-400 light:text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
             Bộ dữ liệu benchmark bao phủ toàn bộ các tình huống khắt khe: Chi trước - Thu sau, thâm hụt tiền mặt, vi phạm MOQ, hết hạn báo giá và rào cản con người xác nhận.
           </p>
         </div>
@@ -89,7 +89,7 @@ export const BenchmarkLab: React.FC = () => {
         <button
           onClick={handleRunAllBenchmarks}
           disabled={isRunning}
-          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all flex items-center space-x-2 shadow-lg shadow-emerald-600/20 disabled:opacity-50 cursor-pointer self-start sm:self-auto"
+          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all flex items-center space-x-2 shadow-md disabled:opacity-50 cursor-pointer self-start sm:self-auto"
         >
           {isRunning ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -101,34 +101,34 @@ export const BenchmarkLab: React.FC = () => {
       </div>
 
       {/* KPI Stats & Filter Pills */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-obsidian-900/60 dark:bg-obsidian-900/60 light:bg-slate-50 p-3 rounded-xl border border-white/[0.04]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
         <div className="flex items-center space-x-4 text-xs font-mono">
           <div className="flex items-center space-x-1.5">
-            <span className="text-slate-400">Tổng số ca:</span>
-            <span className="font-bold text-white dark:text-white light:text-slate-900">{testSummary.total}</span>
+            <span className="text-slate-600 dark:text-slate-400">Tổng số ca:</span>
+            <span className="font-bold text-slate-900 dark:text-white">{testSummary.total}</span>
           </div>
           <div className="flex items-center space-x-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-emerald-400 font-bold">{testSummary.passed} Đạt (100%)</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="text-emerald-600 dark:text-emerald-400 font-bold">{testSummary.passed} Đạt (100%)</span>
           </div>
           {testSummary.failed > 0 && (
             <div className="flex items-center space-x-1.5">
-              <XCircle className="w-3.5 h-3.5 text-rose-400" />
-              <span className="text-rose-400 font-bold">{testSummary.failed} Thất bại</span>
+              <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+              <span className="text-rose-600 dark:text-rose-400 font-bold">{testSummary.failed} Thất bại</span>
             </div>
           )}
         </div>
 
         <div className="flex items-center space-x-1 text-xs">
-          <span className="text-slate-500 text-[11px] mr-1 hidden sm:inline">Lọc theo:</span>
+          <span className="text-slate-500 dark:text-slate-400 text-[11px] mr-1 hidden sm:inline">Lọc theo:</span>
           {['ALL', 'CONDITIONAL', 'REJECTED', 'DATA_INCOMPLETE'].map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
               className={`px-2 py-0.5 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
                 filter === f
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                  : 'text-slate-400 hover:text-white bg-white/[0.02]'
+                  ? 'bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-200/60 dark:bg-white/[0.04]'
               }`}
             >
               {f === 'ALL' ? 'Tất cả' : f}
@@ -138,10 +138,10 @@ export const BenchmarkLab: React.FC = () => {
       </div>
 
       {/* Table 20 cases */}
-      <div className="overflow-x-auto border border-white/[0.06] rounded-xl">
+      <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="bg-obsidian-900/80 dark:bg-obsidian-900/80 light:bg-slate-100 text-slate-400 border-b border-white/[0.06] font-mono text-[11px]">
+            <tr className="bg-slate-100 text-slate-700 dark:bg-slate-950 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800 font-mono text-[11px]">
               <th className="py-2.5 px-3 w-16">Mã Ca</th>
               <th className="py-2.5 px-3">Tình Huống Kiểm Thử Tài Chính</th>
               <th className="py-2.5 px-3 w-32">Kỳ Vọng</th>
@@ -149,35 +149,35 @@ export const BenchmarkLab: React.FC = () => {
               <th className="py-2.5 px-3 w-24 text-center">Kết Quả</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.04]">
+          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {filteredCases.map((c) => (
-              <tr key={c.case_id} className="hover:bg-white/[0.02] transition-colors">
-                <td className="py-2.5 px-3 font-mono font-bold text-slate-300 dark:text-slate-300 light:text-slate-700">
+              <tr key={c.case_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                <td className="py-2.5 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">
                   {c.case_id}
                 </td>
-                <td className="py-2.5 px-3 font-sans text-slate-200 dark:text-slate-200 light:text-slate-800">
+                <td className="py-2.5 px-3 font-sans text-slate-800 dark:text-slate-200 font-medium">
                   {c.title}
                 </td>
                 <td className="py-2.5 px-3 font-mono">
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
                       c.expected_status === 'CONDITIONAL'
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
                         : c.expected_status === 'REJECTED'
-                        ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                        ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/30'
+                        : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30'
                     }`}
                   >
                     {c.expected_status}
                   </span>
                 </td>
-                <td className="py-2.5 px-3 font-mono tabular-nums text-right text-slate-300">
+                <td className="py-2.5 px-3 font-mono tabular-nums text-right text-slate-800 dark:text-slate-200">
                   {c.expected_ending_cash_vnd !== null
                     ? `${c.expected_ending_cash_vnd.toLocaleString()} VND`
                     : 'N/A'}
                 </td>
                 <td className="py-2.5 px-3 text-center">
-                  <span className="inline-flex items-center space-x-1 text-emerald-400 font-mono text-[11px] font-bold">
+                  <span className="inline-flex items-center space-x-1 text-emerald-600 dark:text-emerald-400 font-mono text-[11px] font-bold">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>ĐẠT</span>
                   </span>

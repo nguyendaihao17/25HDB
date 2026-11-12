@@ -71,17 +71,17 @@ export const MarketHubView: React.FC = () => {
   return (
     <div className="space-y-5">
       {/* Search & Q&A Box */}
-      <div className="p-5 rounded-2xl border transition-colors glass-panel-dark dark:glass-panel-dark light:glass-panel-light">
+      <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center space-x-2">
             <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white dark:text-white light:text-slate-900 tracking-tight">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">
                 Hỏi Đáp Bằng Chứng Thị Trường (Hybrid RAG)
               </h3>
-              <p className="text-xs text-slate-400 dark:text-slate-400 light:text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 Tìm kiếm từ khóa chính xác FTS5 (BM25) kết hợp Vector Ngữ nghĩa Gemini 001 qua thuật toán RRF.
               </p>
             </div>
@@ -96,7 +96,7 @@ export const MarketHubView: React.FC = () => {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
             placeholder="Nhập câu hỏi tra cứu bằng chứng thị trường, khách hàng hoặc nhà cung cấp..."
-            className="w-full pl-10 pr-28 py-3 rounded-xl bg-obsidian-900/90 dark:bg-obsidian-900/90 light:bg-slate-50 border border-white/10 dark:border-white/10 light:border-slate-300 text-xs text-white dark:text-white light:text-slate-900 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all font-sans"
+            className="w-full pl-10 pr-28 py-3 rounded-xl bg-slate-50 border border-slate-300 text-slate-900 placeholder-slate-400 dark:bg-slate-950 dark:border-slate-700 dark:text-slate-100 dark:placeholder-slate-500 text-xs focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all font-sans"
           />
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5" />
           <button
@@ -125,7 +125,7 @@ export const MarketHubView: React.FC = () => {
                 setQuery(p);
                 handleSearch(p);
               }}
-              className="text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.04] dark:bg-white/[0.04] light:bg-slate-100 hover:bg-white/[0.08] dark:hover:bg-white/[0.08] light:hover:bg-slate-200 text-slate-300 dark:text-slate-300 light:text-slate-700 border border-white/[0.06] light:border-slate-200 transition-colors cursor-pointer truncate max-w-xs"
+              className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] dark:text-slate-300 dark:border-white/[0.08] transition-colors cursor-pointer truncate max-w-xs"
             >
               {p}
             </button>
@@ -137,8 +137,8 @@ export const MarketHubView: React.FC = () => {
       {ragResult && (
         <div className="space-y-4">
           {/* AI Synthesis Box */}
-          <div className="p-5 rounded-2xl border glass-panel-dark dark:glass-panel-dark light:glass-panel-light space-y-3">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+          <div className="p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-slate-900/90 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/[0.06] pb-3">
               <div className="flex items-center space-x-2">
                 <span className="text-xs font-bold text-indigo-400 font-mono uppercase tracking-wider flex items-center space-x-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
@@ -150,7 +150,7 @@ export const MarketHubView: React.FC = () => {
               </span>
             </div>
 
-            <div className="text-xs text-slate-200 dark:text-slate-200 light:text-slate-800 leading-relaxed whitespace-pre-line space-y-2 font-sans">
+            <div className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line space-y-2 font-sans">
               {ragResult.synthesis}
             </div>
           </div>
@@ -158,7 +158,7 @@ export const MarketHubView: React.FC = () => {
           {/* Evidence Cards */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+              <h4 className="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
                 <Database className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Bằng chứng nguồn trích xuất ({ragResult.chunks.length} đoạn):</span>
               </h4>
@@ -168,7 +168,7 @@ export const MarketHubView: React.FC = () => {
               {ragResult.chunks.map((c, idx) => (
                 <div
                   key={c.chunk_id || idx}
-                  className="p-4 rounded-xl border border-white/[0.06] bg-obsidian-850/80 dark:bg-obsidian-850/80 light:bg-white text-xs space-y-2 hover:border-emerald-500/30 transition-all"
+                  className="p-4 rounded-xl border border-slate-200 bg-white text-slate-800 dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-200 text-xs space-y-2 hover:border-emerald-500/30 transition-all shadow-sm"
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center space-x-1.5 flex-wrap">
@@ -197,15 +197,15 @@ export const MarketHubView: React.FC = () => {
                     </span>
                   </div>
 
-                  <p className="text-slate-300 dark:text-slate-300 light:text-slate-700 italic border-l-2 border-emerald-500/50 pl-3 my-2 leading-relaxed">
+                  <p className="text-slate-700 dark:text-slate-300 italic border-l-2 border-emerald-500/50 pl-3 my-2 leading-relaxed">
                     "{c.content}"
                   </p>
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-white/[0.04]">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-white/[0.04]">
                     <span className="truncate max-w-[200px]" title={c.filename}>
                       📄 {c.filename}
                     </span>
-                    <span className="text-[10px] uppercase font-mono px-1.5 py-0.2 rounded bg-white/[0.04] text-slate-400">
+                    <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-slate-400">
                       Trang {c.page_number}
                     </span>
                   </div>
@@ -218,24 +218,24 @@ export const MarketHubView: React.FC = () => {
 
       {/* Polite Empty State if no result after searching */}
       {hasSearched && ragResult && ragResult.chunks.length === 0 && (
-        <div className="p-8 text-center rounded-2xl border border-dashed border-white/10 bg-obsidian-850/40 text-xs space-y-2">
+        <div className="p-8 text-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-slate-800 dark:border-white/10 dark:bg-slate-900/40 dark:text-slate-200 text-xs space-y-2">
           <HelpCircle className="w-8 h-8 text-amber-400 mx-auto" />
-          <h4 className="font-bold text-slate-200">Chưa đủ dữ liệu trong Data Hub</h4>
-          <p className="text-slate-400 max-w-sm mx-auto">
+          <h4 className="font-bold text-slate-900 dark:text-slate-200">Chưa đủ dữ liệu trong Data Hub</h4>
+          <p className="text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
             Hệ thống không tìm thấy đoạn dữ liệu nào khớp với câu hỏi. Bạn có thể tải lên thêm tài liệu báo cáo hoặc báo giá bên dưới.
           </p>
         </div>
       )}
 
       {/* Upload New Document Panel */}
-      <div className="p-4 rounded-xl border border-white/[0.06] bg-obsidian-850/60 dark:bg-obsidian-850/60 light:bg-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+      <div className="p-4 rounded-xl border border-slate-200 bg-slate-100/80 dark:border-slate-800 dark:bg-slate-900/60 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
         <div className="flex items-center space-x-2.5">
           <UploadCloud className="w-4 h-4 text-emerald-400 shrink-0" />
           <div>
-            <span className="font-semibold text-slate-200 dark:text-slate-200 light:text-slate-800">
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
               Bổ sung tài liệu vào Data Hub:
             </span>
-            <span className="text-slate-400 text-[11px] ml-1 hidden sm:inline">
+            <span className="text-slate-500 dark:text-slate-400 text-[11px] ml-1 hidden sm:inline">
               Hỗ trợ PDF (lớp chữ), Excel (.xlsx), CSV, Text (.txt, .md).
             </span>
           </div>
@@ -246,7 +246,7 @@ export const MarketHubView: React.FC = () => {
             type="file"
             accept=".pdf,.xlsx,.xls,.csv,.txt,.md"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="text-[11px] text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-white/10 file:text-slate-200 hover:file:bg-white/20 cursor-pointer"
+            className="text-[11px] text-slate-500 dark:text-slate-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border file:border-slate-200 dark:file:border-slate-700 file:text-[11px] file:font-semibold file:bg-slate-200 file:text-slate-800 hover:file:bg-slate-300 dark:file:bg-slate-800 dark:file:text-slate-200 dark:hover:file:bg-slate-700 cursor-pointer"
           />
           <button
             onClick={handleUpload}
