@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
+import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { MarketHubView } from './components/step1_market/MarketHubView';
 import { NicheSensitivityChart } from './components/step1_market/NicheSensitivityChart';
@@ -140,23 +141,28 @@ const MainAppContent: React.FC = () => {
   const bankRatePct = morphosResult?.implicit_capital_analysis?.bank_annual_rate_pct ?? 15.0;
 
   return (
-    <div className="min-h-screen flex flex-col font-sans transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-50">
-      {/* Global Topbar with Stepper & Quick Actions */}
-      <Header
-        health={health}
-        onVerify={handleVerify}
-        isVerifying={isVerifying}
-        activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setActiveTab(tab);
-          if (tab === 'step3' && !morphosResult) {
-            handleRunMorphos();
-          }
-        }}
-      />
+    <div className="min-h-screen flex font-sans transition-colors duration-200 bg-[#F6F9F8] text-slate-900 dark:bg-[#0B1117] dark:text-slate-50">
+      {/* Left Sidebar (Desktop Fixed) */}
+      <Sidebar currentView="home" />
 
-      {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24">
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Global Topbar with Stepper & Quick Actions */}
+        <Header
+          health={health}
+          onVerify={handleVerify}
+          isVerifying={isVerifying}
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            if (tab === 'step3' && !morphosResult) {
+              handleRunMorphos();
+            }
+          }}
+        />
+
+        {/* Main Canvas */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24">
         <AnimatePresence mode="wait">
           {activeTab === 'step1' && (
             <motion.div
@@ -194,7 +200,7 @@ const MainAppContent: React.FC = () => {
               className="space-y-6"
             >
               {/* MORPHOS Top Status Banner Card */}
-              <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+              <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
                 <div className="space-y-1.5">
                   <div className="flex items-center space-x-2.5">
                     <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
@@ -254,13 +260,13 @@ const MainAppContent: React.FC = () => {
               {/* 3 Top Bento KPI Cards with prominent text-2xl/text-3xl tabular-nums */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* KPI 1: Tổng Giá Trị Đơn Hàng */}
-                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 shadow-sm flex flex-col justify-between">
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
                     <span className="flex items-center space-x-1.5 font-medium text-slate-700 dark:text-slate-300">
-                      <Package className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
+                      <Package className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>Tổng Giá Trị Nhập Hàng</span>
                     </span>
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 font-medium">
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-medium">
                       MOQ: {morphosPlan.moq?.toLocaleString()}
                     </span>
                   </div>
@@ -275,7 +281,7 @@ const MainAppContent: React.FC = () => {
                 </div>
 
                 {/* KPI 2: Số Dư Tiền Mặt Thấp Nhất */}
-                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 shadow-sm flex flex-col justify-between">
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
                     <span className="flex items-center space-x-1.5 font-medium text-slate-700 dark:text-slate-300">
                       <TrendingDown className="w-3.5 h-3.5 text-rose-500 dark:text-rose-400" />
@@ -306,7 +312,7 @@ const MainAppContent: React.FC = () => {
                 </div>
 
                 {/* KPI 3: Chi Phí Vốn Ngầm */}
-                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 shadow-sm flex flex-col justify-between">
+                <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 shadow-sm flex flex-col justify-between">
                   <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs">
                     <span className="flex items-center space-x-1.5 font-medium text-slate-700 dark:text-slate-300">
                       <Percent className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
@@ -388,19 +394,28 @@ const MainAppContent: React.FC = () => {
         }}
       />
 
-      {/* Global Footer */}
-      <footer className="border-t transition-colors duration-200 border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950 py-6">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
-          <div className="flex items-center space-x-2">
-            <span className="font-semibold text-slate-700 dark:text-slate-300">VIETBIZ GENESIS</span>
-            <span>•</span>
-            <span className="text-slate-600 dark:text-slate-400">Nền tảng Hỗ trợ Quyết định Kinh doanh & Dòng tiền TMĐT Việt Nam</span>
+        {/* Global Footer (theo mẫu image_6c0d48.jpg) */}
+        <footer className="border-t transition-colors duration-200 border-slate-200/90 bg-white dark:border-slate-800 dark:bg-[#111922] py-4">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
+            <div className="flex items-center space-x-2">
+              <span className="font-bold text-slate-800 dark:text-slate-200">VIETBIZ GENESIS</span>
+              <span className="text-slate-300 dark:text-slate-600">|</span>
+              <span className="text-slate-600 dark:text-slate-400">Nền tảng hỗ trợ Quyết định Kinh doanh &amp; Đầu tư tiên tiến</span>
+            </div>
+            <div className="flex items-center space-x-4 text-xs">
+              <span className="flex items-center space-x-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Đã sẵn sàng</span>
+              </span>
+              <span className="text-slate-300 dark:text-slate-600">|</span>
+              <span className="flex items-center space-x-1 text-slate-600 dark:text-slate-400 hover:text-emerald-700 cursor-pointer">
+                <span>🎧</span>
+                <span>Liên hệ hỗ trợ</span>
+              </span>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            Nguyên tắc cốt lõi: AI Đọc & Giải thích — Code Tính toán Xác định (VND nguyên đồng) — Doanh nghiệp Quyết định.
-          </div>
-        </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   );
 };

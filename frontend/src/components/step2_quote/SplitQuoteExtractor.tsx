@@ -271,7 +271,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Banner Notice & Actions */}
-      <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-sm">
+      <div className="p-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#111922] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-2xs">
         <div className="flex items-center space-x-2.5">
           <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span className="text-slate-700 dark:text-slate-200">
@@ -330,7 +330,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
       {/* Split Screen 5/7 (Desktop lg:grid-cols-12 gap-6) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* NỬA TRÁI (5 phần): VĂN BẢN BÁO GIÁ NGUỒN */}
-        <div className="lg:col-span-5 p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col space-y-3 shadow-sm">
+        <div className="lg:col-span-5 p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col space-y-3 shadow-sm">
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
             <div className="flex items-center space-x-2">
               <FileText className="w-4 h-4 text-amber-500 dark:text-amber-400" />
@@ -357,7 +357,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         </div>
 
         {/* NỬA PHẢI (7 phần): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
-        <div className="lg:col-span-7 p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col justify-between space-y-4 shadow-sm">
+        <div className="lg:col-span-7 p-5 rounded-2xl border glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
           <div>
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 mb-3">
               <div className="flex items-center space-x-2">

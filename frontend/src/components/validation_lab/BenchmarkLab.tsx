@@ -69,7 +69,7 @@ export const BenchmarkLab: React.FC = () => {
   });
 
   return (
-    <div className="glass-panel p-5 pb-24 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 space-y-5 shadow-sm">
+    <div className="glass-panel p-5 pb-24 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 space-y-5 shadow-sm">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>

@@ -93,7 +93,7 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
   };
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 space-y-4 shadow-sm">
+    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 space-y-4 shadow-sm">
       {/* Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
         <div>

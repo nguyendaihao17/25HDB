@@ -119,7 +119,7 @@ ${counterfactual?.recommended_adjustments?.map((a) => `#### ${a.option_id}: ${a.
   };
 
   return (
-    <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col justify-between space-y-4 shadow-sm">
+    <div className="p-5 rounded-2xl border transition-colors glass-panel bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
         <div>

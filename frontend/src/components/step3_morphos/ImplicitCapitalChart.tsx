@@ -46,7 +46,7 @@ export const ImplicitCapitalChart: React.FC<ImplicitCapitalChartProps> = ({ anal
   ];
 
   return (
-    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80 flex flex-col justify-between space-y-4 shadow-sm">
+    <div className="glass-panel p-5 rounded-2xl border transition-colors bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800 flex flex-col justify-between space-y-4 shadow-sm">
       {/* Header */}
       <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
         <div className="flex items-center space-x-2">

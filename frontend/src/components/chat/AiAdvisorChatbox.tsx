@@ -170,29 +170,22 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
   return (
     <>
-      {/* 1. Single Unified Floating Launcher Button */}
-      <div className="fixed bottom-6 right-6 z-50">
+      {/* 1. Single Compact Circular Floating Launcher Button (theo mẫu ảnh) */}
+      <div className="fixed bottom-5 right-5 z-50">
         <AnimatePresence>
           {!isOpen && (
             <motion.button
               initial={{ scale: 0.8, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.8, opacity: 0 }}
-              whileHover={{ scale: 1.04 }}
-              whileTap={{ scale: 0.96 }}
+              whileHover={{ scale: 1.08 }}
+              whileTap={{ scale: 0.94 }}
               onClick={() => setIsOpen(true)}
-              className="group relative flex items-center space-x-2.5 px-4 py-3 rounded-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-xl shadow-emerald-950/40 border border-white/20 transition-all cursor-pointer"
+              title="Trợ Lý AI Doanh Nghiệp (Gemini)"
+              aria-label="Mở Trợ Lý AI Doanh Nghiệp"
+              className="w-12 h-12 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white shadow-xl shadow-emerald-950/30 flex items-center justify-center transition-all cursor-pointer border border-emerald-600/40"
             >
-              <div className="relative">
-                <Sparkles className="w-5 h-5 text-amber-300 animate-pulse" />
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
-              </div>
-              <div className="text-left">
-                <div className="text-xs font-bold tracking-wide">Trợ Lý AI Doanh Nghiệp</div>
-                <div className="text-[10px] text-emerald-100 flex items-center space-x-1">
-                  <span>{isVerified ? 'Gemini Live' : 'Cố vấn sẵn sàng'}</span>
-                </div>
-              </div>
+              <Bot className="w-6 h-6 stroke-[2.2]" />
             </motion.button>
           )}
         </AnimatePresence>
@@ -206,7 +199,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.96 }}
             transition={{ duration: 0.2 }}
-            className="fixed bottom-6 right-6 z-50 w-[calc(100vw-2.5rem)] sm:w-[420px] h-[580px] max-h-[85vh] flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-white border-slate-200 dark:bg-[#111827] dark:border-slate-800/80"
+            className="fixed bottom-5 right-5 z-50 w-[calc(100vw-2.5rem)] sm:w-[420px] h-[580px] max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl backdrop-blur-xl overflow-hidden bg-white border-slate-200 dark:bg-[#111922] dark:border-slate-800"
           >
             {/* Header */}
             <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 flex items-center justify-between">
