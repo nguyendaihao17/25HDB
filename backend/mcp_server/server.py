@@ -136,6 +136,9 @@ def evaluate_confirmed_morphos_plan(
         "negative_milestones": morphos_result.get("negative_milestones", []),
         "implicit_capital_analysis": morphos_result.get("implicit_capital_analysis"),
         "counterfactual_adjustments": {
+            "solver_status": counterfactual.solver_status,
+            "adjustments_count": counterfactual.adjustments_count,
+            "recommended_adjustments": counterfactual.recommended_adjustments,
             "max_day0_payment_vnd": counterfactual.max_day0_payment_vnd,
             "earliest_safe_batch2_day": counterfactual.earliest_safe_batch2_day,
             "min_required_inflow_vnd": counterfactual.min_required_inflow_vnd,

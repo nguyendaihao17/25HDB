@@ -165,7 +165,24 @@ export interface MorphosEvaluationResponse {
   disclaimer: string;
 }
 
+export interface CounterfactualAdjustment {
+  option_id: string; // ADJ-01, ADJ-02, ADJ-03, ADJ-04
+  lever: string;
+  description_vi: string;
+  required_reduction_vnd?: number;
+  recommended_payment_day?: number;
+  min_required_inflow_vnd?: number;
+  min_required_inflow_pct?: number;
+  max_affordable_qty?: number;
+  current_moq?: number;
+  max_fair_installment_total_vnd?: number;
+  net_saving_with_short_term_loan_vnd?: number;
+}
+
 export interface CounterfactualResult {
+  solver_status?: string;
+  adjustments_count?: number;
+  recommended_adjustments?: CounterfactualAdjustment[];
   max_day0_payment_vnd?: number;
   earliest_safe_batch2_day?: number;
   min_required_inflow_vnd?: number;

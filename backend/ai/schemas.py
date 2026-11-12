@@ -270,8 +270,25 @@ class MorphosEvaluationResponse(BaseModel):
 # 7. BỘ GIẢI PHẢN THỰC (COUNTERFACTUAL SOLVER)
 # ============================================================================
 
+class CounterfactualAdjustment(BaseModel):
+    option_id: str  # ADJ-01, ADJ-02, ADJ-03, ADJ-04
+    lever: str
+    description_vi: str
+    required_reduction_vnd: Optional[int] = None
+    recommended_payment_day: Optional[int] = None
+    min_required_inflow_vnd: Optional[int] = None
+    min_required_inflow_pct: Optional[float] = None
+    max_affordable_qty: Optional[int] = None
+    current_moq: Optional[int] = None
+    max_fair_installment_total_vnd: Optional[int] = None
+    net_saving_with_short_term_loan_vnd: Optional[int] = None
+
+
 class CounterfactualResult(BaseModel):
     """Kết quả 4 đòn bẩy điều chỉnh khi MORPHOS trả về REJECTED hoặc CONDITIONAL."""
+    solver_status: str = "SOLVED"
+    adjustments_count: int = 0
+    recommended_adjustments: List[Dict[str, Any]] = []
     max_day0_payment_vnd: Optional[int] = None
     earliest_safe_batch2_day: Optional[int] = None
     min_required_inflow_vnd: Optional[int] = None

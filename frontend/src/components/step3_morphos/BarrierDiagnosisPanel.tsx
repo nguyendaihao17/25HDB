@@ -156,6 +156,78 @@ export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
             </div>
           </div>
 
+          {/* Chi tiết từng phương án đòn bẩy định lượng (ADJ-01 -> ADJ-04) */}
+          {counterfactual.recommended_adjustments && counterfactual.recommended_adjustments.length > 0 && (
+            <div className="space-y-2.5 pt-2">
+              <div className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center space-x-1.5">
+                <span>🎯</span>
+                <span>Phương án tháo gỡ rào cản định lượng ({counterfactual.adjustments_count || counterfactual.recommended_adjustments.length} phương án):</span>
+              </div>
+              <div className="space-y-2">
+                {counterfactual.recommended_adjustments.map((adj) => (
+                  <div
+                    key={adj.option_id}
+                    className="p-3 bg-white border border-slate-200 rounded-md shadow-xs hover:border-slate-300 transition-colors text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <span className="px-2 py-0.5 bg-slate-900 text-white font-mono font-bold text-[10px] rounded">
+                          {adj.option_id}
+                        </span>
+                        <span className="font-semibold text-slate-800">
+                          {adj.lever === 'RESTRUCTURE_PAYMENT_SCHEDULE' && 'Lùi Lịch Thanh Toán Đợt Chi'}
+                          {adj.lever === 'ACCELERATE_RECEIVABLES' && 'Đôn Đốc Thu Hồi Nợ / Dòng Tiền Vào'}
+                          {adj.lever === 'ADJUST_ORDER_QTY_OR_MOQ' && 'Điều Chỉnh Quy Mô Đơn Hàng / Đàm Phán MOQ'}
+                          {adj.lever === 'SWITCH_TO_SPOT_OR_RENEGOTIATE_SURCHARGE' && 'Vay Ngắn Hạn Trả Ngay / Đàm Phán Chi Phí Trả Chậm'}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 font-mono">{adj.lever}</span>
+                    </div>
+
+                    <p className="text-slate-700 leading-relaxed bg-slate-50 p-2 rounded border border-slate-100">
+                      {adj.description_vi}
+                    </p>
+
+                    <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
+                      {adj.required_reduction_vnd !== undefined && (
+                        <span className="px-2 py-0.5 bg-rose-50 text-rose-800 border border-rose-200 rounded">
+                          Mức thiếu hụt: <strong>{adj.required_reduction_vnd.toLocaleString()} VND</strong>
+                        </span>
+                      )}
+                      {adj.recommended_payment_day !== undefined && (
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded">
+                          Khuyến nghị dời sau: <strong>Ngày {adj.recommended_payment_day}</strong>
+                        </span>
+                      )}
+                      {adj.min_required_inflow_vnd !== undefined && (
+                        <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded">
+                          Dòng tiền cần thu: <strong>{adj.min_required_inflow_vnd.toLocaleString()} VND</strong>
+                          {adj.min_required_inflow_pct !== undefined && ` (~${adj.min_required_inflow_pct}%)`}
+                        </span>
+                      )}
+                      {adj.max_affordable_qty !== undefined && (
+                        <span className="px-2 py-0.5 bg-sky-50 text-sky-800 border border-sky-200 rounded">
+                          Số lượng tự mua tối đa: <strong>{adj.max_affordable_qty.toLocaleString()}</strong>
+                          {adj.current_moq !== undefined && ` (MOQ hiện tại: ${adj.current_moq.toLocaleString()})`}
+                        </span>
+                      )}
+                      {adj.max_fair_installment_total_vnd !== undefined && (
+                        <span className="px-2 py-0.5 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded">
+                          Tổng giá trả chậm hợp lý: <strong>&lt;= {adj.max_fair_installment_total_vnd.toLocaleString()} VND</strong>
+                        </span>
+                      )}
+                      {adj.net_saving_with_short_term_loan_vnd !== undefined && (
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded font-semibold">
+                          Tiết kiệm nếu vay trả ngay: <strong>+{adj.net_saving_with_short_term_loan_vnd.toLocaleString()} VND</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Ghi chú chi tiết */}
           {counterfactual.notes.length > 0 && (
             <div className="p-3 bg-emerald-50/50 border border-emerald-200 rounded-md text-xs text-slate-700 space-y-1">
