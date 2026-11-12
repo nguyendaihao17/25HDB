@@ -8,8 +8,25 @@ import re
 from typing import Optional
 from dotenv import load_dotenv
 
-# Tự động nạp biến môi trường từ .env nếu có
-load_dotenv()
+# ---------------------------------------------------------------------------
+# Cấu hình Bảo mật, CORS & Giới hạn Đầu vào
+# ---------------------------------------------------------------------------
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "vietbiz-admin-secret-2026")
+
+raw_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000",
+)
+ALLOWED_ORIGINS: list[str] = [o.strip() for o in raw_origins.split(",") if o.strip()]
+
+MAX_RAW_TEXT_CHARS = 20_000
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10MB
+MIN_TOP_K = 1
+MAX_TOP_K = 20
+MIN_AUDIT_LIMIT = 1
+MAX_AUDIT_LIMIT = 200
+MAX_CHAT_TURNS = 20
+MAX_CHAT_MSG_CHARS = 4_000
 
 
 # ---------------------------------------------------------------------------
@@ -37,10 +54,19 @@ def resolve_safe_model_id(model_id: Optional[str]) -> str:
 
 def redact_api_key(text: str) -> str:
     """Che mờ API key trong bất kỳ chuỗi văn bản nào (log, error, response)."""
-    key = os.getenv("GEMINI_API_KEY", "")
-    out = re.sub(r"AIza[0-9A-Za-z\-_]{20,}", "[REDACTED_API_KEY]", str(text))
+    if not text:
+        return ""
+    out = str(text)
+    key = os.getenv("GEMINI_API_KEY", "").strip()
     if key and len(key) >= 6:
         out = out.replace(key, "[REDACTED_API_KEY]")
+    out = re.sub(r"AIza[0-9A-Za-z\-_]{20,}", "[REDACTED_API_KEY]", out)
+    out = re.sub(
+        r"\b(?:sk-[a-zA-Z0-9_\-]{20,}|bearer\s+[a-zA-Z0-9_\-\.]{20,}|[a-zA-Z0-9_\-]{32,})\b",
+        "[REDACTED_API_KEY]",
+        out,
+        flags=re.IGNORECASE,
+    )
     return out
 
 

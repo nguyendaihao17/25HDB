@@ -4,36 +4,26 @@ import numpy as np
 from typing import List, Dict, Any, Optional, Type
 from pydantic import BaseModel, Field
 from google import genai
-from google.genai import types
+from google.genai import types, errors
 from dotenv import load_dotenv
+
+from backend.config import (
+    DEFAULT_GENERATION_MODEL,
+    DEFAULT_EMBEDDING_MODEL,
+    resolve_safe_model_id,
+    redact_api_key,
+)
 
 load_dotenv()
 
-# Model ID chuẩn theo tài liệu Google AI Studio hiện hành (Tuyệt đối không dùng gemini-2.0-flash)
-DEFAULT_GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
-DEFAULT_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 
-SHUTDOWN_OR_DEPRECATED_MODELS = {
-    "gemini-2.0-flash": "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-001": "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-lite": "gemini-2.5-flash-lite",
-    "gemini-2.5-flash": "gemini-3.5-flash-lite",
-}
-
-
-def resolve_safe_model_id(model_id: Optional[str]) -> str:
-    if not model_id:
-        return DEFAULT_GENERATION_MODEL
-    cleaned = model_id.strip()
-    return SHUTDOWN_OR_DEPRECATED_MODELS.get(cleaned, cleaned)
-
-
-def redact_api_key(text: str) -> str:
-    key = os.getenv("GEMINI_API_KEY", "")
-    out = re.sub(r"AIza[0-9A-Za-z\-_]{20,}", "[REDACTED_API_KEY]", str(text))
-    if key and len(key) >= 6:
-        out = out.replace(key, "[REDACTED_API_KEY]")
-    return out
+def _is_not_found_error(exc: Exception) -> bool:
+    """Kiểm tra lỗi NOT_FOUND (HTTP 404) theo kiểu lỗi thay vì quét chuỗi."""
+    if isinstance(exc, errors.APIError) and exc.code == 404:
+        return True
+    if getattr(exc, "code", None) == 404 or getattr(exc, "status_code", None) == 404:
+        return True
+    return False
 
 
 class GeminiProductionGateway:
@@ -46,6 +36,11 @@ class GeminiProductionGateway:
         self._client: Optional[genai.Client] = None
         if self.api_key:
             self._client = genai.Client(api_key=self.api_key)
+
+    @property
+    def client(self) -> Optional[genai.Client]:
+        """Truy cập an toàn tới client Google GenAI."""
+        return self._client
 
     def check_health(self, verify_live: bool = False) -> Dict[str, Any]:
         """Phân biệt rõ 'Đã cấu hình khóa' và 'Đã kiểm tra kết nối thật'."""
@@ -143,9 +138,7 @@ class GeminiProductionGateway:
                 ),
             )
         except Exception as exc:
-            err_msg = str(exc)
-            if "no longer available" in err_msg or "404" in err_msg:
-                self.model_id = "gemini-3.5-flash-lite"
+            if _is_not_found_error(exc):
                 resp = self._client.models.generate_content(
                     model="gemini-3.5-flash-lite",
                     contents=contents,
@@ -180,9 +173,7 @@ class GeminiProductionGateway:
                 ),
             )
         except Exception as exc:
-            err_msg = str(exc)
-            if "no longer available" in err_msg or "404" in err_msg:
-                self.model_id = "gemini-3.5-flash-lite"
+            if _is_not_found_error(exc):
                 resp = self._client.models.generate_content(
                     model="gemini-3.5-flash-lite",
                     contents=user_prompt,
@@ -195,6 +186,8 @@ class GeminiProductionGateway:
                 )
             else:
                 raise
+        if not resp or resp.text is None:
+            raise ValueError("Gemini trả về phản hồi rỗng hoặc bị chặn (resp.text is None).")
         return response_schema.model_validate_json(resp.text)
 
 

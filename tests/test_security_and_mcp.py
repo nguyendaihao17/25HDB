@@ -20,9 +20,10 @@ from backend.mcp_server.mcp_client_bridge import mcp_bridge, ALLOWLISTED_TOOLS
 class TestSecurityAndMCP(unittest.TestCase):
     def test_api_key_redaction(self):
         """Khóa API thật không được xuất hiện trong log, lỗi hay chuỗi kết quả."""
-        sample_log = "Error connecting to https://generativelanguage.googleapis.com with key AIzaSyFakeSecretKey12345XYZ"
+        sample_log = "Error connecting to https://generativelanguage.googleapis.com with key AIzaSyFakeSecretKey12345XYZ and sk-abcdef123456789012345678"
         masked = redact_api_key(sample_log)
         self.assertNotIn("AIzaSyFakeSecretKey12345XYZ", masked)
+        self.assertNotIn("sk-abcdef123456789012345678", masked)
         self.assertIn("[REDACTED_API_KEY]", masked)
 
     def test_model_id_blocking_and_mapping(self):

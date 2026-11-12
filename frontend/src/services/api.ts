@@ -124,16 +124,26 @@ export const api = {
   async configureAiKey(
     apiKey: string,
     modelId?: string,
-    persistToEnv: boolean = true
+    adminToken?: string
   ): Promise<SystemHealth> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (adminToken) {
+      headers['X-Admin-Token'] = adminToken;
+    }
     const res = await fetch(`${API_BASE}/ai/configure-key`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ api_key: apiKey, model_id: modelId, persist_to_env: persistToEnv }),
+      headers,
+      body: JSON.stringify({ api_key: apiKey, model_id: modelId }),
     });
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || 'Lỗi cấu hình khóa Gemini');
+      let detail = 'Lỗi cấu hình khóa Gemini';
+      try {
+        const err = await res.json();
+        detail = err.detail || detail;
+      } catch {
+        detail = (await res.text()) || detail;
+      }
+      throw new Error(detail);
     }
     return res.json();
   },

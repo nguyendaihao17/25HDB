@@ -79,12 +79,6 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
-  // Modal cấu hình Gemini API Key
-  const [showKeyModal, setShowKeyModal] = useState<boolean>(false);
-  const [apiKeyInput, setApiKeyInput] = useState<string>('');
-  const [showKeySecret, setShowKeySecret] = useState<boolean>(false);
-  const [isSavingKey, setIsSavingKey] = useState<boolean>(false);
-
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -139,25 +133,6 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
       },
     ]);
     showToast('Đã làm mới cuộc hội thoại!', 'info');
-  };
-
-  const handleSaveApiKey = async () => {
-    if (!apiKeyInput.trim()) {
-      showToast('Vui lòng nhập Google Gemini API Key hợp lệ', 'warning');
-      return;
-    }
-    setIsSavingKey(true);
-    try {
-      const res = await api.configureAiKey(apiKeyInput.trim(), undefined, true);
-      await onRefreshHealth();
-      setShowKeyModal(false);
-      setApiKeyInput('');
-      showToast(res.message_vi || 'Cấu hình Gemini API Key thành công!', 'success');
-    } catch (err: any) {
-      showToast(`Không thể lưu API Key: ${err.message}`, 'error');
-    } finally {
-      setIsSavingKey(false);
-    }
   };
 
   const isVerified = health?.state === 'CONNECTION_VERIFIED';
@@ -236,13 +211,6 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
               {/* Action Icons */}
               <div className="flex items-center space-x-1">
-                <button
-                  onClick={() => setShowKeyModal(true)}
-                  title="Cấu hình Gemini API Key"
-                  className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Key className="w-4 h-4" />
-                </button>
                 <button
                   onClick={handleClearHistory}
                   title="Làm mới cuộc trò chuyện"
@@ -387,87 +355,6 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
               </div>
             </div>
           </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Modal Cấu hình API Key */}
-      <AnimatePresence>
-        {showKeyModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-md p-5 rounded-2xl bg-obsidian-900 border border-white/10 shadow-2xl text-slate-100 space-y-4"
-            >
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <div className="flex items-center space-x-2">
-                  <span className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <Key className="w-4 h-4" />
-                  </span>
-                  <h3 className="text-sm font-bold text-white uppercase tracking-wide">
-                    Cấu Hình Google Gemini API Key
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setShowKeyModal(false)}
-                  className="p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="text-xs text-slate-400 space-y-2 leading-relaxed">
-                <p>
-                  Nhập Google Gemini API Key của bạn để mở khóa toàn bộ năng lực phân tích tài liệu và trò chuyện chuyên sâu trực tiếp với model <strong className="text-slate-200">gemini-2.5-flash-lite</strong>.
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Khóa API được lưu an toàn trong file <code className="text-emerald-400 bg-obsidian-950 px-1 py-0.5 rounded">.env</code> ở Backend và tự động che mờ khi ghi log.
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wide">
-                  Gemini API Key:
-                </label>
-                <div className="relative">
-                  <input
-                    type={showKeySecret ? 'text' : 'password'}
-                    value={apiKeyInput}
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder="AIzaSy..."
-                    className="w-full bg-obsidian-950 text-white placeholder-slate-600 font-mono text-xs rounded-xl px-3.5 py-2.5 pr-10 border border-white/10 outline-none focus:border-emerald-500/50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKeySecret(!showKeySecret)}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    {showKeySecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end space-x-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowKeyModal(false)}
-                  className="px-3.5 py-2 rounded-xl bg-obsidian-800 hover:bg-obsidian-750 text-slate-300 text-xs font-semibold cursor-pointer"
-                >
-                  Hủy Bỏ
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveApiKey}
-                  disabled={isSavingKey}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-md flex items-center space-x-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{isSavingKey ? 'Đang Lưu...' : 'Lưu & Kích Hoạt'}</span>
-                </button>
-              </div>
-            </motion.div>
-          </div>
         )}
       </AnimatePresence>
     </>

@@ -65,7 +65,75 @@ class TestChatAndConfig(unittest.TestCase):
         self.assertEqual(data["status"], "BLOCKED_BY_GUARDRAIL")
         self.assertGreater(len(data["warnings"]), 0)
 
-    def test_configure_api_key_validation(self):
-        """Từ chối key rỗng."""
-        res = client.post("/api/ai/configure-key", json={"api_key": "   "})
-        self.assertEqual(res.status_code, 400)
+    def test_configure_api_key_auth_and_validation(self):
+        """Yêu cầu X-Admin-Token; từ chối khi thiếu token và từ chối key rỗng khi có token."""
+        # Không có token -> 401
+        res_no_token = client.post("/api/ai/configure-key", json={"api_key": "valid-key-12345"})
+        self.assertEqual(res_no_token.status_code, 401)
+
+        # Token sai -> 401
+        res_bad_token = client.post(
+            "/api/ai/configure-key",
+            headers={"X-Admin-Token": "wrong-token"},
+            json={"api_key": "valid-key-12345"},
+        )
+        self.assertEqual(res_bad_token.status_code, 401)
+
+        # Có token hợp lệ nhưng key rỗng -> 400
+        res_empty_key = client.post(
+            "/api/ai/configure-key",
+            headers={"X-Admin-Token": "vietbiz-admin-secret-2026"},
+            json={"api_key": "   "},
+        )
+        self.assertEqual(res_empty_key.status_code, 400)
+
+    def test_cors_origin_restriction(self):
+        """Origin lạ không được phản chiếu ở CORS."""
+        headers = {
+            "Origin": "http://malicious-site.com",
+            "Access-Control-Request-Method": "POST",
+        }
+        res = client.options("/api/ai/health", headers=headers)
+        allow_origin = res.headers.get("access-control-allow-origin")
+        self.assertNotEqual(allow_origin, "http://malicious-site.com")
+        self.assertNotEqual(allow_origin, "*")
+
+    def test_input_validation_limits(self):
+        """Kiểm tra các giới hạn đầu vào: raw_text, upload, top_k, limit, chat."""
+        # 1. raw_text > 20.000 chars -> 422
+        long_text = "A" * 20001
+        res_text = client.post("/api/quotes/extract", json={"raw_text": long_text})
+        self.assertEqual(res_text.status_code, 422)
+
+        # 2. top_k < 1 hoặc > 20 -> 422
+        res_topk_high = client.post("/api/rag/query", json={"query": "test", "top_k": 25})
+        self.assertEqual(res_topk_high.status_code, 422)
+        res_topk_low = client.post("/api/rag/query", json={"query": "test", "top_k": 0})
+        self.assertEqual(res_topk_low.status_code, 422)
+
+        # 3. limit audit/telemetry > 200 -> 422
+        res_audit = client.get("/api/audit/events?limit=250")
+        self.assertEqual(res_audit.status_code, 422)
+        res_telemetry = client.get("/api/telemetry/extraction?limit=0")
+        self.assertEqual(res_telemetry.status_code, 422)
+
+        # 4. chat message > 4.000 chars -> 422
+        long_msg = "X" * 4001
+        res_chat_len = client.post(
+            "/api/chat",
+            json={"messages": [{"role": "user", "content": long_msg}]},
+        )
+        self.assertEqual(res_chat_len.status_code, 422)
+
+        # 5. chat > 20 turns -> 422
+        many_msgs = [{"role": "user", "content": f"msg {i}"} for i in range(21)]
+        res_chat_turns = client.post("/api/chat", json={"messages": many_msgs})
+        self.assertEqual(res_chat_turns.status_code, 422)
+
+        # 6. upload > 10MB -> 413
+        oversized_data = b"0" * (10 * 1024 * 1024 + 10)
+        res_upload = client.post(
+            "/api/rag/upload",
+            files={"file": ("big_doc.txt", oversized_data, "text/plain")},
+        )
+        self.assertEqual(res_upload.status_code, 413)

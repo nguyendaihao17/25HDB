@@ -77,7 +77,7 @@ class RAGChunkMatch(BaseModel):
 class RAGQueryRequest(BaseModel):
     query: str
     workspace_id: str = "default"
-    top_k: int = 5
+    top_k: int = Field(default=5, ge=1, le=20)
 
 
 class RAGQueryResponse(BaseModel):
@@ -112,7 +112,7 @@ class QuoteCrossCheckResult(BaseModel):
 
 class QuoteExtractionRequest(BaseModel):
     workspace_id: str = "default"
-    raw_text: str
+    raw_text: str = Field(..., max_length=20_000)
     document_name: str = "bao_gia.txt"
 
 
@@ -320,16 +320,15 @@ class CounterfactualResult(BaseModel):
 class ConfigureApiKeyRequest(BaseModel):
     api_key: str
     model_id: Optional[str] = None
-    persist_to_env: bool = True
 
 
 class ChatMessage(BaseModel):
     role: str  # "user" | "assistant" | "model"
-    content: str
+    content: str = Field(..., max_length=4_000)
 
 
 class ChatRequest(BaseModel):
-    messages: List[ChatMessage]
+    messages: List[ChatMessage] = Field(..., min_length=1, max_length=20)
     context: Optional[Dict[str, Any]] = None
 
 

@@ -7,7 +7,7 @@ import os
 import json
 import logging
 from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, UploadFile, File, Form, Query, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, Query, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
@@ -18,6 +18,9 @@ from backend.config import (
     get_masked_key,
     detect_prompt_injection,
     DB_PATH,
+    ADMIN_TOKEN,
+    ALLOWED_ORIGINS,
+    MAX_UPLOAD_BYTES,
 )
 from backend.database.db_manager import db
 from backend.ai.gemini_gateway import gateway
@@ -75,10 +78,11 @@ app = FastAPI(
 )
 
 # CORS
+is_wildcard = "*" in ALLOWED_ORIGINS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=not is_wildcard,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -96,36 +100,24 @@ def get_ai_health(verify: bool = Query(default=False, description="Xác minh k�
 
 
 @app.post("/api/ai/configure-key", response_model=Dict[str, Any])
-def configure_ai_key(req: ConfigureApiKeyRequest):
+def configure_ai_key(
+    req: ConfigureApiKeyRequest,
+    x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
+):
     """
-    Cấu hình hoặc cập nhật GEMINI_API_KEY ở runtime và lưu vào tệp .env nếu được yêu cầu.
+    Cấu hình hoặc cập nhật GEMINI_API_KEY ở runtime (không ghi .env).
+    Yêu cầu header X-Admin-Token so với ADMIN_TOKEN.
     """
+    expected_token = os.getenv("ADMIN_TOKEN", ADMIN_TOKEN)
+    if not x_admin_token or x_admin_token != expected_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Yêu cầu header X-Admin-Token hợp lệ để cấu hình API Key.",
+        )
+
     key = req.api_key.strip()
     if not key:
         raise HTTPException(status_code=400, detail="API Key không được để trống.")
-
-    if req.persist_to_env:
-        try:
-            env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.env"))
-            lines = []
-            key_found = False
-            if os.path.exists(env_path):
-                with open(env_path, "r", encoding="utf-8") as f:
-                    lines = f.readlines()
-                new_lines = []
-                for line in lines:
-                    if line.strip().startswith("GEMINI_API_KEY="):
-                        new_lines.append(f"GEMINI_API_KEY={key}\n")
-                        key_found = True
-                    else:
-                        new_lines.append(line)
-                lines = new_lines
-            if not key_found:
-                lines.append(f"\nGEMINI_API_KEY={key}\n")
-            with open(env_path, "w", encoding="utf-8") as f:
-                f.writelines(lines)
-        except Exception as e:
-            logger.warning(f"Không thể ghi .env: {e}")
 
     health = gateway.set_api_key(api_key=key, model_id=req.model_id)
     db.log_audit_event(
@@ -318,6 +310,11 @@ async def upload_rag_document(
     """
     try:
         content_bytes = await file.read()
+        if len(content_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Dung lượng tệp ({len(content_bytes):,} bytes) vượt quá giới hạn tối đa 10MB.",
+            )
         embedding_fn = get_embedding_fn()
 
         result = ingest_document(
@@ -328,6 +325,8 @@ async def upload_rag_document(
             embedding_fn=embedding_fn,
         )
         return RAGUploadResponse(**result)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error(f"Upload error: {exc}")
         raise HTTPException(status_code=400, detail=str(exc))
@@ -672,14 +671,14 @@ def log_extraction_telemetry_endpoint(req: ExtractionTelemetryRequest):
 
 
 @app.get("/api/telemetry/extraction")
-def get_extraction_telemetry_endpoint(limit: int = 50):
-    """Lấy danh sách telemetry trích xuất gần nhất."""
+def get_extraction_telemetry_endpoint(limit: int = Query(default=50, ge=1, le=200)):
+    """Lấy danh sách telemetry trích xuất gần nhất (1..200)."""
     return db.get_extraction_telemetry(limit=limit)
 
 
 @app.get("/api/audit/events")
-def get_audit_events_endpoint(limit: int = 50):
-    """Lấy danh sách sự kiện kiểm toán gần nhất."""
+def get_audit_events_endpoint(limit: int = Query(default=50, ge=1, le=200)):
+    """Lấy danh sách sự kiện kiểm toán gần nhất (1..200)."""
     return db.get_audit_events(limit=limit)
 
 
