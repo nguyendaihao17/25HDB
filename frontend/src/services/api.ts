@@ -119,4 +119,35 @@ export const api = {
     if (!res.ok) throw new Error('Lỗi tính đòn bẩy phản thực');
     return res.json();
   },
+
+  // 7. Cấu hình Key & Chatbox
+  async configureAiKey(
+    apiKey: string,
+    modelId?: string,
+    persistToEnv: boolean = true
+  ): Promise<SystemHealth> {
+    const res = await fetch(`${API_BASE}/ai/configure-key`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ api_key: apiKey, model_id: modelId, persist_to_env: persistToEnv }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Lỗi cấu hình khóa Gemini');
+    }
+    return res.json();
+  },
+
+  async sendChatMessage(messages: any[], context?: any): Promise<any> {
+    const res = await fetch(`${API_BASE}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, context }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || 'Lỗi gửi tin nhắn AI Chatbox');
+    }
+    return res.json();
+  },
 };

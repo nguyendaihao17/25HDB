@@ -98,6 +98,48 @@ class GeminiProductionGateway:
             vectors.append(vec.tolist())
         return vectors
 
+    def set_api_key(self, api_key: str, model_id: Optional[str] = None) -> Dict[str, Any]:
+        """Cập nhật runtime API Key và khởi tạo lại genai.Client."""
+        self.api_key = api_key.strip()
+        if model_id:
+            self.model_id = resolve_safe_model_id(model_id)
+        os.environ["GEMINI_API_KEY"] = self.api_key
+        if self.api_key:
+            self._client = genai.Client(api_key=self.api_key)
+        else:
+            self._client = None
+        return self.check_health(verify_live=bool(self.api_key))
+
+    def generate_chat_text(
+        self,
+        messages: List[Dict[str, str]],
+        system_instruction: str,
+        temperature: float = 0.4,
+    ) -> str:
+        """Sinh hội thoại đa lượt (multi-turn chat) với Gemini."""
+        if not self._client:
+            raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
+        
+        contents: List[types.Content] = []
+        for m in messages:
+            role = "user" if m.get("role") in ("user", "human") else "model"
+            contents.append(
+                types.Content(
+                    role=role,
+                    parts=[types.Part.from_text(text=str(m.get("content", "")))]
+                )
+            )
+
+        resp = self._client.models.generate_content(
+            model=self.model_id,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                temperature=temperature,
+            ),
+        )
+        return redact_api_key(resp.text or "")
+
     def generate_structured(
         self,
         system_instruction: str,

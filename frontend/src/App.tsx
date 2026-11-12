@@ -10,6 +10,7 @@ import { ImplicitCapitalChart } from './components/step3_morphos/ImplicitCapital
 import { InflowFeasibilityChart } from './components/step3_morphos/InflowFeasibilityChart';
 import { BarrierDiagnosisPanel } from './components/step3_morphos/BarrierDiagnosisPanel';
 import { BenchmarkLab } from './components/validation_lab/BenchmarkLab';
+import { AiAdvisorChatbox } from './components/chat/AiAdvisorChatbox';
 import { api } from './services/api';
 import { SystemHealth, MorphosEvaluationResponse } from './types';
 import {
@@ -367,6 +368,25 @@ const MainAppContent: React.FC = () => {
           )}
         </AnimatePresence>
       </main>
+
+      {/* Floating AI Advisor Chatbox */}
+      <AiAdvisorChatbox
+        health={health}
+        onRefreshHealth={async () => {
+          try {
+            const h = await api.getAiHealth(false);
+            setHealth(h);
+          } catch (e) {
+            console.warn('Lỗi refresh health:', e);
+          }
+        }}
+        currentContext={{
+          sku: morphosPlan?.sku,
+          product_name: morphosPlan?.product_name,
+          status: morphosResult?.status,
+          current_step: activeTab,
+        }}
+      />
 
       {/* Global Footer */}
       <footer className="border-t transition-colors duration-200 border-white/[0.06] dark:border-white/[0.06] light:border-slate-200 bg-obsidian-900/60 dark:bg-obsidian-900/60 light:bg-white py-6">

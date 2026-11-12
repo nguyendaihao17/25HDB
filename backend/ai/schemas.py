@@ -311,3 +311,31 @@ class CounterfactualResult(BaseModel):
     min_required_inflow_vnd: Optional[int] = None
     max_affordable_qty: Optional[int] = None
     notes: List[str] = []
+
+
+# ============================================================================
+# 9. CHATBOX & CẤU HÌNH API KEY TƯƠNG TÁC
+# ============================================================================
+
+class ConfigureApiKeyRequest(BaseModel):
+    api_key: str
+    model_id: Optional[str] = None
+    persist_to_env: bool = True
+
+
+class ChatMessage(BaseModel):
+    role: str  # "user" | "assistant" | "model"
+    content: str
+
+
+class ChatRequest(BaseModel):
+    messages: List[ChatMessage]
+    context: Optional[Dict[str, Any]] = None
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    model_id: str
+    status: str
+    citations: List[EvidenceCitation] = []
+    warnings: List[str] = []

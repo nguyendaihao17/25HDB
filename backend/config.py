@@ -6,6 +6,10 @@ Quản lý biến môi trường, Model ID validation, key redaction, đường 
 import os
 import re
 from typing import Optional
+from dotenv import load_dotenv
+
+# Tự động nạp biến môi trường từ .env nếu có
+load_dotenv()
 
 
 # ---------------------------------------------------------------------------

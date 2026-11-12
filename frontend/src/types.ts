@@ -189,3 +189,17 @@ export interface CounterfactualResult {
   max_affordable_qty?: number;
   notes: string[];
 }
+
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'model';
+  content: string;
+}
+
+export interface ChatResponse {
+  reply: string;
+  model_id: string;
+  status: string;
+  citations: Citation[];
+  warnings: string[];
+}
+

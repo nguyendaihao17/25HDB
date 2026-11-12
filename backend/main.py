@@ -12,7 +12,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
-from backend.config import resolve_safe_model_id, redact_api_key, get_masked_key, DB_PATH
+from backend.config import (
+    resolve_safe_model_id,
+    redact_api_key,
+    get_masked_key,
+    detect_prompt_injection,
+    DB_PATH,
+)
 from backend.database.db_manager import db
 from backend.ai.gemini_gateway import gateway
 from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT, QUOTE_EXTRACTION_PROMPT, MARKET_SYNTHESIS_PROMPT
@@ -34,6 +40,10 @@ from backend.ai.schemas import (
     PriceTier as SchemaPriceTier,
     CounterfactualResult,
     ExtractionTelemetryRequest,
+    ConfigureApiKeyRequest,
+    ChatMessage,
+    ChatRequest,
+    ChatResponse,
 )
 from backend.rag.document_ingestor import ingest_document
 from backend.rag.gemini_embedder import get_embedding_fn
@@ -83,6 +93,204 @@ def get_ai_health(verify: bool = Query(default=False, description="Xác minh k�
     """Kiểm tra trạng thái kết nối Gemini theo đúng 4 trạng thái."""
     health = gateway.check_health(verify_live=verify)
     return health
+
+
+@app.post("/api/ai/configure-key", response_model=Dict[str, Any])
+def configure_ai_key(req: ConfigureApiKeyRequest):
+    """
+    Cấu hình hoặc cập nhật GEMINI_API_KEY ở runtime và lưu vào tệp .env nếu được yêu cầu.
+    """
+    key = req.api_key.strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="API Key không được để trống.")
+
+    if req.persist_to_env:
+        try:
+            env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.env"))
+            lines = []
+            key_found = False
+            if os.path.exists(env_path):
+                with open(env_path, "r", encoding="utf-8") as f:
+                    lines = f.readlines()
+                new_lines = []
+                for line in lines:
+                    if line.strip().startswith("GEMINI_API_KEY="):
+                        new_lines.append(f"GEMINI_API_KEY={key}\n")
+                        key_found = True
+                    else:
+                        new_lines.append(line)
+                lines = new_lines
+            if not key_found:
+                lines.append(f"\nGEMINI_API_KEY={key}\n")
+            with open(env_path, "w", encoding="utf-8") as f:
+                f.writelines(lines)
+        except Exception as e:
+            logger.warning(f"Không thể ghi .env: {e}")
+
+    health = gateway.set_api_key(api_key=key, model_id=req.model_id)
+    db.log_audit_event(
+        actor="USER",
+        action_type="CONFIGURE_GEMINI_KEY",
+        payload_summary=f"Cập nhật GEMINI_API_KEY (trạng thái: {health.get('state')})",
+    )
+    return health
+
+
+# ============================================================================
+# CHATBOX TRỢ LÝ AI DOANH NGHIỆP
+# ============================================================================
+
+def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]] = None) -> str:
+    """Động cơ chuyên gia tạo phản hồi thông minh, có cấu trúc khi chưa kết nối Gemini live."""
+    q = query.lower()
+    sku = context.get("sku", "BOX-CARTON-01") if context else "BOX-CARTON-01"
+    name = context.get("product_name", "Hộp bao bì carton đóng gói TMĐT") if context else "Hộp bao bì carton đóng gói TMĐT"
+
+    if any(k in q for k in ["đàm phán", "giảm moq", "nhà cung cấp", "xưởng", "deal"]):
+        return (
+            f"### 🤝 Chiến Lược Đàm Phán Nhà Cung Cấp Cho Sản Phẩm {name} ({sku}):\n\n"
+            "Qua phân tích dòng tiền và đặc thù chuỗi cung ứng TMĐT Việt Nam, đây là 3 đòn bẩy bạn nên đưa vào đàm phán:\n\n"
+            "1. **Đề xuất chia nhỏ lô giao hàng (Split-Delivery):**\n"
+            "   - Ký hợp đồng nguyên tắc cho 1.000 hộp (để giữ nguyên đơn giá MOQ 65.000 VND), nhưng xin giao trước 500 hộp đợt 1.\n"
+            "   - Giảm áp lực kho bãi và giảm 50% tiền cọc ngày đầu tiên.\n\n"
+            "2. **Lùi ngày thanh toán Đợt 2 theo chu kỳ đối soát sàn (Shopee / TikTok Shop):**\n"
+            "   - Hiện tại xưởng yêu cầu thanh toán Ngày 14, trong khi dòng tiền bán hàng thường chốt đối soát vào Ngày 15–20 hàng tháng.\n"
+            "   - Hãy đề xuất thanh toán Đợt 2 sau **Ngày 17** để tiền bán hàng cũ kịp về tài khoản, tránh rủi ro âm quỹ tiền mặt.\n\n"
+            "3. **Đòn bẩy chiết khấu thanh toán ngay 100% (Cash Discount):**\n"
+            "   - Nếu xưởng đồng ý mức chiết khấu trả ngay 60.000.000 VND (thay vì 65.000.000 VND trả góp), bạn có thể vay hạn mức ngắn hạn ngân hàng (15%/năm) để thanh toán ngay Ngày 0, tiết kiệm ròng gần 4.800.000 VND chi phí vốn ngầm."
+        )
+
+    if any(k in q for k in ["lãi suất", "vốn ngầm", "vay", "ngân hàng", "tín dụng", "121", "chi phí vốn"]):
+        return (
+            "### ⚖️ Phân Tích Chi Phí Vốn Ngầm vs Vay Vốn Ngân Hàng:\n\n"
+            "- **Thực trạng từ xưởng cung cấp:**\n"
+            "  Khi xưởng đưa ra phương án trả ngay 60.000.000 VND hoặc chia đợt trả chậm 14 ngày tổng 65.000.000 VND, mức chênh lệch 5.000.000 VND thực chất là **chi phí tín dụng thương mại** mà xưởng tính ngầm.\n\n"
+            "- **Công thức quy đổi lãi suất danh nghĩa hàng năm (APR):**\n"
+            "  `Tỷ lệ lãi 14 ngày = 5.000.000 / 60.000.000 = 8.33%`\n"
+            "  `Lãi suất quy đổi năm = 8.33% × (365 / 14) ≈ 121.67%/năm`\n\n"
+            "- **Đối chiếu phương án vay thấu chi / ngắn hạn ngân hàng:**\n"
+            "  - Lãi suất vay vốn lưu động ngân hàng tham chiếu: **15.0%/năm**.\n"
+            "  - Chi phí lãi ngân hàng phải trả cho 60.000.000 VND trong 14 ngày: `60.000.000 × 15% × (14 / 365) = 345.205 VND`.\n"
+            "  - **Số tiền tiết kiệm ròng:** `5.000.000 - 345.205 = 4.654.795 VND`.\n\n"
+            "> **Khuyến nghị hành động:** Lãi suất tín dụng thương mại từ xưởng đắt gấp **8.1 lần** so với vay ngân hàng. Doanh nghiệp nên chủ động tiếp cận nguồn vốn ngắn hạn để hưởng chiết khấu thanh toán sớm."
+        )
+
+    if any(k in q for k in ["rào cản", "conditional", "rejected", "âm quỹ", "thiếu tiền", "thâm hụt"]):
+        return (
+            "### 🚨 Chẩn Đoán Rào Cản Dòng Tiền & Bộ 4 Đòn Bẩy Tháo Gỡ:\n\n"
+            "Hệ thống xếp loại phương án vào trạng thái **CONDITIONAL (Khả thi có điều kiện)** hoặc **REJECTED (Bị từ chối)** vì nguyên nhân cốt lõi sau:\n\n"
+            "1. **Điểm nghẽn dòng tiền tức thời:**\n"
+            "   - Tại Ngày 14, lịch trả đợt 2 là 30.000.000 VND, nhưng số dư tiền mặt tại thời điểm đó chỉ còn 5.000.000 VND (dẫn đến âm quỹ -25.000.000 VND nếu tiền thu từ khách chưa về).\n"
+            "   - Quy tắc sống còn của MORPHOS: *Khoản Chi luôn được xử lý trước khoản Thu cùng ngày*.\n\n"
+            "2. **4 Đòn bẩy định lượng đã được giải toán:**\n"
+            "   - **[ADJ-01] Giảm thanh toán Đợt 1:** Chỉ đặt cọc tối đa 10.000.000 VND tại Ngày 0 để giữ quỹ an toàn.\n"
+            "   - **[ADJ-02] Dời hạn Đợt 2:** Thương lượng gia hạn thanh toán Đợt 2 sang Ngày 17 trở đi (khớp ngày tiền về).\n"
+            "   - **[ADJ-03] Gia tốc thu hồi công nợ:** Thu hồi tối thiểu 60.000.000 VND từ các đơn hàng cũ trước Ngày 14.\n"
+            "   - **[ADJ-04] Cân bằng theo ngân sách hiện có:** Hạ số lượng đặt từ 1.000 xuống tối đa 615 hộp để vừa khít 40.000.000 VND vốn sẵn có."
+        )
+
+    if any(k in q for k in ["thị trường", "doanh thu", "b2c", "ngành", "tiềm năng", "bao bì", "carton"]):
+        return (
+            "### 📊 Bằng Chứng Thị Trường & Dữ Liệu Ngành Bao Bì TMĐT Việt Nam:\n\n"
+            "Dựa trên dữ liệu từ Data Hub của VIETBIZ GENESIS:\n\n"
+            "1. **Quy mô thị trường TMĐT B2C:**\n"
+            "   - Doanh thu TMĐT B2C Việt Nam năm 2024 ước đạt **25 tỷ USD**, tăng trưởng bình quân 25%/năm *(Nguồn: Sách trắng TMĐT Việt Nam 2024)*.\n"
+            "   - Lượng đơn hàng giao vận qua các sàn (Shopee, TikTok Shop, Lazada) vượt 1.8 tỷ gói hàng, thúc đẩy nhu cầu bao bì carton sóng E tăng trưởng liên tục.\n\n"
+            "2. **Thách thức tài chính của doanh nghiệp SME:**\n"
+            "   - Chỉ **21%** doanh nghiệp nhỏ và vừa tiếp cận được tín dụng ngân hàng chính thức *(Nguồn: Báo cáo VCCI & WB)*.\n"
+            "   - Do đó, việc đọng vốn vào MOQ lớn (1.000 - 5.000 hộp) là nguyên nhân hàng đầu gây đứt gãy thanh khoản cho các chủ shop mới gia nhập thị trường.\n\n"
+            "> **Kết luận:** Ngách bao bì carton sóng E có chỉ số nhu cầu đạt 3/3, nhưng bạn cần quản trị chặt chẽ áp lực chôn vốn MOQ (chỉ số vốn hiện tại là 1/3)."
+        )
+
+    return (
+        f"Xin chào bạn! Tôi là **Trợ lý AI Doanh nghiệp VIETBIZ GENESIS**.\n\n"
+        f"Tôi đang theo dõi phương án kinh doanh **{name}** (SKU: `{sku}`). Tôi có thể giúp bạn:\n\n"
+        "1. 💡 **Đánh giá rủi ro dòng tiền:** Phân tích từng ngày thanh toán và chỉ rõ mốc thiếu tiền tức thời.\n"
+        "2. 🤝 **Tư vấn đàm phán xưởng:** Cung cấp mẫu thư và đối sách giảm MOQ hoặc kéo giãn hạn nợ.\n"
+        "3. ⚖️ **So sánh vốn ngầm:** Bóc tách lãi suất trả chậm ẩn của xưởng so với vay ngân hàng.\n"
+        "4. 📈 **Tra cứu dữ liệu ngành:** Cung cấp số liệu thị trường TMĐT Việt Nam có trích dẫn nguồn.\n\n"
+        "Bạn muốn tôi giải thích chi tiết về khía cạnh nào trước?"
+    )
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+def handle_chat_message(req: ChatRequest):
+    """
+    Điểm chạm Trợ lý AI Doanh nghiệp (VIETBIZ Advisor Chatbox).
+    Hỗ trợ đối thoại đa lượt, phân tích kịch bản dòng tiền, đàm phán nhà cung cấp và tra cứu thị trường.
+    """
+    if not req.messages:
+        raise HTTPException(status_code=400, detail="Danh sách tin nhắn không được rỗng.")
+
+    latest_msg = req.messages[-1].content
+    injection_warnings = detect_prompt_injection(latest_msg)
+    if injection_warnings:
+        db.log_audit_event(
+            actor="USER",
+            action_type="PROMPT_INJECTION_DETECTED",
+            payload_summary=f"Cảnh báo prompt injection trong chatbox: {injection_warnings}",
+        )
+        return ChatResponse(
+            reply=(
+                "⚠️ **Cảnh báo an toàn hệ thống:**\n"
+                "Tin nhắn của bạn chứa các cụm từ yêu cầu can thiệp chỉ dẫn hệ thống hoặc tự động phê duyệt trái phép.\n"
+                "VIETBIZ GENESIS tuân thủ nguyên tắc an toàn: AI chỉ đóng vai trò phân tích, giải thích bằng chứng và không bao giờ tự động chuyển khoản, đặt hàng hay vượt quyền quản trị."
+            ),
+            model_id=gateway.model_id,
+            status="BLOCKED_BY_GUARDRAIL",
+            warnings=injection_warnings,
+        )
+
+    # Kiểm tra xem có Gemini live không
+    is_live = (
+        gateway.check_health(verify_live=False).get("state") in ("KEY_CONFIGURED_UNVERIFIED", "CONNECTION_VERIFIED")
+        and gateway._client is not None
+    )
+
+    # Chuẩn bị context bổ trợ
+    context_str = ""
+    if req.context:
+        context_str = (
+            f"\n\n[NGỮ CẢNH DOANH NGHIỆP HIỆN TẠI]:\n"
+            f"- Mã sản phẩm (SKU): {req.context.get('sku', 'Chưa chọn')}\n"
+            f"- Tên sản phẩm: {req.context.get('product_name', 'Chưa chọn')}\n"
+            f"- Trạng thái MORPHOS: {req.context.get('status', 'Chưa chạy')}\n"
+            f"- Bước hiện tại: {req.context.get('current_step', 'Khám phá')}\n"
+        )
+
+    if is_live:
+        try:
+            full_system_prompt = VIETBIZ_GENESIS_SYSTEM_PROMPT + context_str
+            chat_history = [{"role": m.role, "content": m.content} for m in req.messages]
+            reply_text = gateway.generate_chat_text(
+                messages=chat_history,
+                system_instruction=full_system_prompt,
+                temperature=0.3,
+            )
+            return ChatResponse(
+                reply=reply_text,
+                model_id=gateway.model_id,
+                status="SUCCESS_GEMINI_LIVE",
+                warnings=[],
+            )
+        except Exception as e:
+            logger.warning(f"Lỗi gọi Gemini trong Chatbox: {redact_api_key(str(e))}")
+            reply_text = _generate_chat_expert_response(latest_msg, req.context)
+            return ChatResponse(
+                reply=reply_text,
+                model_id=gateway.model_id,
+                status="FALLBACK_EXPERT_ENGINE",
+                warnings=[f"Gemini live tạm gián đoạn: {redact_api_key(str(e))}"],
+            )
+    else:
+        # Chế độ chuyên gia nội bộ xác định (Hoạt động trơn tru ngay cả khi chưa nạp API Key)
+        reply_text = _generate_chat_expert_response(latest_msg, req.context)
+        return ChatResponse(
+            reply=reply_text,
+            model_id=gateway.model_id,
+            status="DEMO_EXPERT_ENGINE",
+            warnings=[],
+        )
 
 
 # ============================================================================
