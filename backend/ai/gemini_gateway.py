@@ -1,7 +1,10 @@
 import os
 import re
+import time
+import hashlib
+from collections import OrderedDict
 import numpy as np
-from typing import List, Dict, Any, Optional, Type
+from typing import List, Dict, Any, Optional, Type, Tuple
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types, errors
@@ -34,8 +37,27 @@ class GeminiProductionGateway:
         self.model_id = resolve_safe_model_id(os.getenv("GEMINI_MODEL"))
         self.embedding_model_id = DEFAULT_EMBEDDING_MODEL
         self._client: Optional[genai.Client] = None
+        self._text_cache: OrderedDict[str, Tuple[float, str]] = OrderedDict()
+        self._cache_ttl_seconds: float = 600.0  # 10 phút TTL
+        self._max_cache_entries: int = 256
         if self.api_key:
             self._client = genai.Client(api_key=self.api_key)
+
+    def _get_from_cache(self, key: str) -> Optional[str]:
+        """Truy xuất bộ nhớ đệm an toàn theo TTL."""
+        if key in self._text_cache:
+            timestamp, val = self._text_cache[key]
+            if time.time() - timestamp < self._cache_ttl_seconds:
+                self._text_cache.move_to_end(key)
+                return val
+            del self._text_cache[key]
+        return None
+
+    def _put_to_cache(self, key: str, val: str) -> None:
+        """Lưu bộ nhớ đệm an toàn theo LRU."""
+        if len(self._text_cache) >= self._max_cache_entries:
+            self._text_cache.popitem(last=False)
+        self._text_cache[key] = (time.time(), val)
 
     @property
     def client(self) -> Optional[genai.Client]:
@@ -245,7 +267,15 @@ class GeminiProductionGateway:
         system_instruction: Optional[str] = None,
         temperature: float = 0.2,
     ) -> str:
-        """Sinh văn bản đơn lượt qua Gemini client chính thức (an toàn, che mờ key)."""
+        """Sinh văn bản đơn lượt qua Gemini client chính thức (an toàn, che mờ key, LRU/TTL cache)."""
+        cache_key = None
+        if temperature <= 0.2:
+            cache_raw = f"{self.model_id}:{system_instruction or ''}:{prompt}".encode("utf-8")
+            cache_key = hashlib.sha256(cache_raw).hexdigest()
+            cached_val = self._get_from_cache(cache_key)
+            if cached_val is not None:
+                return cached_val
+
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
         config = types.GenerateContentConfig(
@@ -268,7 +298,10 @@ class GeminiProductionGateway:
                 )
             else:
                 raise
-        return redact_api_key(resp.text or "")
+        result_text = redact_api_key(resp.text or "")
+        if cache_key and result_text:
+            self._put_to_cache(cache_key, result_text)
+        return result_text
 
 
 # Khởi tạo singleton gateway

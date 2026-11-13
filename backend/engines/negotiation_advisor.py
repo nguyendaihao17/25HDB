@@ -320,7 +320,9 @@ def generate_negotiation_strategies(
         if plan.min_reserve_vnd > 0:
             forbidden_patterns.append(str(plan.min_reserve_vnd))
 
-        for strat in strategies:
+        import concurrent.futures
+
+        def _polish_single_tactic(strat: NegotiationStrategyItem) -> None:
             try:
                 system_prompt = (
                     "Bạn là chuyên gia đàm phán thương mại B2B cho doanh nghiệp Việt Nam. "
@@ -343,6 +345,10 @@ def generate_negotiation_strategies(
             except Exception:
                 # Nếu có lỗi khi trau chuốt -> Giữ nguyên tin nhắn f-string xác định an toàn
                 pass
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            futures = [executor.submit(_polish_single_tactic, s) for s in strategies]
+            concurrent.futures.wait(futures, timeout=3.5)
 
     return NegotiationMessagesResponse(
         sku=sku,

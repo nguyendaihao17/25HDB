@@ -4,6 +4,8 @@ tests/test_chat_and_config.py — Kiểm thử API Chatbox và Cấu hình Khóa
 
 import unittest
 from fastapi.testclient import TestClient
+
+from tests.api_client import TEST_ADMIN_TOKEN
 from backend.main import app
 from backend.ai.gemini_gateway import gateway
 
@@ -129,7 +131,7 @@ class TestChatAndConfig(unittest.TestCase):
         # Có token hợp lệ nhưng key rỗng -> 400
         res_empty_key = client.post(
             "/api/ai/configure-key",
-            headers={"X-Admin-Token": "vietbiz-admin-secret-2026"},
+            headers={"X-Admin-Token": TEST_ADMIN_TOKEN},
             json={"api_key": "   "},
         )
         self.assertEqual(res_empty_key.status_code, 400)
@@ -159,9 +161,9 @@ class TestChatAndConfig(unittest.TestCase):
         self.assertEqual(res_topk_low.status_code, 422)
 
         # 3. limit audit/telemetry > 200 -> 422
-        res_audit = client.get("/api/audit/events?limit=250")
+        res_audit = client.get("/api/audit/events?limit=250", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
         self.assertEqual(res_audit.status_code, 422)
-        res_telemetry = client.get("/api/telemetry/extraction?limit=0")
+        res_telemetry = client.get("/api/telemetry/extraction?limit=0", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
         self.assertEqual(res_telemetry.status_code, 422)
 
         # 4. chat message > 4.000 chars -> 422
@@ -184,3 +186,25 @@ class TestChatAndConfig(unittest.TestCase):
             files={"file": ("big_doc.txt", oversized_data, "text/plain")},
         )
         self.assertEqual(res_upload.status_code, 413)
+
+    def test_gateway_text_caching_deterministic(self):
+        """Bộ nhớ đệm LRU/TTL của Gemini Gateway trả về kết quả ngay lập tức khi trùng prompt."""
+        from unittest.mock import MagicMock
+        mock_client = MagicMock()
+        mock_resp = MagicMock()
+        mock_resp.text = "Phản hồi mẫu có thể cache"
+        mock_client.models.generate_content.return_value = mock_resp
+
+        gateway._client = mock_client
+        try:
+            # Lần gọi 1: gọi qua mock_client
+            t1 = gateway.generate_text("Prompt kiểm thử cache", system_instruction="Sys", temperature=0.1)
+            self.assertEqual(t1, "Phản hồi mẫu có thể cache")
+            self.assertEqual(mock_client.models.generate_content.call_count, 1)
+
+            # Lần gọi 2 với cùng prompt/sys: lấy từ cache, không gọi thêm generate_content
+            t2 = gateway.generate_text("Prompt kiểm thử cache", system_instruction="Sys", temperature=0.1)
+            self.assertEqual(t2, "Phản hồi mẫu có thể cache")
+            self.assertEqual(mock_client.models.generate_content.call_count, 1)
+        finally:
+            gateway._client = None
