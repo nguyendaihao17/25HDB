@@ -6,6 +6,7 @@ import {
   QuoteCrossCheckResult,
   NicheCandidateInput,
   NicheScoreResponse,
+  NicheSuggestionResponse,
   MorphosEvaluationResponse,
   MorphosBenchmarkCase,
   CounterfactualResult,
@@ -166,6 +167,19 @@ export const api = {
     });
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi chấm điểm ngách');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async suggestNicheCandidate(query: string = "Hộp bao bì carton đóng gói TMĐT"): Promise<NicheSuggestionResponse> {
+    const res = await apiFetch(`${API_BASE}/niche/suggest-candidate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, workspace_id: 'default' }),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi gợi ý ngách từ Data Hub');
       throw new Error(msg);
     }
     return res.json();

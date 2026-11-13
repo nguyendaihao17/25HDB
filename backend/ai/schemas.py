@@ -225,6 +225,19 @@ class NicheScoreResponse(BaseModel):
     transfer_payload_to_morphos: Dict[str, str]
 
 
+class NicheSuggestRequest(BaseModel):
+    query: str = "Hộp bao bì carton đóng gói TMĐT"
+    workspace_id: str = "default"
+
+
+class NicheSuggestionResponse(BaseModel):
+    candidate: NicheCandidateInput
+    reasoning: str
+    data_label: str = "assumption"
+    grounded_chunks_used: List[str] = []
+    available_seed_candidates: List[str] = []
+
+
 # ============================================================================
 # 6. ĐỘNG CƠ MORPHOS: CHÂN LÝ TÀI CHÍNH XÁC ĐỊNH (VND NGUYÊN ĐỒNG)
 # ============================================================================

@@ -126,6 +126,14 @@ export interface NicheScoreResponse {
   transfer_payload_to_morphos: Record<string, string>;
 }
 
+export interface NicheSuggestionResponse {
+  candidate: NicheCandidateInput;
+  reasoning: string;
+  data_label: string;
+  grounded_chunks_used: string[];
+  available_seed_candidates: string[];
+}
+
 export interface PaymentScheduleItem {
   day: number;
   amount_vnd: number;

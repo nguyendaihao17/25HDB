@@ -26,7 +26,7 @@ export const MarketHubView: React.FC = () => {
 
   const samplePrompts = [
     'Quy mô thị trường thương mại điện tử B2C',
-    'Rào buộc vốn lưu động',
+    'Ràng buộc vốn lưu động',
     'Khó khăn SME',
   ];
 

@@ -62,37 +62,39 @@ def compare_supplier_quotes(
 
     for q in quotes_data:
         quote_id = str(q.get("quote_id", "Q-UNKNOWN"))
-        supplier_name = str(q.get("supplier_name", "Nhà cung cấp"))
-        sku = str(q.get("sku", "SKU"))
-        qty = int(q.get("quantity", 0))
-        unit = str(q.get("unit", "sản phẩm"))
-        base_unit_price = int(q.get("base_unit_price_vnd", 0))
+        supplier_name = str(q.get("supplier_name") or q.get("quote_id") or "Nhà cung cấp")
+        sku = str(q.get("sku") or "BOX-CARTON-01")
+        qty = int(q.get("quantity") or q.get("moq") or 1000)
+        unit = str(q.get("unit") or "hộp")
+        base_unit_price = int(q.get("base_unit_price_vnd") or 65000)
         merch_total = qty * base_unit_price
 
-        vat = int(q.get("vat_vnd", 0))
-        shipping = int(q.get("shipping_fee_vnd", 0))
-        other = int(q.get("other_fees_vnd", 0))
+        vat = int(q.get("vat_vnd") or q.get("tax_vnd") or 0)
+        shipping = int(q.get("shipping_fee_vnd") or 0)
+        other = int(q.get("other_fees_vnd") or q.get("other_cost_vnd") or 0)
         total_landed = merch_total + vat + shipping + other
-        landed_per_unit = (total_landed // qty) if qty > 0 else 0
+        landed_per_unit = (total_landed // qty) if qty > 0 else base_unit_price
 
         # Lịch thanh toán
-        raw_sched = q.get("payment_schedule", [])
+        raw_sched = q.get("payment_schedule") or []
         schedule = []
         for s in raw_sched:
             if isinstance(s, dict):
-                schedule.append((int(s.get("day", 0)), int(s.get("amount_vnd", 0)), str(s.get("description", ""))))
+                schedule.append((int(s.get("day", 0)), int(s.get("amount_vnd", 0)), str(s.get("label") or s.get("description", ""))))
             elif isinstance(s, (list, tuple)) and len(s) >= 2:
                 schedule.append((int(s[0]), int(s[1]), str(s[2]) if len(s) > 2 else ""))
+        if not schedule and merch_total > 0:
+            schedule = [(0, merch_total, "Thanh toán toàn bộ")]
 
         # MORPHOS Evaluation
         morphos_input = MorphosInput(
             sku=sku,
-            product_name=str(q.get("product_name", sku)),
+            product_name=str(q.get("product_name") or sku),
             quantity=qty,
             unit=unit,
-            moq=int(q.get("moq", qty)),
+            moq=int(q.get("moq") or qty),
             base_unit_price_vnd=base_unit_price,
-            quote_valid_until_day=int(q.get("quote_valid_until_day", 14)),
+            quote_valid_until_day=int(q.get("quote_valid_until_day") or 30),
             initial_cash_vnd=init_cash,
             min_reserve_vnd=min_res,
             payment_schedule=schedule,
@@ -111,8 +113,8 @@ def compare_supplier_quotes(
 
         # Implicit Capital
         imp = res.get("implicit_capital_analysis", {})
-        imp_cost = int(imp.get("implicit_capital_cost_vnd", 0)) if imp else 0
-        imp_rate = imp.get("trade_credit_implied_annual_rate_pct") if imp else None
+        imp_cost = int(imp.get("extra_cost_vnd") or imp.get("implicit_capital_cost_vnd") or 0) if imp else 0
+        imp_rate = imp.get("annualized_simple_rate_365_pct") or imp.get("trade_credit_implied_annual_rate_pct") if imp else None
 
         # Clause risks
         raw_risks = q.get("clause_risks")

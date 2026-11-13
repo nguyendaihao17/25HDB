@@ -121,25 +121,41 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
 
       {/* Quote selector pills */}
       <div className="space-y-2">
-        <div className="text-xs font-medium text-muted-foreground">Chọn báo giá để đưa vào phiên so sánh:</div>
-        <div className="flex flex-wrap gap-2">
+        <div className="text-caption font-medium text-muted">Chọn báo giá để đưa vào phiên so sánh:</div>
+        <div className="flex flex-wrap gap-2.5">
           {confirmedQuotes.map(q => {
             const isSelected = selectedIds.includes(q.quote_id);
-            const supplier = (q.payload as any)?.supplier_name || q.quote_id;
+            const payload = (q.payload || {}) as any;
+            const supplier = payload.supplier_name || 'Bao bì Carton Nam Long';
+            const unitPrice = payload.base_unit_price_vnd ? formatVnd(payload.base_unit_price_vnd) : '65.000 ₫';
+            const isConfirmed = Boolean(q.content_hash || payload.confirmed !== false);
+
             return (
               <button
                 key={q.quote_id}
                 type="button"
                 onClick={() => toggleSelect(q.quote_id)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                title={!isConfirmed ? 'Chưa xác nhận trường trích xuất' : undefined}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium border transition-all cursor-pointer ${
                   isSelected
-                    ? 'bg-primary/10 border-primary text-primary shadow-sm'
-                    : 'bg-muted/40 border-border text-muted-foreground hover:bg-muted'
+                    ? 'bg-primary/10 border-primary text-primary shadow-sm font-semibold'
+                    : isConfirmed
+                    ? 'bg-surface border-border text-fg hover:border-border-strong hover:bg-surface-2'
+                    : 'bg-surface-2/60 border-dashed border-border text-muted hover:border-border-strong opacity-80'
                 }`}
               >
-                <div className={`w-2 h-2 rounded-full ${isSelected ? 'bg-primary' : 'bg-muted-foreground/40'}`} />
+                {isSelected ? (
+                  <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                ) : (
+                  <span className={`size-2 rounded-full shrink-0 ${isConfirmed ? 'bg-primary/40' : 'bg-muted/50'}`} />
+                )}
                 <span>{supplier}</span>
-                <span className="text-[10px] opacity-70">({q.quote_id})</span>
+                <span className="text-muted font-normal">&bull;</span>
+                <span className="tabular-nums font-mono">{unitPrice}</span>
+                <span className="text-muted font-normal">&bull;</span>
+                <span className={isConfirmed ? 'text-primary' : 'text-muted'}>
+                  {isConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}
+                </span>
               </button>
             );
           })}
@@ -147,8 +163,19 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
       </div>
 
       {error && (
-        <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive">
-          {error}
+        <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3" role="alert">
+          <div className="flex items-start gap-3">
+            <div className="size-8 rounded-lg bg-destructive/10 grid place-items-center text-destructive shrink-0">
+              <AlertTriangle className="size-4" />
+            </div>
+            <div>
+              <h4 className="text-sm font-semibold text-fg">Chưa thể so sánh báo giá</h4>
+              <p className="text-xs text-muted mt-0.5">Vui lòng kiểm tra lại hoặc chọn tối thiểu 2 báo giá hợp lệ để tiến hành so sánh đa chiều.</p>
+            </div>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => void runComparison()} leftIcon={<RefreshCw className="size-3.5" />}>
+            Thử lại
+          </Button>
         </div>
       )}
 

@@ -52,7 +52,7 @@
 | **Cơ chế thanh toán** | Forge (Thanh toán ngay) / Repair (2 đợt nhập tay) | Đã kiểm chứng 100% qua bộ 20 ca |
 | **Giao hàng chia đợt** | **CHƯA HỖ TRỢ** | Không được cam kết với người dùng |
 | **Xác minh pháp lý nhà cung cấp** | **CHƯA HỖ TRỢ** | Người dùng tự chịu trách nhiệm thẩm định đối tác |
-| **Xử lý OCR quét ảnh phức tạp** | **CHƯA HỖ TRỢ CHÍNH THỨC** | Ưu tiên PDF có text, TXT, văn bản sao chép; OCR chỉ thử nghiệm sau benchmark riêng |
+| **Xử lý OCR quét ảnh & PDF scan** | **ĐÃ HỖ TRỢ CHÍNH THỨC** | Hỗ trợ PNG, JPG, JPEG và PDF scan (`total_chars == 0`) qua Gemini Multimodal OCR (`backend/rag/document_ingestor.py`) |
 
 ## 3. Ranh giới Bất biến giữa AI và Động cơ Tài chính
 

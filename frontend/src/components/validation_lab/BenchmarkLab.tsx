@@ -18,12 +18,37 @@ export function BenchmarkLab() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const CACHE_KEY = 'vietbiz_cached_benchmark_results';
 
   useEffect(() => {
     let active = true;
-    api.getBenchmarks()
-      .then(data => { if (active) setCases(data); })
-      .catch(reason => { if (active) setError(reason.message); })
+    try {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCases(parsed);
+          setLoading(false);
+          return;
+        }
+      }
+    } catch {
+      // Ignore cache parse error
+    }
+
+    // Tự động chạy đánh giá lần đầu để hiển thị ngay kết quả, không để 20 dòng 'Chưa chạy'
+    api.getBenchmarks(true)
+      .then(data => {
+        if (active) {
+          setCases(data);
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+          } catch {}
+        }
+      })
+      .catch(reason => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Chưa tải được danh sách kiểm chứng.');
+      })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
@@ -32,7 +57,11 @@ export function BenchmarkLab() {
     setRunning(true);
     setError('');
     try {
-      setCases(await api.getBenchmarks(true));
+      const data = await api.getBenchmarks(true);
+      setCases(data);
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+      } catch {}
       setFilter('all');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Chưa chạy được kiểm chứng. Hãy thử lại.');

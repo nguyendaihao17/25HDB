@@ -14,7 +14,7 @@ AE/
 ├── .gitignore                           # Loại trừ venv, dist, *.db, cache
 ├── .dockerignore                        # Loại trừ khi đóng gói container
 ├── Dockerfile                           # Docker container hóa backend (Python 3.12-slim)
-├── .github/workflows/test.yml           # CI/CD tự động chạy toàn bộ 67 bài kiểm thử
+├── .github/workflows/test.yml           # CI/CD tự động chạy toàn bộ 118 bài kiểm thử
 ├── requirements.txt                     # Ghim phiên bản các thư viện chính thức
 ├── README.md                            # Tài liệu hướng dẫn & nghiệm thu
 ├── conftest.py                          # Cấu hình Pytest, cô lập DB tạm, bảo toàn DB gốc
@@ -73,7 +73,7 @@ AE/
 
 1. **SDK Gemini Chính Thức:** Sử dụng SDK mới `google-genai` (`from google import genai`), không sử dụng SDK cũ `google-generativeai`.
 2. **Model Cấu Hình Chuẩn:**
-   - Generation: `gemini-2.5-flash-lite` (hoặc `gemini-3.5-flash-lite`).
+   - Generation: `gemini-3.5-flash-lite` (mặc định tối ưu độ trễ và triệt tiêu lỗi 404).
    - Embeddings: `gemini-embedding-001` (768 chiều, chuẩn hóa L2).
    - Tự động chặn và chuyển đổi an toàn các model deprecated (`gemini-2.0-flash`, `gemini-2.0-flash-001`, `gemini-2.0-flash-lite`).
 3. **4 Trạng Thái Kết Nối Gemini:**
@@ -160,22 +160,29 @@ npm run dev
 
 ## 4. Kiểm Thử Hệ Thống (Test Suite)
 
-Chạy toàn bộ **67 bài kiểm thử tự động** với Pytest:
+Chạy toàn bộ **118 bài kiểm thử tự động** (kèm 40 subtests) với Pytest:
 ```powershell
-pytest -v
+pytest -q
 ```
 
-### Kết quả kiểm thử (67/67 bài ĐẠT 100%):
-- `tests/test_vietbiz_genesis.py`: 6/6 tests passed (Quy trình tích hợp 4 bước).
-- `tests/test_chat_and_config.py`: 10/10 tests passed (Chế độ chat demo không số liệu ảo, lọc injection, quản lý key an toàn).
+### Kết quả kiểm thử (118/118 bài ĐẠT 100%):
+- `tests/test_vietbiz_genesis.py`: 6/6 tests passed (Quy trình tích hợp 4 bước chuẩn).
+- `tests/test_niche_ai_suggestion.py`: 4/4 tests passed (AI gợi ý ngách từ Data Hub & sàng lọc top 3).
+- `tests/test_business_context_and_comparison.py`: 6/6 tests passed (Bối cảnh doanh nghiệp, so sánh đa NCC, trễ đối soát).
+- `tests/test_chat_and_config.py`: 16/16 tests passed (Chế độ chat demo không số liệu ảo, lọc injection, quản lý key an toàn).
 - `tests/test_counterfactual.py`: 7/7 tests passed (4 đòn bẩy phản thực thống nhất công thức, xử lý an toàn DATA_INCOMPLETE).
 - `tests/test_database_schema.py`: 9/9 tests passed (Trigger SQLite chống sửa/xóa audit, khởi tạo lười DBManager).
 - `tests/test_hybrid_rag.py`: 4/4 tests passed (Cô lập workspace, BM25 + Vector RRF, ngưỡng liên quan).
-- `tests/test_morphos_20_cases.py`: 6/6 tests passed (20/20 benchmark cases đối chứng ĐẠT 100%, chi phí vốn ngầm 364 & 365 ngày).
-- `tests/test_quote_parser.py`: 6/6 tests passed (Parse tuyến tính ReDoS an toàn < 0.5s, parse VND chuẩn hóa, tách đơn giá vs trả ngay).
-- `tests/test_rag.py`: 7/7 tests passed (Embedding batch, SHA-256 fallback vector deterministic, lọc câu hỏi ngoài ngành).
-- `tests/test_security_and_mcp.py`: 7/7 tests passed (Bảo vệ endpoint cấu hình key, Allowlist MCP, đối chiếu số học).
+- `tests/test_morphos_20_cases.py`: 7/7 tests passed, 20 subtests (20/20 benchmark cases đối chứng ĐẠT 100%, chi phí vốn ngầm 364 & 365 ngày).
+- `tests/test_negotiation_strategies.py`: 6/6 tests passed (3 chiến thuật đàm phán, bảo mật số dư, kiểm chứng số học).
+- `tests/test_order_options.py`: 5/5 tests passed (Tối ưu số lượng nhập, phân tích độ nhạy, tính phí hoàn COD).
 - `tests/test_phase8_infra.py`: 5/5 tests passed (X-Request-ID header, Rate Limiter 429, kiểm tra tệp hạ tầng Docker/CI).
+- `tests/test_quote_image_and_clause_risks.py`: 8/8 tests passed (Multimodal OCR ảnh/PDF scan, phát hiện rủi ro điều khoản).
+- `tests/test_quote_parser.py`: 7/7 tests passed (Parse tuyến tính ReDoS an toàn < 0.5s, parse VND chuẩn hóa, Zalo tự do).
+- `tests/test_rag.py`: 8/8 tests passed (Embedding batch, SHA-256 fallback vector deterministic, lọc câu hỏi ngoài ngành).
+- `tests/test_security_and_mcp.py`: 7/7 tests passed (Bảo vệ endpoint cấu hình key, Allowlist MCP, đối chiếu số học).
+- `tests/test_stress_matrix.py`: 6/6 tests passed (Stress test ma trận dữ liệu lớn, kiểm thử độ ổn định).
+- `tests/test_workspace_access.py`: 7/7 tests passed (Kiểm soát quyền truy cập workspace đa người dùng).
 
 > [!NOTE]
 > Mọi bài test đều chạy trên cơ sở dữ liệu tạm thời (`temp_vietbiz.db`). Cơ chế đối chứng tự động trong `conftest.py` đảm bảo tuyệt đối không làm thay đổi số dòng dữ liệu trong cơ sở dữ liệu gốc `data/vietbiz.db`.

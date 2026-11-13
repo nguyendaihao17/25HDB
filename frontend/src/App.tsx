@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowUpRight, FlaskConical, Plus, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
+import { ArrowUpRight, Plus, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { Sidebar, workspaceSteps } from './components/layout/Sidebar';
@@ -50,9 +50,9 @@ function MainAppContent() {
   const pageHeading = useRef<HTMLHeadingElement>(null);
   const shouldFocus = useRef(false);
 
-  const refreshHealth = async () => {
+  const refreshHealth = async (forceProbe = false) => {
     try {
-      setHealth(await api.getAiHealth());
+      setHealth(await api.getAiHealth(forceProbe));
     } catch {
       setHealth(null);
     }
@@ -70,7 +70,7 @@ function MainAppContent() {
   };
 
   useEffect(() => {
-    void refreshHealth();
+    void refreshHealth(true);
     void loadBusinessContext();
   }, []);
   useEffect(() => {
@@ -172,7 +172,6 @@ function MainAppContent() {
               {activeTab === 'step3' && quote && (
                 <p className="mt-4 inline-flex flex-wrap items-center gap-2 text-sm text-primary"><ShieldCheck className="size-4" /> {quote.product_name} <span className="font-mono text-xs text-muted">{quote.sku}</span></p>
               )}
-              {activeTab === 'benchmark' && <FlaskConical className="mt-4 size-5 text-primary" aria-hidden="true" />}
             </div>
           </section>
           <AnimatePresence mode="wait" initial={false}>
@@ -181,7 +180,10 @@ function MainAppContent() {
                 {activeTab === 'step1' && (
                   <>
                     <MarketHubView />
-                    <NicheSensitivityChart onSelectOpportunity={(sku, name) => { setOpportunity({ sku, name }); selectStep('step2'); }} />
+                    <NicheSensitivityChart
+                      onSelectOpportunity={(sku, name) => { setOpportunity({ sku, name }); selectStep('step2'); }}
+                      initialCashVnd={businessContext?.initial_cash_vnd}
+                    />
                   </>
                 )}
                 {activeTab === 'step2' && (
@@ -192,7 +194,14 @@ function MainAppContent() {
                 )}
                 {activeTab === 'step3' && quote && (
                   <>
-                    <MorphosInputs key={quote.quote_id} quote={quote} plan={simulation?.plan} onEvaluate={runSimulation} evaluating={isEvaluating} />
+                    <MorphosInputs
+                      key={quote.quote_id}
+                      quote={quote}
+                      plan={simulation?.plan}
+                      defaultContext={businessContext}
+                      onEvaluate={runSimulation}
+                      evaluating={isEvaluating}
+                    />
                     {simulationError && <p role="alert" className="rounded-control border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{simulationError}</p>}
                     {isEvaluating && <div role="status" className="text-sm text-muted"><Skeleton className="mb-3 h-28 w-full" /> Đang tính toán dòng tiền…</div>}
                     {!result && !isEvaluating && (
