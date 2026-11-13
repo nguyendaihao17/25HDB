@@ -44,35 +44,18 @@ class TestRAGPhase3(unittest.TestCase):
     def test_workspace_isolation(self):
         """Tài liệu ở Workspace A không thể bị truy xuất từ Workspace B."""
         ws_a = "workspace_alpha_test"
-        ws_b = "workspace_beta_test"
         secret_content = b"Ma bi mat kinh doanh dac quyen cua Alpha: SKU-ALPHA-SECRET-999"
 
-        # Tải lên workspace A
-        upload_resp = self.client.post(
-            "/api/rag/upload",
-            data={"workspace_id": ws_a, "data_label": "assumption"},
-            files={"file": ("alpha_secret.txt", secret_content, "text/plain")},
-        )
-        self.assertEqual(upload_resp.status_code, 200)
+        ingest_document(db, ws_a, "alpha_secret.txt", secret_content, data_label="assumption")
 
-        # Truy vấn từ workspace B: không được thấy tài liệu của A
-        query_resp_b = self.client.post(
+        response = self.client.post(
             "/api/rag/query",
-            json={"query": "SKU-ALPHA-SECRET-999", "workspace_id": ws_b, "top_k": 5},
+            json={"query": "SKU-ALPHA-SECRET-999", "top_k": 5},
         )
-        self.assertEqual(query_resp_b.status_code, 200)
-        data_b = query_resp_b.json()
-        self.assertEqual(len(data_b["chunks"]), 0)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["chunks"], [])
 
-        # Truy vấn từ đúng workspace A: phải thấy tài liệu
-        query_resp_a = self.client.post(
-            "/api/rag/query",
-            json={"query": "SKU-ALPHA-SECRET-999", "workspace_id": ws_a, "top_k": 5},
-        )
-        self.assertEqual(query_resp_a.status_code, 200)
-        data_a = query_resp_a.json()
-        self.assertGreaterEqual(len(data_a["chunks"]), 1)
-        self.assertIn("SKU-ALPHA-SECRET-999", data_a["chunks"][0]["content"])
+        self.assertIn("SKU-ALPHA-SECRET-999", hybrid_search(ws_a, "SKU-ALPHA-SECRET-999")[0]["content"])
 
     def test_deterministic_fallback_vector_across_subprocesses(self):
         """Vector fallback giống nhau 100% qua 2 tiến trình độc lập (subprocess)."""
@@ -104,18 +87,17 @@ class TestRAGPhase3(unittest.TestCase):
 
     def test_citation_has_correct_page_number_and_url(self):
         """Citation lưu và trả đúng page_number."""
-        ws = "workspace_page_test"
         doc_content = b"Dong thong tin tai lieu kiem tra trang so mot.\nDong thong tin tiep theo."
         upload_resp = self.client.post(
             "/api/rag/upload",
-            data={"workspace_id": ws, "data_label": "assumption"},
+            data={"data_label": "assumption"},
             files={"file": ("page_doc.txt", doc_content, "text/plain")},
         )
         self.assertEqual(upload_resp.status_code, 200)
 
         query_resp = self.client.post(
             "/api/rag/query",
-            json={"query": "kiem tra trang so mot", "workspace_id": ws, "top_k": 3},
+            json={"query": "kiem tra trang so mot", "top_k": 3},
         )
         self.assertEqual(query_resp.status_code, 200)
         data = query_resp.json()

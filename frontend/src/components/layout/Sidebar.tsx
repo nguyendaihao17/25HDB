@@ -1,84 +1,59 @@
-import React from 'react';
-import {
-  Home,
-  BookOpen,
-  BarChart2,
-  Settings,
-  TrendingUp,
-  Rocket,
-} from 'lucide-react';
+import { ChartNoAxesCombined, Compass, FileCheck2, FlaskConical, Layers3, LockKeyhole, ShieldCheck } from 'lucide-react';
+import type { StepId } from '../common/Stepper';
+
+export const workspaceSteps = [
+  { id: 'step1', title: 'Thị trường & ngách', short: 'Thị trường', number: '01', icon: Compass },
+  { id: 'step2', title: 'Đối chiếu báo giá', short: 'Báo giá', number: '02', icon: FileCheck2 },
+  { id: 'step3', title: 'Thẩm định dòng tiền (MORPHOS)', short: 'MORPHOS', number: '03', icon: ChartNoAxesCombined },
+  { id: 'benchmark', title: 'Bộ kiểm chứng 20 tình huống', short: 'Đối chứng', number: '04', icon: FlaskConical },
+] as const;
 
 interface SidebarProps {
-  currentView?: string;
-  onSelectView?: (view: string) => void;
+  activeStep: StepId;
+  onSelectStep: (step: StepId) => void;
+  morphosLocked: boolean;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
-  currentView = 'home',
-  onSelectView,
-}) => {
-  const menuItems = [
-    { id: 'home', label: 'Trang chủ', icon: Home },
-    { id: 'knowledge', label: 'Thư viện Tri thức', icon: BookOpen },
-    { id: 'reports', label: 'Báo cáo & Phân tích', icon: BarChart2 },
-    { id: 'settings', label: 'Cài đặt', icon: Settings },
-  ];
-
+export function Sidebar({ activeStep, onSelectStep, morphosLocked }: SidebarProps) {
   return (
-    <aside className="w-60 shrink-0 hidden lg:flex flex-col justify-between border-r transition-colors duration-200 bg-surface border-border h-screen sticky top-0 z-30 p-5">
-      {/* Top Logo & Navigation */}
-      <div className="space-y-6">
-        {/* Logo */}
-        <div className="flex items-center space-x-3 px-2 pt-1">
-          <div className="w-9 h-9 rounded-card bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-xs">
-            <TrendingUp className="w-5 h-5 stroke-[2.5]" />
-          </div>
-          <div>
-            <div className="font-extrabold text-[15px] tracking-tight text-fg leading-tight">
-              VIETBIZ
-            </div>
-            <div className="font-extrabold text-[15px] tracking-tight text-primary leading-tight">
-              GENESIS
-            </div>
-          </div>
+    <aside className="workspace-sidebar z-10 flex flex-col lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
+      <div className="flex items-center gap-3 px-5 pb-4 pt-5 lg:px-5 lg:pb-9 lg:pt-8">
+        <span className="brand-mark grid size-10 shrink-0 place-items-center rounded-[12px]" aria-hidden="true">
+          <Layers3 className="size-5" strokeWidth={2.2} />
+        </span>
+        <div className="leading-tight">
+          <div className="text-[15px] font-bold tracking-tight text-fg">VIETBIZ <span className="text-primary">GENESIS</span></div>
+          <div className="mt-1 text-xs text-muted">Thẩm định TMĐT</div>
         </div>
-
-        {/* Menu Items */}
-        <nav className="space-y-1.5 pt-2" aria-label="Menu thanh bên">
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = currentView === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => onSelectView?.(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-card text-caption font-medium transition-all cursor-pointer focus-ring ${
-                  isActive
-                    ? 'bg-primary/10 text-primary border border-primary/20 font-semibold shadow-xs'
-                    : 'text-muted hover:text-fg hover:bg-bg border border-transparent'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${isActive ? 'text-primary' : 'text-muted'}`} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
       </div>
-
-      {/* Bottom Promo Card */}
-      <div className="p-4 rounded-card bg-primary/5 border border-primary/15 text-center space-y-2 shadow-xs">
-        <div className="w-8 h-8 rounded-card bg-surface text-primary flex items-center justify-center mx-auto shadow-xs border border-primary/20">
-          <Rocket className="w-4 h-4" />
+      <nav aria-label="Quy trình thẩm định" className="grid grid-cols-4 gap-1 px-2 pb-3 sm:px-5 lg:grid-cols-1 lg:gap-1.5 lg:px-4">
+        <p className="mb-2 hidden px-2 text-xs font-medium text-muted lg:block">Quy trình thẩm định</p>
+        {workspaceSteps.map(({ id, icon: Icon, title, short, number }) => (
+          <button
+            type="button"
+            key={id}
+            onClick={() => onSelectStep(id)}
+            aria-current={id === activeStep ? 'step' : undefined}
+            aria-label={id === 'step3' && morphosLocked ? title + ' (cần xác nhận báo giá)' : title}
+            className="workspace-nav-item focus-ring group flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-1 py-2 text-center text-caption font-medium sm:text-xs lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-left"
+          >
+            <Icon className="size-[17px] shrink-0" aria-hidden="true" />
+            <span className="lg:hidden">{short}</span>
+            <span className="hidden lg:inline">{title}</span>
+            <span className="ml-auto hidden tabular-nums text-caption opacity-70 lg:inline">{id === 'step3' && morphosLocked ? <LockKeyhole className="size-3" aria-hidden="true" /> : number}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="mt-auto hidden px-5 pb-6 lg:block">
+        <div className="border-t border-border pt-5 text-xs leading-relaxed text-muted">
+          <div className="mb-2 flex items-center gap-2 font-semibold text-fg">
+            <ShieldCheck className="size-4 text-primary" aria-hidden="true" /> Quy trình kiểm chứng
+          </div>
+          <p>AI đọc và giải thích</p>
+          <p>Python tính trên VND nguyên đồng</p>
+          <p>Doanh nghiệp xác nhận</p>
         </div>
-        <div className="text-caption font-semibold text-fg">
-          Kiến tạo cơ hội kinh doanh cùng AI
-        </div>
-        <p className="text-caption text-muted leading-relaxed">
-          Tối ưu hóa nguồn vốn &amp; bảo vệ dòng tiền TMĐT.
-        </p>
       </div>
     </aside>
   );
-};
+}

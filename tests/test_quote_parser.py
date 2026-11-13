@@ -5,6 +5,8 @@ tests/test_quote_parser.py — Kiểm thử toàn diện Parser báo giá (Phase
 import time
 import unittest
 from fastapi.testclient import TestClient
+
+from tests.api_client import TEST_ADMIN_TOKEN
 from backend.main import app
 from backend.engines.quote_validator import (
     parse_vnd_int,
@@ -109,7 +111,7 @@ class TestQuoteParser(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
 
         # Lấy sự kiện audit mới nhất
-        audit_res = client.get("/api/audit/events?limit=5")
+        audit_res = client.get("/api/audit/events?limit=5", headers={"X-Admin-Token": TEST_ADMIN_TOKEN})
         self.assertEqual(audit_res.status_code, 200)
         events = audit_res.json()
         latest_extract = next((e for e in events if e.get("action_type") == "EXTRACT_QUOTE_FIELDS"), None)

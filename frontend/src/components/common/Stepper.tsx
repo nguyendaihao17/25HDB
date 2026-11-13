@@ -55,7 +55,7 @@ export const Stepper: React.FC<StepperProps> = ({
             }`}
           >
             <span
-              className={`w-5 h-5 rounded-full inline-flex items-center justify-center font-mono text-[11px] font-bold shrink-0 ${
+              className={`w-5 h-5 rounded-full inline-flex items-center justify-center tabular-nums text-caption font-bold shrink-0 ${
                 isActive
                   ? 'bg-white/20 text-white'
                   : isCompleted

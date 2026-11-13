@@ -78,7 +78,7 @@ class HybridMarketRetriever:
                 FROM market_chunks_fts f
                 JOIN market_chunks c ON f.rowid = c.rowid
                 WHERE market_chunks_fts MATCH ? 
-                  AND (c.workspace_id = ? OR c.workspace_id = 'global')
+                  AND (c.workspace_id = ? OR (c.workspace_id = 'global' AND c.provenance = 'seed'))
                   AND c.version_id = ?
                 ORDER BY bm25_score ASC
                 LIMIT 25
@@ -124,7 +124,7 @@ class HybridMarketRetriever:
                 """
                 SELECT record_id, embedding_json
                 FROM market_chunks
-                WHERE (workspace_id = ? OR workspace_id = 'global')
+                WHERE (workspace_id = ? OR (workspace_id = 'global' AND provenance = 'seed'))
                   AND version_id = ?
                   AND embedding_model = ?
                   AND embedding_json IS NOT NULL
@@ -163,7 +163,7 @@ class HybridMarketRetriever:
                    period, region, data_label, provenance, page_number
             FROM market_chunks
             WHERE record_id IN ({placeholders})
-              AND (workspace_id = ? OR workspace_id = 'global')
+              AND (workspace_id = ? OR (workspace_id = 'global' AND provenance = 'seed'))
         """
         c_params = list(candidate_ids) + [workspace_id]
         rows = cur.execute(sql_candidates, c_params).fetchall()

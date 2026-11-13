@@ -7,7 +7,7 @@ interface SkeletonProps {
 export const Skeleton: React.FC<SkeletonProps> = ({ className = 'h-4 w-full' }) => {
   return (
     <div
-      className={`animate-pulse bg-muted/15 rounded-control ${className}`}
+      className={`bg-muted/15 rounded-control ${className}`}
       aria-hidden="true"
     />
   );

@@ -8,7 +8,7 @@ Bảo đảm:
 """
 
 import pytest
-from starlette.testclient import TestClient
+from fastapi.testclient import TestClient
 from backend.main import app
 from backend.engines.morphos_engine_b import (
     MorphosInput,

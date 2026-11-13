@@ -21,7 +21,7 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <div
-      className={`bg-surface border border-border rounded-card shadow-sm transition-colors duration-200 ${paddingStyles} ${className}`}
+      className={`workspace-panel card-reveal ${paddingStyles} ${className}`}
       {...props}
     >
       {children}

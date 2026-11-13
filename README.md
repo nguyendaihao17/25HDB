@@ -120,12 +120,21 @@ pip install -r requirements.txt
 
 # Cài đặt biến môi trường
 Copy-Item .env.example .env
-# Điền GEMINI_API_KEY và ADMIN_TOKEN vào .env (nếu có)
+# Cấu hình Gemini trong .env nếu cần
 
 # Khởi chạy server FastAPI
-python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 API Documentation có tại: `http://localhost:8000/docs`
+
+**Truy cập ứng dụng.** Mở `http://localhost:8000` để vào workspace `default`.
+Ứng dụng mở trực tiếp, gồm các báo giá đã lưu trong workspace này. Dùng địa chỉ
+loopback khi chạy cục bộ. Nếu triển khai qua mạng, hãy giới hạn quyền truy cập
+ở tầng mạng hoặc reverse proxy.
+
+**Quản trị.** Đặt `ADMIN_TOKEN` thành một khóa ngẫu nhiên riêng, tối thiểu 32 ký tự.
+Các API cấu hình Gemini, nhật ký và telemetry dùng `X-Admin-Token`.
+MCP chạy bằng stdio và đọc workspace `default`.
 
 ### 3.2. Chạy với Docker
 ```bash
@@ -133,9 +142,8 @@ API Documentation có tại: `http://localhost:8000/docs`
 docker build -t vietbiz-genesis-backend:latest .
 
 # Chạy container
-docker run -d -p 8000:8000 --name vietbiz-api \
-  -e ADMIN_TOKEN=your_secure_admin_token \
-  -e GEMINI_API_KEY=your_gemini_api_key \
+docker run -d -p 127.0.0.1:8000:8000 --name vietbiz-api \
+  --env-file .env \
   vietbiz-genesis-backend:latest
 ```
 

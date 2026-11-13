@@ -133,11 +133,11 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
             <Wrench className="w-4 h-4" />
           </span>
           <div>
-            <h3 className="text-body font-semibold tracking-tight text-fg uppercase">
-              Chẩn Đoán Rào Cản &amp; Đòn Bẩy Phản Thực
-            </h3>
+            <h2 className="text-h3 font-semibold tracking-tight text-fg">
+              Gợi ý điều chỉnh để khả thi
+            </h2>
             <p className="text-caption text-muted mt-0.5">
-              Phát hiện điểm thắt cổ chai và tự động tính toán các phương án đảo ngược tình thế.
+              Xem các điểm thiếu tiền và phương án điều chỉnh.
             </p>
           </div>
         </div>
@@ -149,7 +149,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
           isLoading={isSolving}
           leftIcon={<Sparkles className="w-3.5 h-3.5 text-warning" />}
         >
-          {isSolving ? 'Đang giải...' : 'Giải 4 Đòn Bẩy'}
+          {isSolving ? 'Đang giải...' : 'Xem gợi ý điều chỉnh'}
         </Button>
       </div>
 
@@ -158,7 +158,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
         <div className="p-3.5 bg-danger/10 border border-danger/30 rounded-card text-caption space-y-1.5">
           <div className="font-semibold text-danger flex items-center space-x-1.5">
             <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
-            <span>RÀO CẢN VI PHẠM (TRẠNG THÁI REJECTED):</span>
+            <span>Rào cản cần xử lý</span>
           </div>
           <ul className="list-disc pl-5 space-y-1 text-fg text-caption">
             {morphosResponse.violations.map((v, idx) => (
@@ -173,7 +173,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
         <div className="p-3.5 bg-warning/10 border border-warning/30 rounded-card text-caption space-y-1.5">
           <div className="font-semibold text-warning flex items-center space-x-1.5">
             <span>⚠️</span>
-            <span>ĐIỀU KIỆN RÀNG BUỘC (TRẠNG THÁI CONDITIONAL):</span>
+            <span>Điều kiện cần đáp ứng</span>
           </div>
           <ul className="list-disc pl-5 space-y-1 text-fg text-caption">
             {morphosResponse.conditional_notes.map((c, idx) => (
@@ -186,7 +186,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
       {/* 4 Counterfactual levers */}
       {counterfactual?.recommended_adjustments && counterfactual.recommended_adjustments.length > 0 && (
         <div className="space-y-2.5">
-          <div className="text-caption font-semibold text-fg uppercase tracking-wider">
+          <div className="text-caption font-semibold text-fg">
             Các phương án điều chỉnh định lượng khả thi:
           </div>
           <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
@@ -196,7 +196,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                 className="p-3 rounded-card bg-bg border border-border text-caption space-y-1.5 hover:border-primary/50 transition-colors"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-caption px-2 py-0.5 rounded font-semibold bg-primary/10 text-primary border border-primary/20">
+                  <span className="tabular-nums text-caption px-2 py-0.5 rounded font-semibold bg-primary/10 text-primary border border-primary/20">
                     {adj.option_id} • {adj.lever}
                   </span>
                 </div>
@@ -210,7 +210,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
       )}
 
       {/* Action Buttons: Soạn thư đàm phán & Xuất báo cáo */}
-      <div className="flex items-center space-x-2.5 pt-2 border-t border-border text-caption">
+      <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-border text-caption">
         <Button
           variant="primary"
           size="md"
@@ -218,7 +218,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
           onClick={handleOpenNegotiationModal}
           leftIcon={<MessageSquare className="w-3.5 h-3.5" />}
         >
-          Cố Vấn Đàm Phán (3 Chiến Thuật)
+          Cố vấn đàm phán
         </Button>
 
         <Button
@@ -227,14 +227,14 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
           onClick={handleExportMarkdown}
           leftIcon={<Download className="w-3.5 h-3.5" />}
         >
-          Xuất Báo Cáo
+          Xuất báo cáo
         </Button>
       </div>
 
       {/* Modal Soạn Thư Đàm Phán 3 Chiến Thuật */}
       <AnimatePresence>
         {showNegotiationModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 ">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
@@ -250,7 +250,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                   <FileText className="w-4 h-4 text-primary" />
                   <div>
                     <span id="modal-negotiation-title" className="font-semibold text-body text-fg">
-                      Cố Vấn Đàm Phán Nhà Cung Cấp (3 Chiến Thuật)
+                      Cố vấn đàm phán nhà cung cấp
                     </span>
                     <p className="text-caption text-muted">
                       Được kiểm chứng khả thi bởi MORPHOS • Không để lộ thông tin tài chính nội bộ
@@ -260,7 +260,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                 <button
                   onClick={() => setShowNegotiationModal(false)}
                   aria-label="Đóng cửa sổ"
-                  className="p-1 rounded-lg text-muted hover:text-fg hover:bg-bg cursor-pointer"
+                  className="focus-ring p-2 rounded-lg text-muted hover:text-fg hover:bg-bg cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -297,7 +297,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
               <div className="p-4 overflow-y-auto flex-1 space-y-3.5">
                 {isLoadingNegotiation ? (
                   <div className="py-12 text-center text-caption text-muted flex flex-col items-center space-y-2">
-                    <Sparkles className="w-6 h-6 text-primary animate-spin" />
+                    <Sparkles className="w-6 h-6 text-primary loading-indicator" />
                     <span>Đang chạy mô phỏng MORPHOS và tính toán 3 chiến thuật đàm phán...</span>
                   </div>
                 ) : currentStrategy ? (
@@ -306,7 +306,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                     <div className="p-3 rounded-card bg-bg border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-caption">
                       <div className="flex items-center space-x-2">
                         <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase ${
+                          className={`px-2 py-0.5 rounded text-caption font-semibold ${
                             currentStrategy.feasible
                               ? 'bg-success/15 text-success border border-success/30'
                               : 'bg-danger/15 text-danger border border-danger/30'
@@ -316,7 +316,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                         </span>
                         <span className="text-fg font-medium">{currentStrategy.target_metric}</span>
                       </div>
-                      <div className="text-[11px] font-mono text-muted">
+                      <div className="text-caption tabular-nums text-muted">
                         Số dư thấp nhất sau điều chỉnh:{' '}
                         <strong className="text-fg">
                           {formatVnd(currentStrategy.verification.min_balance_after_vnd)}
@@ -332,13 +332,13 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                     )}
 
                     {/* Pre-formatted message */}
-                    <div className="p-4 rounded-card bg-bg border border-border font-mono text-caption text-fg whitespace-pre-wrap leading-relaxed select-text shadow-inner">
+                    <div className="p-4 rounded-card bg-bg border border-border tabular-nums text-caption text-fg whitespace-pre-wrap leading-relaxed select-text shadow-inner">
                       {currentStrategy.message_body}
                     </div>
                   </div>
                 ) : (
                   <div className="py-8 text-center text-caption text-muted">
-                    Bấm "Cố Vấn Đàm Phán" để nhận đề xuất.
+                    Bấm "Cố vấn đàm phán" để nhận đề xuất.
                   </div>
                 )}
               </div>
@@ -355,7 +355,7 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
                   onClick={handleCopyNegotiation}
                   leftIcon={<Copy className="w-3.5 h-3.5" />}
                 >
-                  Sao Chép Tin Nhắn
+                  Sao chép tin nhắn
                 </Button>
               </div>
             </motion.div>

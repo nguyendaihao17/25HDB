@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
+import { useReducedMotion } from 'framer-motion';
+import { chartAxis, chartGrid, ChartTooltip } from '../common/ChartTooltip';
 import {
   ComposedChart,
   Bar,
@@ -10,46 +12,33 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { Layers, ShieldCheck, AlertTriangle, ArrowUpDown, ShieldAlert, Sparkles } from 'lucide-react';
-import { useTheme } from '../../context/ThemeContext';
+import { Layers, ArrowUpDown, ShieldAlert, Sparkles } from 'lucide-react';
 import { Card } from '../common/Card';
 import { formatVnd, formatCompactVnd } from '../../utils/formatters';
 import { api } from '../../services/api';
-import { StressMatrixResponse } from '../../types';
+import { MorphosPlan, MorphosEvaluationResponse, StressMatrixResponse } from '../../types';
 
-interface InflowFeasibilityChartProps {
-  paymentSchedule: Array<{ day: number; amount_vnd: number; label: string }>;
-  expectedInflows: Array<{ day: number; amount_vnd: number; label: string; is_uncertain?: boolean }>;
-  initialCashVnd: number;
-  minReserveVnd: number;
-  rawPlanRequest?: any;
-}
-
-export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
-  paymentSchedule,
-  expectedInflows,
-  initialCashVnd,
-  minReserveVnd,
-  rawPlanRequest,
-}) => {
-  const { theme } = useTheme();
-  const isDark = theme === 'dark';
+export function InflowFeasibilityChart({ rawPlanRequest }: { rawPlanRequest: MorphosPlan }) {
+  const reduced = useReducedMotion();
+  const animation = { isAnimationActive: !reduced, animationDuration: 600, animationEasing: 'ease-out' as const };
 
   const [realizationRate, setRealizationRate] = useState<number>(100);
   const [delayDays, setDelayDays] = useState<number>(0);
   const [stressData, setStressData] = useState<StressMatrixResponse | null>(null);
   const [isLoadingStress, setIsLoadingStress] = useState<boolean>(false);
+  const [matrixError, setMatrixError] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
     const fetchMatrix = async () => {
       if (!rawPlanRequest) return;
       setIsLoadingStress(true);
+      setMatrixError(false);
       try {
         const res = await api.getStressMatrix(rawPlanRequest);
         if (isMounted) setStressData(res);
       } catch (err) {
-        console.error('Stress matrix fetch error:', err);
+        if (isMounted) setMatrixError(true);
       } finally {
         if (isMounted) setIsLoadingStress(false);
       }
@@ -60,39 +49,31 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
     };
   }, [rawPlanRequest]);
 
-  // Tập hợp tất cả các mốc ngày xuất hiện
-  const daySet = new Set<number>([0]);
-  paymentSchedule.forEach((p) => daySet.add(p.day));
-  expectedInflows.forEach((inf) => daySet.add(inf.day + delayDays));
-  const sortedDays = Array.from(daySet).sort((a, b) => a - b);
+  const [scenario, setScenario] = useState<MorphosEvaluationResponse | null>(null);
+  const [scenarioError, setScenarioError] = useState(false);
 
-  let runningBalance = initialCashVnd;
-  const chartData = sortedDays.map((d) => {
-    const outflow = paymentSchedule
-      .filter((p) => p.day === d)
-      .reduce((sum, p) => sum + p.amount_vnd, 0);
+  useEffect(() => {
+    let active = true;
+    setScenario(null);
+    setScenarioError(false);
+    api.evaluateMorphos({ ...rawPlanRequest, inflow_realization_rate: realizationRate / 100, inflow_delay_days: delayDays })
+      .then(result => { if (active) setScenario(result); })
+      .catch(() => { if (active) setScenarioError(true); });
+    return () => { active = false; };
+  }, [rawPlanRequest, realizationRate, delayDays]);
 
-    const inflow = expectedInflows
-      .filter((inf) => inf.day + delayDays === d)
-      .reduce((sum, inf) => sum + Math.round(inf.amount_vnd * (realizationRate / 100)), 0);
-
-    // Quy tắc: Chi trước, Thu sau cùng ngày
-    const balanceAfterOutflow = runningBalance - outflow;
-    runningBalance = balanceAfterOutflow + inflow;
-
-    return {
-      name: `Ngày ${d}`,
-      day: d,
-      outflowVnd: outflow,
-      inflowVnd: inflow,
-      netBalanceVnd: runningBalance,
-      isDeficit: balanceAfterOutflow < minReserveVnd || runningBalance < minReserveVnd,
-    };
-  });
+  const chartData = (scenario?.cashflow_timeline ?? []).map(point => ({
+    name: 'Ngày ' + point.day + (point.total_outflow_vnd ? ' · Chi' : point.total_inflow_vnd ? ' · Thu' : ''),
+    outflowVnd: point.total_outflow_vnd,
+    inflowVnd: point.total_inflow_vnd,
+    netBalanceVnd: point.closing_balance_vnd,
+  }));
 
   // Ma trận độ nhạy khả thi từ Server (Inflow Realization vs Inflow Delay)
   const rateOptions = [100, 80, 60, 40];
   const delayOptions = [0, 7, 14];
+
+  const selectedScenario = stressData?.grid.find(cell => cell.realization_pct === realizationRate && cell.delay_days === delayDays);
 
   const getCellData = (r: number, d: number) => {
     if (!stressData) return null;
@@ -108,17 +89,17 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
             <span className="p-1.5 rounded-lg bg-primary/10 text-primary">
               <Layers className="w-4 h-4" />
             </span>
-            <h3 className="text-body font-semibold tracking-tight text-fg uppercase">
-              Ma Trận Khả Thi Dòng Tiền Thu Về (Cash Inflow Feasibility)
-            </h3>
+            <h2 className="text-h3 font-semibold tracking-tight text-fg">
+              Bảng thử tải: thu chậm, thu thiếu
+            </h2>
           </div>
           <p className="text-caption text-muted mt-1 leading-relaxed">
-            Kiểm tra mức độ nhạy cảm của phương án mua hàng trước hai rủi ro thực tế: Khoản thu bị trễ ngày và Tỷ lệ thu hồi không trọn vẹn.
+            Chọn tỷ lệ và số ngày trễ để xem tiền mặt thay đổi thế nào.
           </p>
         </div>
 
         {/* Dynamic Sliders Quick Controls */}
-        <div className="flex items-center space-x-3 shrink-0 text-caption">
+        <div className="flex flex-wrap items-center gap-2 text-caption">
           <div className="flex items-center space-x-1.5 bg-bg px-3 py-1.5 rounded-card border border-border">
             <label htmlFor="feasibility-rate-select" className="text-caption text-muted font-medium cursor-pointer">
               Tỷ lệ thu:
@@ -128,12 +109,12 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
               aria-label="Chọn tỷ lệ thu hồi tiền hàng"
               value={realizationRate}
               onChange={(e) => setRealizationRate(Number(e.target.value))}
-              className="bg-transparent font-semibold text-primary outline-none text-caption cursor-pointer rounded"
+              className="bg-transparent font-semibold text-primary focus-ring text-caption cursor-pointer rounded"
             >
-              <option value={100} className="bg-surface text-fg">100% (Chuẩn)</option>
-              <option value={80} className="bg-surface text-fg">80% (TC-03)</option>
-              <option value={60} className="bg-surface text-fg">60% (Căng thẳng)</option>
-              <option value={40} className="bg-surface text-fg">40% (Bi quan)</option>
+              <option value={100} className="bg-surface text-fg">100%</option>
+              <option value={80} className="bg-surface text-fg">80%</option>
+              <option value={60} className="bg-surface text-fg">60%</option>
+              <option value={40} className="bg-surface text-fg">40%</option>
             </select>
           </div>
 
@@ -146,100 +127,55 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
               aria-label="Chọn số ngày chậm trễ thanh toán"
               value={delayDays}
               onChange={(e) => setDelayDays(Number(e.target.value))}
-              className="bg-transparent font-semibold text-warning outline-none text-caption cursor-pointer rounded"
+              className="bg-transparent font-semibold text-primary text-caption cursor-pointer rounded"
             >
               <option value={0} className="bg-surface text-fg">0 ngày (Đúng hạn)</option>
-              <option value={7} className="bg-surface text-fg">+7 ngày (Trễ 1 tuần)</option>
-              <option value={14} className="bg-surface text-fg">+14 ngày (Trễ 2 tuần)</option>
+              <option value={7} className="bg-surface text-fg">7 ngày</option>
+              <option value={14} className="bg-surface text-fg">14 ngày</option>
             </select>
           </div>
         </div>
       </div>
 
       {/* Composed Chart */}
-      <div className="w-full h-[280px] min-h-[280px]">
+      {selectedScenario && <p className="text-sm text-muted">Kịch bản đang xem · Số dư cuối <strong className="tabular-nums text-fg">{formatVnd(selectedScenario.ending_balance_vnd)}</strong></p>}
+      {chartData.length > 0 ? <div className="finance-chart w-full h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: 10, bottom: 5 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'} vertical={false} />
-            <XAxis dataKey="name" tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }} axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }} />
-            <YAxis
-              yAxisId="left"
-              tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }}
-              tickFormatter={(v) => formatCompactVnd(v)}
-              axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }}
-            />
-            <YAxis
-              yAxisId="right"
-              orientation="right"
-              tick={{ fontSize: 11, fill: isDark ? '#9AA7B5' : '#475569' }}
-              tickFormatter={(v) => formatCompactVnd(v)}
-              axisLine={{ stroke: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }}
-            />
-            <Tooltip
-              content={({ active, payload, label }) => {
-                if (!active || !payload || !payload.length) return null;
-                return (
-                  <div className="p-3 bg-surface border border-border rounded-card shadow-lg text-caption space-y-1.5">
-                    <p className="font-semibold text-fg border-b border-border pb-1">{label}</p>
-                    {payload.map((entry, idx) => (
-                      <div key={idx} className="flex items-center justify-between space-x-3">
-                        <span className="text-muted text-caption flex items-center space-x-1.5">
-                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-                          <span>{entry.name === 'outflowVnd' ? 'Chi trả NCC' : entry.name === 'inflowVnd' ? 'Thu dự kiến' : 'Số dư tích lũy'}</span>
-                        </span>
-                        <span className="font-mono tabular-nums font-semibold text-fg">
-                          {formatVnd(Number(entry.value))}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                );
-              }}
-            />
-            <Legend
-              formatter={(value) =>
-                value === 'outflowVnd'
-                  ? 'Tiền Chi Trả Xưởng (Khoản Chi)'
-                  : value === 'inflowVnd'
-                  ? 'Tiền Thu Dự Kiến Về Tài Khoản'
-                  : 'Số Dư Tiền Mặt Sau Cùng'
-              }
-              wrapperStyle={{ fontSize: 12, paddingTop: 10 }}
-            />
-            <Bar yAxisId="left" dataKey="outflowVnd" fill="#EF4444" radius={[4, 4, 0, 0]} maxBarSize={28} />
-            <Bar yAxisId="left" dataKey="inflowVnd" fill="#047857" radius={[4, 4, 0, 0]} maxBarSize={28} />
-            <Line
-              yAxisId="right"
-              type="monotone"
-              dataKey="netBalanceVnd"
-              stroke="#047857"
-              strokeWidth={2.5}
-              dot={{ r: 3.5, fill: '#047857' }}
-            />
+            <CartesianGrid {...chartGrid} />
+            <XAxis {...chartAxis} dataKey="name" minTickGap={20} />
+            <YAxis {...chartAxis} yAxisId="left" width={68} tickFormatter={formatCompactVnd} />
+            <YAxis {...chartAxis} yAxisId="right" orientation="right" width={68} tickFormatter={formatCompactVnd} />
+            <Tooltip content={({ active, payload, label }) => <ChartTooltip active={active} title={label} rows={(payload ?? []).map(entry => ({ label: String(entry.name), color: entry.color ?? 'rgb(var(--primary))', value: formatVnd(Number(entry.value)) }))} />} />
+            <Legend formatter={label => <span className="text-caption text-muted">{label}</span>} />
+            <Bar {...animation} yAxisId="left" name="Chi trả" dataKey="outflowVnd" fill="var(--chart-slate)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+            <Bar {...animation} yAxisId="left" name="Thu dự kiến" dataKey="inflowVnd" fill="var(--chart-blue)" radius={[6, 6, 0, 0]} maxBarSize={28} />
+            <Line {...animation} yAxisId="right" name="Số dư" type="stepAfter" dataKey="netBalanceVnd" stroke="rgb(var(--primary))" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} />
           </ComposedChart>
         </ResponsiveContainer>
-      </div>
+      </div> : <p role="status" className="rounded-control bg-bg p-4 text-sm text-muted">{scenarioError ? "Không tải được kịch bản. Hãy chọn lại tỷ lệ thu hoặc số ngày trễ." : scenario ? "Kịch bản chưa có mốc dòng tiền." : "Đang tính kịch bản…"}</p>}
 
       {/* Stress Test Matrix */}
       <div className="pt-2">
-        <div className="text-caption font-semibold text-fg uppercase tracking-wide mb-2 flex items-center space-x-1.5">
+        <div className="text-caption font-semibold text-fg mb-2 flex items-center space-x-1.5">
           <ArrowUpDown className="w-3.5 h-3.5 text-primary" />
-          <span>Ma Trận Độ Nhạy Thử Tải (Stress Test Matrix):</span>
+          <span>Số dư cuối kỳ theo kịch bản</span>
         </div>
 
-        <div className="overflow-x-auto rounded-card border border-border">
-          <table className="w-full text-caption text-center border-collapse">
+        {matrixError && <p role="alert" className="mb-2 text-sm text-danger">Không tải được bảng thử tải. Hãy chạy lại mô phỏng.</p>}
+        <div className="overflow-x-auto rounded-card border border-border" tabIndex={0} role="region" aria-label="Bảng ma trận ứng suất">
+          <table className="finance-table text-center">
             <thead>
-              <tr className="bg-bg text-muted border-b border-border font-mono text-caption">
-                <th className="py-2.5 px-3 text-left">Tỷ lệ thu \ Trễ hạn</th>
+              <tr className="bg-bg text-muted border-b border-border tabular-nums text-caption">
+                <th className="py-2.5 px-3 text-left">Tỷ lệ thu</th>
                 {delayOptions.map((d) => (
-                  <th key={d} className="py-2.5 px-3">
-                    {d === 0 ? 'Đúng hạn (0d)' : `Trễ ${d} ngày`}
+                  <th key={d} className="numeric">
+                    {d === 0 ? 'Đúng hạn' : `Trễ ${d} ngày`}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-border font-mono text-caption">
+            <tbody className="divide-y divide-border tabular-nums text-caption">
               {rateOptions.map((r) => (
                 <tr key={r} className="hover:bg-bg/60 transition-colors">
                   <td className="py-2.5 px-3 text-left font-semibold text-fg">
@@ -247,51 +183,19 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
                   </td>
                   {delayOptions.map((d) => {
                     const cell = getCellData(r, d);
+                    const amount = cell?.ending_balance_vnd;
+                    const tone = amount == null || amount === 0 ? 'neutral' : amount < 0 ? 'danger' : 'success';
                     const isSelected = r === realizationRate && d === delayDays;
-                    const isFeasible = cell ? cell.is_safe : false;
-                    const endBal = cell ? cell.ending_balance_vnd : 0;
-                    const isPositive = endBal >= 0;
-
                     return (
-                      <td
-                        key={d}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Kịch bản: Thu ${r}%, Trễ ${d} ngày. Kết quả: ${isFeasible ? 'An toàn' : 'Âm quỹ'}`}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            setRealizationRate(r);
-                            setDelayDays(d);
-                          }
-                        }}
-                        onClick={() => {
-                          setRealizationRate(r);
-                          setDelayDays(d);
-                        }}
-                        className={`py-2 px-3 cursor-pointer transition-all ${
-                          isSelected ? 'ring-2 ring-primary bg-primary/10' : ''
-                        }`}
-                      >
-                        <span
-                          className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-caption font-semibold border transition-transform hover:scale-105 ${
-                            isFeasible
-                              ? 'bg-success/15 text-success border-success/30'
-                              : 'bg-danger/15 text-danger border-danger/30'
-                          }`}
-                        >
-                          {isFeasible ? (
-                            <>
-                              <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0" />
-                              <span>{isPositive ? '+' : ''}{formatCompactVnd(endBal)}</span>
-                            </>
-                          ) : (
-                            <>
-                              <AlertTriangle className="w-3.5 h-3.5 text-danger shrink-0" />
-                              <span>Âm quỹ ({formatCompactVnd(endBal)})</span>
-                            </>
-                          )}
-                        </span>
+                      <td key={d} className="numeric">
+                        {cell ? (
+                          <button type="button" aria-pressed={isSelected} onClick={() => { setRealizationRate(r); setDelayDays(d); }}
+                            className={'heatmap-cell focus-ring status-' + tone + (isSelected ? ' ring-2 ring-primary' : '')}
+                            title={formatVnd(amount)}
+                            aria-label={`Thu ${r}%, trễ ${d} ngày. ${cell.is_safe ? 'Khả thi' : 'Không khả thi'}. Số dư cuối ${formatVnd(amount)}`}>
+                            {amount != null && amount > 0 ? '+' : ''}{formatCompactVnd(amount)}
+                          </button>
+                        ) : <span className="text-muted">{isLoadingStress ? '…' : '—'}</span>}
                       </td>
                     );
                   })}
@@ -301,68 +205,59 @@ export const InflowFeasibilityChart: React.FC<InflowFeasibilityChartProps> = ({
           </table>
         </div>
 
+        <div className="mt-3 flex flex-wrap gap-2 text-caption" aria-label="Chú giải số dư cuối kỳ">
+          <span className="status-pill status-danger">Âm</span><span className="status-pill status-neutral">Bằng 0</span><span className="status-pill status-success">Dương</span><span className="inline-flex items-center gap-2 px-2 text-muted"><i aria-hidden="true" className="size-3 rounded border-2 border-primary" /> Đang chọn</span>
+        </div>
+        <p className="mt-2 text-caption text-muted">Chọn một ô để xem dòng tiền. Số dư cuối dương vẫn có thể thiếu tiền giữa kỳ.</p>
+
         {/* Breaking Point Diagnostics */}
         {stressData?.breaking_point && (
           <div className="p-3.5 rounded-card bg-bg border border-border text-caption space-y-2.5 mt-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/50 pb-2">
               <div className="flex items-center space-x-2">
                 <ShieldAlert className="w-4 h-4 text-warning shrink-0" />
-                <span className="font-semibold text-fg">Điểm Gãy Thanh Khoản (Liquidity Breaking Point)</span>
+                <span className="font-semibold text-fg">Ngưỡng an toàn dòng tiền</span>
               </div>
               {stressData.breaking_point.max_safe_delay_days_at_100 !== null && stressData.breaking_point.max_safe_delay_days_at_100 !== undefined && (
-                <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-primary/10 text-primary border border-primary/20 shrink-0">
-                  Trễ tối đa an toàn: {stressData.breaking_point.max_safe_delay_days_at_100} ngày (@ 100% thu)
+                <span className="px-2 py-0.5 rounded text-caption tabular-nums font-semibold bg-primary/10 text-primary border border-primary/20 shrink-0">
+                  Mức trễ an toàn theo kết quả: {stressData.breaking_point.max_safe_delay_days_at_100} ngày khi thu đủ
                 </span>
               )}
             </div>
 
             <p className="text-fg leading-relaxed text-caption">{stressData.breaking_point.summary_vi}</p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
-              <div className="p-2 rounded bg-surface border border-border flex justify-between items-center">
-                <span className="text-muted">Đúng hạn (0d):</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 tabular-nums text-caption">
+              <div className="p-2 rounded bg-surface border border-border flex flex-wrap justify-between items-center gap-x-2">
+                <span className="text-muted">Đúng hạn</span>
                 <span className="font-semibold text-fg">
                   {stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_0 !== null && stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_0 !== undefined
-                    ? `>= ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_0}%`
+                    ? `≥ ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_0}%`
                     : 'Không an toàn'}
                 </span>
               </div>
-              <div className="p-2 rounded bg-surface border border-border flex justify-between items-center">
+              <div className="p-2 rounded bg-surface border border-border flex flex-wrap justify-between items-center gap-x-2">
                 <span className="text-muted">Trễ 7 ngày:</span>
                 <span className="font-semibold text-fg">
                   {stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_7 !== null && stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_7 !== undefined
-                    ? `>= ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_7}%`
-                    : 'Gãy thanh khoản'}
+                    ? `≥ ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_7}%`
+                    : 'Thiếu tiền mặt'}
                 </span>
               </div>
-              <div className="p-2 rounded bg-surface border border-border flex justify-between items-center">
+              <div className="p-2 rounded bg-surface border border-border flex flex-wrap justify-between items-center gap-x-2">
                 <span className="text-muted">Trễ 14 ngày:</span>
                 <span className="font-semibold text-fg">
                   {stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_14 !== null && stressData.breaking_point.min_safe_realization_pct_by_delay?.delay_14 !== undefined
-                    ? `>= ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_14}%`
-                    : 'Gãy thanh khoản'}
+                    ? `≥ ${stressData.breaking_point.min_safe_realization_pct_by_delay.delay_14}%`
+                    : 'Thiếu tiền mặt'}
                 </span>
               </div>
             </div>
           </div>
         )}
 
-        {/* Legend */}
-        <div className="flex items-center space-x-4 pt-2 text-[11px] text-muted">
-          <span className="flex items-center space-x-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-success/80" />
-            <span>Dòng tiền an toàn</span>
-          </span>
-          <span className="flex items-center space-x-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-danger/80" />
-            <span>Âm quỹ tiền mặt</span>
-          </span>
-          <span className="flex items-center space-x-1.5">
-            <span className="w-2.5 h-2.5 rounded border border-primary ring-1 ring-primary" />
-            <span>Kịch bản đang chọn</span>
-          </span>
-        </div>
+
       </div>
     </Card>
   );
-};
+}

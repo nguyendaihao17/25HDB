@@ -46,7 +46,7 @@ def calculate_sourcing_economics(
     if velocity is None or velocity <= 0:
         missing_fields.append("sales_velocity_units_per_day (Tốc độ bán hàng / ngày)")
 
-    qty = int(quote.get("quantity", 0))
+    qty = int(quote.get("quantity") or 0)
     if qty <= 0:
         missing_fields.append("quantity")
 
@@ -60,10 +60,10 @@ def calculate_sourcing_economics(
         )
 
     # Chi phí về kho
-    base_unit_price = int(quote.get("base_unit_price_vnd", 0))
-    vat = int(quote.get("vat_vnd", 0))
-    shipping = int(quote.get("shipping_fee_vnd", 0))
-    other = int(quote.get("other_fees_vnd", 0))
+    base_unit_price = int(quote.get("base_unit_price_vnd") or 0)
+    vat = int(quote.get("vat_vnd") or 0)
+    shipping = int(quote.get("shipping_fee_vnd") or 0)
+    other = int(quote.get("other_fees_vnd") or 0)
     merch_total = qty * base_unit_price
     total_landed = merch_total + vat + shipping + other
     landed_cost_per_unit = (total_landed // qty) if qty > 0 else base_unit_price

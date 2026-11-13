@@ -3,102 +3,164 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --bg: 246 248 250; /* #F6F8FA */
-    --surface: 255 255 255; /* #FFFFFF */
-    --border: 229 231 235; /* #E5E7EB */
-    --fg: 15 23 42; /* #0F172A */
-    --muted: 71 85 105; /* #475569 */
-    --primary: 4 120 87; /* #047857 */
-    --primary-hover: 6 95 70; /* #065F46 */
-    --success: 21 128 61; /* #15803D */
-    --warning: 180 83 9; /* #B45309 */
-    --danger: 185 28 28; /* #B91C1C */
-    --info: 29 78 216; /* #1D4ED8 */
+  :root, .design-light {
+    color-scheme: light;
+    --bg: 245 247 249;
+    --surface: 255 255 255;
+    --surface-2: 249 250 251;
+    --border: 228 231 236;
+    --fg: 16 24 40;
+    --muted: 71 84 103;
+    --subtle: 102 112 133;
+    --primary: 15 138 111;
+    --primary-hover: 11 107 87;
+    --brand-text: 11 107 87;
+    --brand-tint: #e8f6f1;
+    --on-primary: #000;
+    --on-primary-hover: white;
+    --success: 6 118 71;
+    --warning: 181 71 8;
+    --danger: 180 35 24;
+    --info: 37 99 235;
+    --success-tint: #ecfdf3;
+    --warning-tint: #fffaeb;
+    --danger-tint: #fef3f2;
+    --neutral-tint: #f2f4f7;
+    --chart-blue: #2563eb;
+    --chart-amber: #b45309;
+    --chart-purple: #7656c5;
+    --chart-pink: #be447a;
+    --chart-slate: #60758e;
   }
-
-  .dark {
-    --bg: 11 15 20; /* #0B0F14 */
-    --surface: 18 24 33; /* #121821 */
-    --border: 36 48 65; /* #243041 */
-    --fg: 230 237 243; /* #E6EDF3 */
-    --muted: 154 167 181; /* #9AA7B5 */
-    --primary: 52 211 153; /* #34D399 */
-    --primary-hover: 16 185 129; /* #10B981 */
-    --success: 34 197 94; /* #22C55E */
-    --warning: 245 158 11; /* #F59E0B */
-    --danger: 239 68 68; /* #EF4444 */
-    --info: 56 189 248; /* #38BDF8 */
+  .dark, .design-dark {
+    color-scheme: dark;
+    --bg: 11 16 22;
+    --surface: 17 25 35;
+    --surface-2: 22 32 44;
+    --border: 36 49 66;
+    --fg: 242 244 247;
+    --muted: 182 192 204;
+    --subtle: 153 168 186;
+    --primary: 61 214 168;
+    --primary-hover: 45 190 149;
+    --brand-text: 61 214 168;
+    --brand-tint: rgb(var(--primary) / .12);
+    --on-primary: #071c17;
+    --on-primary-hover: #071c17;
+    --success: 109 225 169;
+    --warning: 252 185 104;
+    --danger: 255 157 146;
+    --info: 142 181 255;
+    --success-tint: rgb(var(--success) / .12);
+    --warning-tint: rgb(var(--warning) / .12);
+    --danger-tint: rgb(var(--danger) / .12);
+    --neutral-tint: rgb(var(--muted) / .12);
+    --chart-blue: #8eb5ff;
+    --chart-amber: #fcb968;
+    --chart-purple: #bea5ff;
+    --chart-pink: #f391bd;
+    --chart-slate: #9eb2cc;
   }
-
-  body {
-    @apply antialiased transition-colors duration-200 bg-bg text-fg selection:bg-primary/20 selection:text-primary;
-    font-family: 'InterVariable', Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
+  body { @apply bg-bg font-sans text-body text-fg antialiased; }
+  h1, h2, h3, h4 { @apply font-display tracking-tight; }
+  h1 { @apply text-h1; }
+  h2 { @apply text-h2; }
+  h3 { @apply text-h3; }
+  p { max-inline-size: 70ch; overflow-wrap: anywhere; }
+  :where(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 2px;
   }
+  .tabular-nums, input[type="number"], table { font-variant-numeric: tabular-nums; }
+}
 
-  /* Financial numbers use tabular-nums */
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
+@layer components {
+  .workspace-width { @apply mx-auto w-full max-w-[1376px] px-4 sm:px-7 xl:px-10; }
+  .workspace-sidebar { @apply border-b border-border bg-surface lg:border-b-0 lg:border-r; }
+  .brand-mark { @apply bg-primary; color: var(--on-primary); }
+  .workspace-nav-item { @apply relative border border-transparent text-muted transition-colors duration-200 hover:bg-surface-2 hover:text-fg; }
+  .workspace-nav-item[aria-current] { background: var(--brand-tint); color: rgb(var(--brand-text)); }
+  .workspace-nav-item[aria-current]::before {
+    @apply absolute bottom-0 left-1/4 right-1/4 h-0.5 rounded-full bg-primary content-[''] lg:bottom-auto lg:left-[-1px] lg:right-auto lg:top-1/4 lg:h-1/2 lg:w-0.5;
   }
-
-  /* Code-only monospace font */
-  .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-variant-numeric: tabular-nums;
+  .workspace-topbar { @apply border-b border-border bg-bg/90 backdrop-blur-md; }
+  .workspace-actionbar { @apply border-border bg-surface; }
+  .workspace-hero { @apply relative min-w-0 rounded-2xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8; }
+  .workspace-hero-market { background: radial-gradient(ellipse at 82% 8%, rgb(var(--primary) / .06), transparent 68%), rgb(var(--surface)); }
+  .workspace-title { @apply text-h1; }
+  .workspace-title:focus { outline: none; }
+  .hero-line { @apply h-px w-5 bg-current; }
+  .workspace-panel { @apply min-w-0 rounded-card border border-border bg-surface shadow-sm; }
+  .hero-metric { background: linear-gradient(135deg, var(--brand-tint), rgb(var(--surface)) 85%); border-color: rgb(var(--primary) / .24); }
+  .workspace-input { @apply min-h-10 w-full min-w-0 rounded-control border border-border bg-surface-2 px-3 py-2 text-sm text-fg placeholder:text-subtle; }
+  .button-primary { background: rgb(var(--primary)); color: var(--on-primary); }
+  .button-primary:hover:not(:disabled) { background: rgb(var(--primary-hover)); color: var(--on-primary-hover); }
+  .on-brand { color: var(--on-primary); }
+  .button-primary:disabled { @apply bg-surface-2 text-muted shadow-none; }
+  .btn-press { transition: background-color 180ms ease-out, color 180ms ease-out, transform 180ms ease-out; }
+  .btn-press:active:not(:disabled) { transform: scale(.98); }
+  .finance-table { @apply w-full border-separate border-spacing-0 text-caption; }
+  .finance-table thead { @apply sticky top-0 z-[1] bg-surface-2 text-muted; }
+  .finance-table th, .finance-table td { @apply border-b border-border px-2 py-2 sm:px-3; }
+  .finance-table tbody tr:last-child td { border-bottom: 0; }
+  .finance-table tbody tr:hover { @apply bg-surface-2; }
+  .finance-table .numeric { @apply text-right tabular-nums; }
+  .finance-chart .recharts-text, .finance-chart .recharts-tooltip-wrapper { @apply font-sans tabular-nums; }
+  .finance-chart .recharts-text { font-size: 12px; }
+  .status-pill {
+    @apply inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-caption;
+    background: var(--status-tint);
+    color: rgb(var(--status-color));
+    border-color: rgb(var(--status-color) / .22);
   }
-
-  /* Headings typography */
-  h1 {
-    @apply text-h1 tracking-normal text-fg;
+  .focus-ring:focus-visible { outline: 2px solid rgb(var(--primary)); outline-offset: 2px; }
+  .surface-raised { @apply rounded-card border border-border bg-surface shadow-xl; }
+  .prose-limit { max-inline-size: 70ch; }
+  .heatmap-cell {
+    @apply inline-flex min-h-9 w-full items-center justify-end rounded-control border border-transparent px-1 text-right font-semibold tabular-nums transition-colors sm:px-2;
+    background: var(--status-tint);
+    color: rgb(var(--status-color));
   }
-  h2 {
-    @apply text-h2 tracking-normal text-fg;
-  }
-  h3 {
-    @apply text-h3 tracking-normal text-fg;
-  }
+  .heatmap-cell:hover { border-color: rgb(var(--primary)); }
+  .chart-tooltip { @apply surface-raised px-3 py-2 text-caption text-fg; }
 }
 
-/* Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.3);
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.5);
-}
+.status-success { --status-color: var(--success); --status-tint: var(--success-tint); }
+.status-warning { --status-color: var(--warning); --status-tint: var(--warning-tint); }
+.status-danger { --status-color: var(--danger); --status-tint: var(--danger-tint); }
+.status-neutral { --status-color: var(--muted); --status-tint: var(--neutral-tint); }
 
-/* Accessible focus ring */
-.focus-ring {
-  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-bg transition-shadow;
+.text-primary { color: rgb(var(--brand-text)); }
+#niche-screening { scroll-margin-top: 5rem; }
+input[type="range"] { accent-color: rgb(var(--primary)); min-height: 24px; }
+.range-control {
+  appearance: none;
+  height: 24px;
+  width: 100%;
+  background: linear-gradient(to right, rgb(var(--primary)) 0 var(--range-fill), rgb(var(--border)) var(--range-fill) 100%) center / 100% 4px no-repeat;
 }
-
-/* Interactive button press */
-.btn-press {
-  transition: transform 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out;
+.range-control::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgb(var(--primary));
+  border-radius: 50%;
+  background: rgb(var(--surface));
 }
-.btn-press:active:not(:disabled) {
-  transform: scale(0.97);
+.range-control::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgb(var(--primary));
+  border-radius: 50%;
+  background: rgb(var(--surface));
 }
-
-/* Range sliders */
-input[type="range"] {
-  @apply transition-all;
-}
-input[type="range"]::-webkit-slider-thumb {
-  @apply w-4 h-4 rounded-full shadow-sm transition-transform hover:scale-110 active:scale-95 cursor-pointer;
-}
-input[type="range"]::-moz-range-thumb {
-  @apply w-4 h-4 rounded-full shadow-sm transition-transform hover:scale-110 active:scale-95 cursor-pointer border-0;
+@keyframes reveal-card { from { opacity: 0; transform: translateY(4px); } }
+@keyframes loading-indicator { to { transform: rotate(360deg); } }
+.card-reveal { animation: reveal-card 180ms ease-out backwards; }
+.card-reveal:nth-child(2) { animation-delay: 40ms; }
+.card-reveal:nth-child(3) { animation-delay: 80ms; }
+.card-reveal:nth-child(4) { animation-delay: 120ms; }
+.loading-indicator { animation: loading-indicator .7s linear 2; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }

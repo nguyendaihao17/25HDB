@@ -32,4 +32,3 @@ jobs:
         env:
           PYTHONPATH: .
           TEST_MODE: "1"
-          ADMIN_TOKEN: "ci-test-token"

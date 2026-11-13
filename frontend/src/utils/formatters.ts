@@ -4,12 +4,12 @@
  */
 
 /**
- * Định dạng tiền tệ VND nguyên đồng: ví dụ 65.000.000 ₫
+ * Định dạng tiền tệ VND nguyên đồng: ví dụ 65.000.000 VND
  */
 export function formatVnd(amount: number | null | undefined): string {
-  if (amount == null || isNaN(amount)) return '0 ₫';
+  if (amount == null || isNaN(amount)) return '—';
   const rounded = Math.round(amount);
-  return `${new Intl.NumberFormat('vi-VN').format(rounded)} ₫`;
+  return `${new Intl.NumberFormat('vi-VN').format(rounded)} VND`;
 }
 
 /**
@@ -17,7 +17,7 @@ export function formatVnd(amount: number | null | undefined): string {
  * Ví dụ: 40 tr, 1,2 tỷ, -3 tr (Tuyệt đối KHÔNG dùng "M" hay "k")
  */
 export function formatCompactVnd(amount: number | null | undefined): string {
-  if (amount == null || isNaN(amount)) return '0 đ';
+  if (amount == null || isNaN(amount)) return '—';
   const abs = Math.abs(amount);
   const sign = amount < 0 ? '−' : '';
 
@@ -40,7 +40,7 @@ export function formatCompactVnd(amount: number | null | undefined): string {
  * Định dạng tỷ lệ phần trăm: ví dụ 121,7% hoặc 15,0%
  */
 export function formatPct(val: number | null | undefined, digits: number = 1): string {
-  if (val == null || isNaN(val)) return '0%';
+  if (val == null || isNaN(val)) return '—';
   const formatted = val.toFixed(digits).replace('.', ',');
   return `${formatted}%`;
 }
@@ -49,7 +49,7 @@ export function formatPct(val: number | null | undefined, digits: number = 1): s
  * Định dạng số ngày: ví dụ "14 ngày" hoặc "Ngày 14"
  */
 export function formatDays(d: number | null | undefined, prefix: boolean = false): string {
-  if (d == null || isNaN(d)) return '0 ngày';
+  if (d == null || isNaN(d)) return '—';
   if (prefix) return `Ngày ${d}`;
   return `${d} ngày`;
 }
@@ -58,6 +58,6 @@ export function formatDays(d: number | null | undefined, prefix: boolean = false
  * Định dạng số nguyên thông thường (SL, MOQ): ví dụ 1.000 hộp
  */
 export function formatNumber(num: number | null | undefined): string {
-  if (num == null || isNaN(num)) return '0';
+  if (num == null || isNaN(num)) return '—';
   return new Intl.NumberFormat('vi-VN').format(Math.round(num));
 }

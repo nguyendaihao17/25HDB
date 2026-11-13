@@ -1,57 +1,45 @@
-import React from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useReducedMotion } from 'framer-motion';
 import { Card } from './Card';
+import { formatNumber } from '../../utils/formatters';
 
 interface KpiCardProps {
   label: string;
-  value: React.ReactNode;
+  value: number | null;
   unit?: string;
-  caption?: React.ReactNode;
-  badge?: React.ReactNode;
-  icon?: React.ReactNode;
+  caption?: ReactNode;
+  icon?: ReactNode;
   isNegative?: boolean;
   className?: string;
 }
 
-export const KpiCard: React.FC<KpiCardProps> = ({
-  label,
-  value,
-  unit,
-  caption,
-  badge,
-  icon,
-  isNegative = false,
-  className = '',
-}) => {
+export function KpiCard({ label, value, unit, caption, icon, isNegative = false, className = '' }: KpiCardProps) {
+  const reducedMotion = useReducedMotion();
+  const [frame, setFrame] = useState<{ target: number; value: number }>();
+  useEffect(() => {
+    if (reducedMotion || value == null) return;
+    const start = performance.now();
+    let id = 0;
+    const update = (now: number) => {
+      const progress = Math.min((now - start) / 600, 1);
+      setFrame({ target: value, value: progress === 1 ? value : value * (1 - (1 - progress) ** 3) });
+      if (progress < 1) id = requestAnimationFrame(update);
+    };
+    id = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(id);
+  }, [value, reducedMotion]);
+
   return (
-    <Card className={`flex flex-col justify-between space-y-3 ${className}`}>
-      <div className="flex items-center justify-between text-caption text-muted">
-        <span className="flex items-center space-x-1.5 font-medium text-fg">
-          {icon && <span className="text-muted shrink-0">{icon}</span>}
-          <span>{label}</span>
+    <Card className={'flex flex-col justify-between gap-3 ' + className}>
+      <div className="flex items-center gap-2 text-caption text-muted">{icon}<span>{label}</span></div>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2" aria-label={formatNumber(value) + (unit && value != null ? ' ' + unit : '')}>
+        <span aria-hidden="true" className={'min-w-0 break-words [overflow-wrap:anywhere] font-display text-kpi tabular-nums ' + (isNegative ? 'text-danger' : 'text-fg')}>
+          {formatNumber(!reducedMotion && frame && frame.target === value ? frame.value : value)}
         </span>
-        {badge && <span className="shrink-0">{badge}</span>}
+        {unit && value != null && <span aria-hidden="true" className="text-caption text-muted">{unit}</span>}
       </div>
-
-      <div className="my-1">
-        <div
-          className={`text-[28px] md:text-[32px] leading-tight font-semibold tabular-nums tracking-normal ${
-            isNegative ? 'text-danger' : 'text-fg'
-          }`}
-        >
-          {value}
-          {unit && (
-            <span className="text-body font-normal text-muted ml-1.5">
-              {unit}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {caption && (
-        <div className="text-caption text-muted border-t border-border/60 pt-2 leading-relaxed">
-          {caption}
-        </div>
-      )}
+      {caption && <div className="text-caption text-muted">{caption}</div>}
     </Card>
   );
-};
+}

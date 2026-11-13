@@ -1,63 +1,20 @@
-import React from 'react';
-import { AlertCircle, XCircle, HelpCircle, CheckCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { AlertCircle, CheckCircle, CircleHelp, XCircle } from 'lucide-react';
 
-export type MorphosStatus = 'CONDITIONAL' | 'REJECTED' | 'DATA_INCOMPLETE' | 'CONFIRMED' | string;
+export type MorphosStatus = string;
+type Tone = 'success' | 'warning' | 'danger' | 'neutral';
 
-interface StatusBadgeProps {
-  status: MorphosStatus;
-  showIcon?: boolean;
-  className?: string;
-  size?: 'sm' | 'md';
+export function StatusPill({ tone, children, showIcon = true, className = '' }: { tone: Tone; children: ReactNode; showIcon?: boolean; className?: string }) {
+  const Icon = { success: CheckCircle, warning: AlertCircle, danger: XCircle, neutral: CircleHelp }[tone];
+  return <span className={'status-pill status-' + tone + ' ' + className}>{showIcon && <Icon aria-hidden="true" className="size-4 shrink-0" />}<span>{children}</span></span>;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({
-  status,
-  showIcon = true,
-  className = '',
-  size = 'md',
-}) => {
-  const sizeClasses = size === 'sm' ? 'px-2 py-0.5 text-caption' : 'px-2.5 py-1 text-caption';
-
-  switch (status) {
-    case 'CONDITIONAL':
-      return (
-        <span
-          className={`inline-flex items-center space-x-1.5 rounded-full font-medium bg-warning/15 text-warning border border-warning/30 ${sizeClasses} ${className}`}
-        >
-          {showIcon && <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
-          <span>Khả thi có điều kiện</span>
-        </span>
-      );
-
-    case 'REJECTED':
-      return (
-        <span
-          className={`inline-flex items-center space-x-1.5 rounded-full font-medium bg-danger/15 text-danger border border-danger/30 ${sizeClasses} ${className}`}
-        >
-          {showIcon && <XCircle className="w-3.5 h-3.5 shrink-0" />}
-          <span>Bị từ chối</span>
-        </span>
-      );
-
-    case 'CONFIRMED':
-      return (
-        <span
-          className={`inline-flex items-center space-x-1.5 rounded-full font-medium bg-success/15 text-success border border-success/30 ${sizeClasses} ${className}`}
-        >
-          {showIcon && <CheckCircle className="w-3.5 h-3.5 shrink-0" />}
-          <span>Đã xác nhận</span>
-        </span>
-      );
-
-    case 'DATA_INCOMPLETE':
-    default:
-      return (
-        <span
-          className={`inline-flex items-center space-x-1.5 rounded-full font-medium bg-muted/15 text-muted border border-muted/30 ${sizeClasses} ${className}`}
-        >
-          {showIcon && <HelpCircle className="w-3.5 h-3.5 shrink-0" />}
-          <span>Thiếu dữ liệu</span>
-        </span>
-      );
-  }
-};
+export function StatusBadge({ status, showIcon = true, className = '', size = 'md' }: { status: MorphosStatus; showIcon?: boolean; className?: string; size?: 'sm' | 'md' }) {
+  const entry = {
+    CONDITIONAL: ['warning', 'Khả thi có điều kiện'],
+    REJECTED: ['danger', 'Bị từ chối'],
+    CONFIRMED: ['success', 'Đã xác nhận'],
+  } as const;
+  const [tone, label] = Object.prototype.hasOwnProperty.call(entry, status) ? entry[status as keyof typeof entry] : ['neutral', 'Thiếu dữ liệu'] as const;
+  return <StatusPill tone={tone} showIcon={showIcon} className={(size === 'md' ? 'py-1 ' : '') + className}>{label}</StatusPill>;
+}

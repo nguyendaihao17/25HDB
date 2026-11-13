@@ -27,7 +27,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       role="tablist"
-      className={`inline-flex items-center bg-bg rounded-control border border-border ${sizeStyles} ${className}`}
+      className={`inline-flex flex-wrap items-center gap-1 bg-bg rounded-control border border-border ${sizeStyles} ${className}`}
     >
       {options.map((opt) => {
         const isActive = value === opt.id;

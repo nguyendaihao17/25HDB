@@ -114,12 +114,13 @@ def score_niche_candidate(candidate: NicheCandidateInput) -> NicheScoreResponse:
         min_purchase = candidate.moq * candidate.unit_price_vnd
         if candidate.working_capital_vnd > 0:
             capital_tie_up_ratio = round(min_purchase / candidate.working_capital_vnd, 4)
-        else:
-            capital_tie_up_ratio = float("inf")
 
         if min_purchase == 0:
             scores["capital"] = 3
             explanations["capital"] = "Không cần vốn ban đầu."
+        elif capital_tie_up_ratio is None:
+            scores["capital"] = 0
+            explanations["capital"] = "Không có vốn lưu động để đáp ứng MOQ."
         elif capital_tie_up_ratio <= 0.3:
             scores["capital"] = 3
             explanations["capital"] = f"Tỷ lệ chiếm dụng vốn thấp ({capital_tie_up_ratio:.1%} ≤ 30%)."
