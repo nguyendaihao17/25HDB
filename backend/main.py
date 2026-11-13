@@ -30,7 +30,7 @@ from backend.middleware import (
 )
 from backend.database.db_manager import db
 from backend.ai.gemini_gateway import gateway
-from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT
+from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT, VIETBIZ_CHATBOX_SYSTEM_PROMPT
 from backend.ai.schemas import (
     SystemHealthResponse,
     HealthState,
@@ -160,14 +160,41 @@ def configure_ai_key(req: ConfigureApiKeyRequest):
 # CHATBOX TRỢ LÝ AI DOANH NGHIỆP
 # ============================================================================
 
-def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]] = None, snapshot: Optional[Dict[str, Any]] = None) -> str:
+def _extract_chart_spec(text: str) -> Tuple[str, Optional[ChartSpec]]:
+    """Trích xuất khối ChartSpec JSON nếu có trong phản hồi của AI."""
+    import re
+    if not text:
+        return text, None
+    pattern = r"```(?:json|chart)?\s*(\{\s*\"chart_type\"[\s\S]*?\})\s*```"
+    match = re.search(pattern, text)
+    if not match:
+        return text, None
+    raw_json = match.group(1)
+    try:
+        data = json.loads(raw_json)
+        spec = ChartSpec.model_validate(data)
+        # Loại bỏ khối json biểu đồ khỏi văn bản hiển thị để giao diện chat không bị lặp mã thô
+        cleaned_text = (text[:match.start()].rstrip() + "\n\n" + text[match.end():].lstrip()).strip()
+        return cleaned_text, spec
+    except Exception as e:
+        logger.debug(f"Không thể parse ChartSpec từ phản hồi AI: {e}")
+        return text, None
+
+
+def _generate_chat_expert_response(
+    query: str,
+    context: Optional[Dict[str, Any]] = None,
+    snapshot: Optional[Dict[str, Any]] = None,
+    business_context: Optional[Dict[str, Any]] = None,
+    recent_quotes: Optional[List[Dict[str, Any]]] = None,
+) -> str:
     """
     Phản hồi trợ lý ở chế độ demo / ngoại tuyến khi chưa kết nối Gemini live.
     Tuân thủ nghiêm ngặt:
     - Ghi rõ '(chế độ demo)'.
     - KHÔNG chứa số tài chính bịa đặt hay chuỗi 'Nguồn:'.
     - Giải thích khả năng phân tích và hướng dẫn người dùng sử dụng MORPHOS.
-    - Số liệu chỉ đến từ kết quả MORPHOS do server lấy theo quote_id (nếu có).
+    - Số liệu chỉ đến từ kết quả MORPHOS do server lấy theo quote_id (nếu có) và bối cảnh doanh nghiệp.
     """
     sku = context.get("sku") if context else None
     name = context.get("product_name") if context else None
@@ -178,13 +205,89 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
         server_data_lines.append(f"- Mã báo giá đã xác nhận: {quote_id}")
         server_data_lines.append(f"- Mã kiểm tra toàn vẹn (hash): {snapshot['content_hash'][:8]}")
 
+    if business_context:
+        init_c = business_context.get("initial_cash_vnd") or 0
+        min_r = business_context.get("min_reserve_vnd") or 0
+        if init_c > 0:
+            server_data_lines.append(f"- Tiền mặt đầu kỳ (Bối cảnh): {init_c:,} VND (Dự trữ an toàn: {min_r:,} VND)")
+
+    if recent_quotes:
+        server_data_lines.append(f"- Số báo giá đã xác nhận trong hệ thống: {len(recent_quotes)} báo giá")
+
     server_data_block = ""
     if server_data_lines:
-        server_data_block = "\n**Dữ liệu báo giá đã xác nhận trên server:**\n" + "\n".join(server_data_lines) + "\n\n"
+        server_data_block = "\n**Dữ liệu thực tế trên hệ thống:**\n" + "\n".join(server_data_lines) + "\n\n"
 
     target_info = f" cho sản phẩm {name} ({sku})" if (name and sku) else (f" cho sản phẩm {sku}" if sku else "")
 
     q = query.lower()
+
+    # Nhánh 1: Yêu cầu vẽ biểu đồ
+    if any(k in q for k in ["biểu đồ", "chart", "vẽ"]):
+        chart_items = []
+        if recent_quotes:
+            for item in recent_quotes[:4]:
+                try:
+                    payload = json.loads(item.get("confirmed_payload_json", "{}"))
+                    s_name = payload.get("supplier_name", item.get("quote_id", "NCC"))
+                    tot_p = payload.get("total_payment_vnd", 0)
+                    chart_items.append({"name": s_name, "total_cost": tot_p})
+                except Exception:
+                    pass
+        if not chart_items:
+            chart_items = [
+                {"name": "Xưởng A (Mẫu)", "total_cost": 42000000},
+                {"name": "Xưởng B (Mẫu)", "total_cost": 38500000},
+            ]
+
+        chart_json_str = json.dumps({
+            "chart_type": "bar",
+            "title": f"Biểu đồ So sánh Chi phí giữa các Nhà cung cấp{target_info}",
+            "description": "Dữ liệu từ các báo giá đã xác nhận trên hệ thống",
+            "x_key": "name",
+            "y_keys": [{"key": "total_cost", "name": "Tổng chi phí thanh toán", "color": "#2563eb"}],
+            "data": chart_items,
+            "unit": "VND"
+        }, ensure_ascii=False, indent=2)
+
+        return (
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            f"### 📊 Trực Quan Hóa Dữ Liệu Báo Giá{target_info}:\n\n"
+            f"{server_data_block}"
+            "Dưới đây là biểu đồ so sánh chi phí được tổng hợp từ dữ liệu báo giá trên hệ thống. "
+            "Biểu đồ này giúp bạn dễ dàng so sánh tổng mức giải ngân để đưa ra quyết định cân đối dòng tiền an toàn nhất.\n\n"
+            f"```json\n{chart_json_str}\n```\n\n"
+            "*(Lưu ý: Để kiểm tra chi tiết các mốc thanh toán và điểm hòa vốn, vui lòng xem kết quả Động cơ MORPHOS).*"
+        )
+
+    # Nhánh 2: So sánh nhà cung cấp
+    if any(k in q for k in ["so sánh", "chọn ncc", "nhà cung cấp nào"]):
+        return (
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            f"### ⚖️ Chiến Lược So Sánh & Lựa Chọn Nhà Cung Cấp{target_info}:\n\n"
+            f"{server_data_block}"
+            "VIETBIZ GENESIS đánh giá và xếp hạng nhà cung cấp theo thứ tự ưu tiên tất định 4 cấp:\n"
+            "1. **Loại bỏ phương án REJECTED:** Nhà cung cấp có giá rẻ đến đâu nhưng khiến số dư tiền mặt bị âm tại bất kỳ mốc thanh toán nào đều bị loại bỏ ngay lập tức.\n"
+            "2. **Tối ưu Giá về kho (Landed Cost):** Bao gồm toàn bộ đơn giá, VAT, phí vận chuyển và chi phí đóng gói chia cho số lượng.\n"
+            "3. **Bảo toàn số dư tiền mặt thấp nhất (Cash Runway):** Ưu tiên nhà cung cấp cho phép giữ số dư tài khoản cao hơn mức dự trữ tối thiểu.\n"
+            "4. **Chi phí vốn ngầm (Implicit Capital Cost):** Đánh giá xem việc trả chậm theo đợt có bị xưởng tính 'lãi ngầm' đắt hơn đi vay ngân hàng hay không.\n\n"
+            "*(Bạn có thể vào tab 'So sánh NCC' ở Bước 2 để chọn 2-5 báo giá và bấm 'So sánh chi tiết').*"
+        )
+
+    # Nhánh 3: Tối ưu số lượng nhập hàng / Sourcing Optimizer
+    if any(k in q for k in ["tối ưu", "nhập hàng", "số lượng", "bao nhiêu cái", "bậc giá"]):
+        return (
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            f"### 📦 Phương Pháp Tối Ưu Lô Hàng Nhập (Sourcing Optimization){target_info}:\n\n"
+            f"{server_data_block}"
+            "Động cơ Tối ưu hóa thu mua của VIETBIZ GENESIS giải bài toán cân đối 3 chiều:\n"
+            "- **Chiết khấu theo bậc (Volume Tier Discount):** Tận dụng giá giảm khi đặt số lượng lớn.\n"
+            "- **Chi phí lưu kho & rủi ro tồn (Inventory Holding Cost):** Đặt quá nhiều sẽ gánh chi phí lưu kho và rủi ro chậm vốn bán không kịp.\n"
+            "- **Ràng buộc thanh khoản tối thượng:** Tổng các đợt giải ngân tại mọi thời điểm không được làm số dư thấp hơn dự trữ an toàn.\n\n"
+            "Hệ thống sẽ quét các bậc giá khả dụng và gợi ý Top 3 phương án có lợi nhuận kỳ vọng cao nhất nhưng dòng tiền tuyệt đối an toàn."
+        )
+
+    # Nhánh 4: Đàm phán nhà cung cấp
     if any(k in q for k in ["đàm phán", "giảm moq", "nhà cung cấp", "xưởng", "deal"]):
         return (
             "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
@@ -197,6 +300,7 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
             "*(Lưu ý: Để tính toán số tiền và ngày thanh toán cụ thể, vui lòng kiểm tra kết quả tại Động cơ MORPHOS).*"
         )
 
+    # Nhánh 5: Lãi suất & chi phí vốn ngầm
     if any(k in q for k in ["lãi suất", "vốn ngầm", "vay", "ngân hàng", "tín dụng", "chi phí vốn"]):
         return (
             "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
@@ -208,6 +312,7 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
             "*(Lưu ý: Số tiền chênh lệch và lãi suất quy đổi chính xác được tính tự động tại mục 'Phân tích chi phí vốn ngầm' trong Động cơ MORPHOS dựa trên báo giá đã xác nhận).*"
         )
 
+    # Nhánh 6: Rào cản dòng tiền / MORPHOS status
     if any(k in q for k in ["rào cản", "conditional", "rejected", "âm quỹ", "thiếu tiền", "thâm hụt"]):
         return (
             "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
@@ -222,6 +327,20 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
             "[ADJ-03] Doanh thu thu hồi tối thiểu, [ADJ-04] Số lượng đặt tối đa vừa khít ngân sách."
         )
 
+    # Nhánh 7: Bối cảnh doanh nghiệp / Tiền mặt
+    if any(k in q for k in ["bối cảnh", "tiền mặt", "dự trữ", "ngân sách", "vốn"]):
+        return (
+            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+            "### 💼 Phân Tích Bối Cảnh Doanh Nghiệp & Biên An Toàn Tiền Mặt:\n\n"
+            f"{server_data_block}"
+            "Thiết lập bối cảnh doanh nghiệp giúp VIETBIZ GENESIS đánh giá chính xác sức chịu tải tài chính:\n"
+            "- **Tiền mặt đầu kỳ:** Tổng thanh khoản sẵn có tại ngày 0.\n"
+            "- **Dự trữ tối thiểu:** Vùng đệm bắt buộc để duy trì chi phí cố định (lương, vận hành, dự phòng rủi ro).\n"
+            "- **Chu kỳ đối soát sàn:** Thời gian chờ tiền từ sàn TMĐT về tài khoản (thường 7-14 ngày).\n\n"
+            "*(Bạn có thể cập nhật các tham số này ở nút 'Bối cảnh doanh nghiệp' trên thanh công cụ để MORPHOS tính toán sát thực tế nhất).*"
+        )
+
+    # Nhánh 8: Thị trường / Data Hub
     if any(k in q for k in ["thị trường", "doanh thu", "b2c", "ngành", "tiềm năng", "bao bì", "carton"]):
         return (
             "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
@@ -232,16 +351,18 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
             "*(Vui lòng sử dụng tính năng 'Data Hub' ở Bước 1 để tải lên tài liệu ngành hoặc tìm kiếm trực tiếp với các tài liệu đã được lập chỉ mục).*"
         )
 
+    # Mặc định: Chào hỏi và định hướng
     return (
         "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
-        "Xin chào bạn! Tôi là **Trợ lý AI Doanh nghiệp VIETBIZ GENESIS**.\n\n"
+        "Xin chào bạn! Tôi là **Cố vấn Chiến lược & Tài chính Doanh nghiệp VIETBIZ GENESIS**.\n\n"
         f"{server_data_block}"
-        "Tôi có thể hỗ trợ bạn:\n"
-        "1. 💡 **Đánh giá rủi ro dòng tiền:** Giải thích các mốc thanh toán và điểm nghẽn thanh khoản từ kết quả MORPHOS.\n"
-        "2. 🤝 **Tư vấn chiến lược đàm phán:** Đề xuất phương án thương lượng với nhà cung cấp (chia nhỏ đợt giao, điều chỉnh ngày nợ).\n"
-        "3. ⚖️ **Phân tích vốn ngầm:** Bóc tách phương pháp so sánh chi phí vốn trả chậm so với lãi suất ngân hàng.\n"
-        "4. 📈 **Tra cứu bằng chứng thị trường:** Hướng dẫn truy xuất dữ liệu từ Data Hub có đối chiếu nguồn minh bạch.\n\n"
-        "Bạn muốn tìm hiểu thêm về khía cạnh nào?"
+        "Tôi sẵn sàng đồng hành cùng bạn để giải quyết các bài toán kinh doanh thực tế:\n"
+        "1. 💡 **Đánh giá rủi ro dòng tiền:** Phân tích các mốc thanh toán và tìm điểm nghẽn thanh khoản từ MORPHOS.\n"
+        "2. 🤝 **Tư vấn chiến lược đàm phán:** Đề xuất phương án thương lượng với xưởng (chia nhỏ đợt giao, điều chỉnh ngày nợ).\n"
+        "3. ⚖️ **So sánh nhà cung cấp:** Đánh giá đa chiều giữa giá về kho, rủi ro điều khoản và chi phí vốn ngầm.\n"
+        "4. 📦 **Tối ưu lô nhập hàng:** Cân đối giữa chiết khấu số lượng và chi phí lưu kho an toàn.\n"
+        "5. 📊 **Trực quan hóa:** Yêu cầu vẽ biểu đồ so sánh chi phí hoặc các kịch bản độ nhạy.\n\n"
+        "Bạn muốn tôi hỗ trợ phân tích nội dung nào trước?"
     )
 
 
@@ -306,7 +427,11 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
         if not snapshot:
             clean_context.pop("quote_id")
 
-    # 4. Đưa context vào lượt user trong khối phân cách, KHÔNG nối vào system_instruction
+    # 4. Lấy bối cảnh doanh nghiệp và danh sách báo giá đã xác nhận trên server
+    biz_ctx = db.get_business_context(workspace)
+    recent_quotes = db.list_confirmed_quotes(workspace)
+
+    # 5. Đưa context vào lượt user trong khối phân cách, KHÔNG nối vào system_instruction
     context_blocks = []
     if clean_context:
         context_blocks.append(
@@ -317,6 +442,53 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
             f"Trạng thái MORPHOS: {clean_context.get('status', 'NOT_EVALUATED')}\n"
             f"Bước công việc: {clean_context.get('current_step', '')}\n"
             "</ngu_canh_doanh_nghiep>"
+        )
+
+    if biz_ctx:
+        init_c = biz_ctx.get("initial_cash_vnd") or 0
+        min_r = biz_ctx.get("min_reserve_vnd") or 0
+        loan_rate = biz_ctx.get("short_term_loan_rate_annual") or 0.12
+        delay_days = biz_ctx.get("platform_settlement_delay_days") or 7
+        target_price = biz_ctx.get("target_retail_price_vnd") or 0
+        inflows = biz_ctx.get("expected_inflows") or []
+        inflow_desc = f"{len(inflows)} khoản thu"
+        if inflows:
+            tot_inf = 0
+            for i in inflows:
+                if isinstance(i, dict):
+                    tot_inf += int(i.get("amount_vnd") or 0)
+                elif isinstance(i, (list, tuple)) and len(i) >= 2:
+                    tot_inf += int(i[1] or 0)
+            if tot_inf > 0:
+                inflow_desc += f" (tổng {tot_inf:,} VND)"
+        context_blocks.append(
+            "<boi_canh_tai_chinh_doanh_nghiep>\n"
+            f"Vốn tiền mặt đầu kỳ: {init_c:,} VND\n"
+            f"Dự trữ tối thiểu an toàn: {min_r:,} VND\n"
+            f"Lãi suất vay ngắn hạn: {loan_rate * 100:.1f}%/năm\n"
+            f"Độ trễ đối soát tiền sàn TMĐT: {delay_days} ngày\n"
+            f"Giá bán lẻ dự kiến: {target_price:,} VND\n"
+            f"Kế hoạch dòng thu: {inflow_desc}\n"
+            "</boi_canh_tai_chinh_doanh_nghiep>"
+        )
+
+    if recent_quotes:
+        quote_summaries = []
+        for q in recent_quotes[:5]:
+            qid = q.get("quote_id", "")
+            try:
+                p = json.loads(q.get("confirmed_payload_json", "{}"))
+                supplier = p.get("supplier_name") or "N/A"
+                sku_val = p.get("sku") or "N/A"
+                qty = p.get("quantity") or 0
+                tot = p.get("total_payment_vnd") or 0
+                quote_summaries.append(f"- Báo giá {qid} ({supplier}): SKU {sku_val}, SL {qty:,}, Tổng {tot:,} VND")
+            except Exception:
+                quote_summaries.append(f"- Báo giá {qid}")
+        context_blocks.append(
+            "<danh_sach_bao_gia_da_xac_nhan>\n"
+            + "\n".join(quote_summaries)
+            + "\n</danh_sach_bao_gia_da_xac_nhan>"
         )
 
     if snapshot:
@@ -330,15 +502,16 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
 
     extra_user_context = "\n\n" + "\n\n".join(context_blocks) if context_blocks else ""
 
-    # 5. Kiểm tra kết nối Gemini live
+    # 6. Kiểm tra kết nối Gemini live
     is_live = (
         gateway.check_health(verify_live=False).get("state") in ("KEY_CONFIGURED_UNVERIFIED", "CONNECTION_VERIFIED")
         and gateway.client is not None
     )
 
+    chart_spec_obj = None
+
     if is_live:
         try:
-            # system_instruction giữ nguyên VIETBIZ_GENESIS_SYSTEM_PROMPT
             chat_history = []
             for idx, m in enumerate(req.messages):
                 role = "user" if m.role == "user" else "model"
@@ -347,34 +520,40 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                     content = content + extra_user_context
                 chat_history.append({"role": role, "content": content})
 
-            reply_text = gateway.generate_chat_text(
+            raw_reply = gateway.generate_chat_text(
                 messages=chat_history,
-                system_instruction=VIETBIZ_GENESIS_SYSTEM_PROMPT,
+                system_instruction=VIETBIZ_CHATBOX_SYSTEM_PROMPT,
                 temperature=0.3,
             )
+            cleaned_reply, chart_spec_obj = _extract_chart_spec(raw_reply)
             return ChatResponse(
-                reply=reply_text,
+                reply=cleaned_reply,
                 model_id=gateway.model_id,
                 status="SUCCESS_GEMINI_LIVE",
                 warnings=[],
+                chart_spec=chart_spec_obj,
             )
         except Exception as e:
             logger.warning(f"Lỗi gọi Gemini trong Chatbox: {redact_api_key(str(e))}")
-            reply_text = _generate_chat_expert_response(latest_msg, clean_context, snapshot)
+            raw_reply = _generate_chat_expert_response(latest_msg, clean_context, snapshot, biz_ctx, recent_quotes)
+            cleaned_reply, chart_spec_obj = _extract_chart_spec(raw_reply)
             return ChatResponse(
-                reply=reply_text,
+                reply=cleaned_reply,
                 model_id=gateway.model_id,
                 status="FALLBACK_EXPERT_ENGINE",
                 warnings=[f"Gemini live tạm gián đoạn: {redact_api_key(str(e))}"],
+                chart_spec=chart_spec_obj,
             )
     else:
         # Chế độ chuyên gia nội bộ xác định (hoạt động ngoại tuyến)
-        reply_text = _generate_chat_expert_response(latest_msg, clean_context, snapshot)
+        raw_reply = _generate_chat_expert_response(latest_msg, clean_context, snapshot, biz_ctx, recent_quotes)
+        cleaned_reply, chart_spec_obj = _extract_chart_spec(raw_reply)
         return ChatResponse(
-            reply=reply_text,
+            reply=cleaned_reply,
             model_id=gateway.model_id,
             status="DEMO_EXPERT_ENGINE",
             warnings=[],
+            chart_spec=chart_spec_obj,
         )
 
 

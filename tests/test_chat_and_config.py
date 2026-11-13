@@ -208,3 +208,111 @@ class TestChatAndConfig(unittest.TestCase):
             self.assertEqual(mock_client.models.generate_content.call_count, 1)
         finally:
             gateway._client = None
+
+    def test_chat_chart_generation_request_returns_chart_spec(self):
+        """Khi người dùng yêu cầu vẽ biểu đồ, Chatbox tự động sinh ChartSpec hợp lệ."""
+        payload = {
+            "messages": [
+                {"role": "user", "content": "Vẽ cho tôi biểu đồ so sánh chi phí giữa các xưởng"}
+            ]
+        }
+        res = client.post("/api/chat", json=payload)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertIn("chart_spec", data)
+        self.assertIsNotNone(data["chart_spec"])
+        chart = data["chart_spec"]
+        self.assertEqual(chart["chart_type"], "bar")
+        self.assertTrue(len(chart["data"]) > 0)
+        self.assertEqual(chart["unit"], "VND")
+        # Khối JSON thô không bị lặp trong reply text
+        self.assertNotIn('```json', data["reply"])
+
+    def test_chat_gemini_live_uses_chatbox_prompt_and_injects_business_context(self):
+        """Khi Gemini live hoạt động, Chatbox dùng VIETBIZ_CHATBOX_SYSTEM_PROMPT và nạp bối cảnh doanh nghiệp."""
+        from unittest.mock import patch, MagicMock
+        from backend.database.db_manager import db
+
+        # Thiết lập bối cảnh doanh nghiệp trong DB test
+        db.save_business_context(
+            workspace_id="default",
+            context={
+                "initial_cash_vnd": 50_000_000,
+                "min_reserve_vnd": 15_000_000,
+                "expected_inflows": [{"day": 10, "amount_vnd": 20_000_000, "description": "Tiền Shopee", "is_realized": True}],
+                "short_term_loan_rate_annual": 0.10,
+                "platform_settlement_delay_days": 7,
+                "target_retail_price_vnd": 75_000,
+            }
+        )
+
+        fake_client = MagicMock()
+        with patch.object(gateway, "_client", fake_client), \
+             patch.object(gateway, "api_key", "AIzaTestFakeKeyForChat"), \
+             patch.object(gateway, "generate_chat_text", return_value="Tôi là CFO của bạn. Tôi khuyên bạn nên chia nhỏ lô giao hàng.") as mock_chat:
+            
+            payload = {
+                "messages": [
+                    {"role": "user", "content": "Tôi có nên nhập luôn 1000 cái không?"}
+                ]
+            }
+            res = client.post("/api/chat", json=payload)
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertEqual(data["status"], "SUCCESS_GEMINI_LIVE")
+            self.assertIn("CFO", data["reply"])
+
+            # Xác minh mock_chat được gọi với prompt cố vấn sắc bén không rập khuôn
+            self.assertTrue(mock_chat.called)
+            call_kwargs = mock_chat.call_args[1]
+            sys_prompt = call_kwargs["system_instruction"]
+            self.assertIn("Cố vấn Chiến lược & Giám đốc Tài chính (CFO)", sys_prompt)
+            self.assertIn("ĐỐI THOẠI LINH HOẠT, TUYỆT ĐỐI KHÔNG RẬP KHUÔN", sys_prompt)
+
+            # Xác minh ngữ cảnh chứa bối cảnh tài chính thực tế
+            called_messages = call_kwargs["messages"]
+            last_user_msg = called_messages[-1]["content"]
+            self.assertIn("<boi_canh_tai_chinh_doanh_nghiep>", last_user_msg)
+            self.assertIn("50,000,000 VND", last_user_msg)
+            self.assertIn("15,000,000 VND", last_user_msg)
+
+    def test_chat_chart_spec_extraction_from_gemini_json_block(self):
+        """Phản hồi từ Gemini live chứa khối ChartSpec JSON được trích xuất thành đối tượng riêng biệt."""
+        from unittest.mock import patch, MagicMock
+
+        ai_raw_reply = (
+            "Chào bạn, dưới đây là so sánh chi phí giữa hai xưởng:\n\n"
+            "```json\n"
+            "{\n"
+            '  "chart_type": "bar",\n'
+            '  "title": "So sánh Giá về kho Xưởng A và B",\n'
+            '  "description": "Giá về kho đã bao gồm VAT và vận chuyển",\n'
+            '  "x_key": "supplier",\n'
+            '  "y_keys": [{"key": "cost", "name": "Giá về kho", "color": "#2563eb"}],\n'
+            '  "data": [{"supplier": "Xưởng A", "cost": 42000}, {"supplier": "Xưởng B", "cost": 38500}],\n'
+            '  "unit": "VND"\n'
+            "}\n"
+            "```\n\n"
+            "Phương án Xưởng B tiết kiệm hơn 3.500 VND/sản phẩm nhưng cần kiểm tra kỹ thời hạn thanh toán."
+        )
+
+        fake_client = MagicMock()
+        with patch.object(gateway, "_client", fake_client), \
+             patch.object(gateway, "api_key", "AIzaTestFakeKeyForChat"), \
+             patch.object(gateway, "generate_chat_text", return_value=ai_raw_reply):
+
+            payload = {
+                "messages": [
+                    {"role": "user", "content": "So sánh xưởng A và B giúp tôi kèm biểu đồ"}
+                ]
+            }
+            res = client.post("/api/chat", json=payload)
+            self.assertEqual(res.status_code, 200)
+            data = res.json()
+            self.assertEqual(data["status"], "SUCCESS_GEMINI_LIVE")
+            self.assertIsNotNone(data["chart_spec"])
+            self.assertEqual(data["chart_spec"]["title"], "So sánh Giá về kho Xưởng A và B")
+            self.assertEqual(len(data["chart_spec"]["data"]), 2)
+            # Khối JSON thô đã được cắt khỏi text để giữ giao diện sạch
+            self.assertNotIn("```json", data["reply"])
+            self.assertIn("Phương án Xưởng B tiết kiệm hơn", data["reply"])
