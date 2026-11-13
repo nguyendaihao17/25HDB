@@ -565,6 +565,8 @@ class SourcingOptimizationInput(BaseModel):
     operating_cost_per_unit_vnd: int = Field(default=0, ge=0)
     sales_velocity_units_per_day: Optional[float] = Field(default=None, ge=0.0)
     daily_holding_cost_per_unit_vnd: int = Field(default=50, ge=0)
+    cod_return_rate: float = Field(default=0.0, ge=0.0, le=0.50)
+    return_shipping_cost_vnd: int = Field(default=0, ge=0)
 
 
 class SensitivityScenario(BaseModel):
@@ -597,6 +599,8 @@ class SourcingOptimizationResponse(BaseModel):
     scenarios: List[SensitivityScenario] = []
     recommended_order_quantity: int = 0
     quantity_recommendation_reason: str = ""
+    cod_return_rate: float = 0.0
+    return_shipping_cost_vnd: int = 0
     data_label: str = "assumption"
 
 

@@ -368,6 +368,8 @@ export interface SourcingOptimizationInput {
   operating_cost_per_unit_vnd?: number;
   sales_velocity_units_per_day?: number;
   daily_holding_cost_per_unit_vnd?: number;
+  cod_return_rate?: number;
+  return_shipping_cost_vnd?: number;
 }
 
 export interface SensitivityScenario {
@@ -400,6 +402,8 @@ export interface SourcingOptimizationResponse {
   scenarios: SensitivityScenario[];
   recommended_order_quantity: number;
   quantity_recommendation_reason: string;
+  cod_return_rate?: number;
+  return_shipping_cost_vnd?: number;
   data_label: string;
 }
 

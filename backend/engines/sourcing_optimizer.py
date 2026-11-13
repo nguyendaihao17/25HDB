@@ -34,9 +34,16 @@ def calculate_sourcing_economics(
     Tính toán hiệu quả kinh doanh, điểm hòa vốn, thời gian thu hồi vốn và phân tích độ nhạy.
     """
     missing_fields: List[str] = []
-    if inputs.retail_price_vnd is None or inputs.retail_price_vnd <= 0:
+    retail_price = inputs.retail_price_vnd
+    if (retail_price is None or retail_price <= 0) and business_context:
+        retail_price = business_context.get("target_retail_price_vnd")
+    if retail_price is None or retail_price <= 0:
         missing_fields.append("retail_price_vnd (Giá bán lẻ dự kiến)")
-    if inputs.sales_velocity_units_per_day is None or inputs.sales_velocity_units_per_day <= 0:
+
+    velocity = inputs.sales_velocity_units_per_day
+    if (velocity is None or velocity <= 0) and business_context:
+        velocity = business_context.get("sales_velocity_units_per_day")
+    if velocity is None or velocity <= 0:
         missing_fields.append("sales_velocity_units_per_day (Tốc độ bán hàng / ngày)")
 
     qty = int(quote.get("quantity", 0))
@@ -61,17 +68,31 @@ def calculate_sourcing_economics(
     total_landed = merch_total + vat + shipping + other
     landed_cost_per_unit = (total_landed // qty) if qty > 0 else base_unit_price
 
-    retail_price = inputs.retail_price_vnd
     platform_fee_pct = inputs.platform_fee_pct
     op_cost = inputs.operating_cost_per_unit_vnd
-    velocity = inputs.sales_velocity_units_per_day
     holding_cost_day = inputs.daily_holding_cost_per_unit_vnd
 
-    # Phí sàn trên mỗi đơn vị
+    # Tỷ lệ hoàn hàng COD và chi phí ship hoàn hàng 2 chiều
+    cod_return_rate = float(inputs.cod_return_rate or 0.0)
+    cod_return_rate = max(0.0, min(0.50, cod_return_rate))
+    return_shipping_cost_vnd = max(0, int(inputs.return_shipping_cost_vnd or 0))
+
+    # Phí sàn trên mỗi đơn vị thành công
     platform_fee_vnd = int(retail_price * platform_fee_pct)
 
+    # Doanh thu thuần kỳ vọng trên mỗi sản phẩm xuất bán có tính hoàn đơn COD:
+    # - Giao thành công (1 - r): Thu về (retail_price - platform_fee_vnd)
+    # - Hoàn hàng (r): Không có doanh thu + chịu chi phí hoàn đơn return_shipping_cost_vnd
+    # - Chi phí vận hành, đóng gói: op_cost
+    net_rev_delivered = retail_price - platform_fee_vnd
+    expected_net_rev_per_unit = (
+        int((1.0 - cod_return_rate) * net_rev_delivered)
+        - op_cost
+        - int(cod_return_rate * return_shipping_cost_vnd)
+    )
+
     # Lãi gộp trên mỗi đơn vị
-    unit_gross_margin = retail_price - landed_cost_per_unit - platform_fee_vnd - op_cost
+    unit_gross_margin = expected_net_rev_per_unit - landed_cost_per_unit
     gross_margin_pct = round((unit_gross_margin / retail_price) * 100, 2) if retail_price > 0 else 0.0
 
     # Thời gian bán hết lô (ngày)
@@ -81,9 +102,8 @@ def calculate_sourcing_economics(
     estimated_holding_cost = int(round((qty / 2.0) * holding_cost_day * days_to_sell))
 
     # Điểm hòa vốn (số sản phẩm cần bán để thu hồi toàn bộ vốn bỏ ra)
-    net_revenue_per_unit = retail_price - platform_fee_vnd - op_cost
-    if net_revenue_per_unit > 0:
-        breakeven_units = int(math.ceil(total_landed / net_revenue_per_unit))
+    if expected_net_rev_per_unit > 0:
+        breakeven_units = int(math.ceil(total_landed / expected_net_rev_per_unit))
     else:
         breakeven_units = qty
 
@@ -108,7 +128,7 @@ def calculate_sourcing_economics(
             unit_gross_margin_vnd=unit_gross_margin,
             gross_margin_pct=gross_margin_pct,
             days_to_sell_out=days_to_sell,
-            total_revenue_vnd=retail_price * qty,
+            total_revenue_vnd=int(retail_price * qty * (1.0 - cod_return_rate)),
             total_gross_profit_vnd=unit_gross_margin * qty,
             payback_days=payback_days,
             morphos_status=STATUS_CONDITIONAL if unit_gross_margin > 0 else STATUS_REJECTED,
@@ -128,7 +148,7 @@ def calculate_sourcing_economics(
             unit_gross_margin_vnd=unit_gross_margin,
             gross_margin_pct=gross_margin_pct,
             days_to_sell_out=days_vel_down,
-            total_revenue_vnd=retail_price * qty,
+            total_revenue_vnd=int(retail_price * qty * (1.0 - cod_return_rate)),
             total_gross_profit_vnd=unit_gross_margin * qty,
             payback_days=payback_vel_down,
             morphos_status=STATUS_CONDITIONAL if payback_vel_down <= 90 else STATUS_REJECTED,
@@ -138,10 +158,15 @@ def calculate_sourcing_economics(
     # 3. Giảm 10% giá bán
     price_down = int(retail_price * 0.90)
     plat_fee_down = int(price_down * platform_fee_pct)
-    margin_price_down = price_down - landed_cost_per_unit - plat_fee_down - op_cost
+    net_rev_deliv_down = price_down - plat_fee_down
+    exp_net_rev_down = (
+        int((1.0 - cod_return_rate) * net_rev_deliv_down)
+        - op_cost
+        - int(cod_return_rate * return_shipping_cost_vnd)
+    )
+    margin_price_down = exp_net_rev_down - landed_cost_per_unit
     margin_pct_price_down = round((margin_price_down / price_down) * 100, 2) if price_down > 0 else 0.0
-    net_rev_down = price_down - plat_fee_down - op_cost
-    be_units_down = int(math.ceil(total_landed / net_rev_down)) if net_rev_down > 0 else qty
+    be_units_down = int(math.ceil(total_landed / exp_net_rev_down)) if exp_net_rev_down > 0 else qty
     payback_price_down = int(math.ceil(be_units_down / velocity)) if velocity > 0 else 0
 
     scenarios.append(
@@ -153,7 +178,7 @@ def calculate_sourcing_economics(
             unit_gross_margin_vnd=margin_price_down,
             gross_margin_pct=margin_pct_price_down,
             days_to_sell_out=days_to_sell,
-            total_revenue_vnd=price_down * qty,
+            total_revenue_vnd=int(price_down * qty * (1.0 - cod_return_rate)),
             total_gross_profit_vnd=margin_price_down * qty,
             payback_days=payback_price_down,
             morphos_status=STATUS_CONDITIONAL if margin_price_down > 0 else STATUS_REJECTED,
@@ -196,5 +221,7 @@ def calculate_sourcing_economics(
         scenarios=scenarios,
         recommended_order_quantity=recommended_qty,
         quantity_recommendation_reason=rec_reason,
+        cod_return_rate=cod_return_rate,
+        return_shipping_cost_vnd=return_shipping_cost_vnd,
         data_label="assumption",
     )

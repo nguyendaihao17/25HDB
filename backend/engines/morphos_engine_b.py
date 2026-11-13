@@ -135,28 +135,57 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
     assert plan.quote_valid_until_day is not None
 
     merchandise_subtotal_vnd = int(plan.quantity) * int(unit_price_vnd)
-    shipping_vnd = int(plan.shipping_fee_vnd) if plan.shipping_fee_vnd is not None else 0
-    tax_vnd = int(plan.tax_vnd) if plan.tax_vnd is not None else 0
-    other_vnd = int(plan.other_cost_vnd) if plan.other_cost_vnd is not None else 0
+    shipping_vnd = int(plan.shipping_fee_vnd) if plan.shipping_fee_vnd is not None and plan.shipping_fee_vnd > 0 else 0
+    tax_vnd = int(plan.tax_vnd) if plan.tax_vnd is not None and plan.tax_vnd > 0 else 0
+    other_vnd = int(plan.other_cost_vnd) if plan.other_cost_vnd is not None and plan.other_cost_vnd > 0 else 0
     total_modeled_cost_vnd = merchandise_subtotal_vnd + shipping_vnd + tax_vnd + other_vnd
 
     scheduled_payment_sum_vnd = sum(int(amt) for _, amt, _ in plan.payment_schedule)
+    total_extra_fees = shipping_vnd + tax_vnd + other_vnd
+    extra_fee_events: List[CashEvent] = []
 
-    if plan.shipping_fee_vnd is None or plan.tax_vnd is None:
-        conditional_notes.append(
-            "Chưa có dữ liệu đầy đủ về thuế/phí vận chuyển; kết quả hiện chỉ phản ánh chi phí trong phạm vi đầu vào, không phải tổng chi phí cuối cùng."
-        )
+    # Kiểm tra xem các khoản phí phát sinh đã nằm trong payment_schedule chưa
+    if total_extra_fees > 0:
+        if scheduled_payment_sum_vnd == total_modeled_cost_vnd:
+            # Lịch thanh toán đã bao gồm toàn bộ tiền hàng + thuế + vận chuyển
+            pass
+        elif scheduled_payment_sum_vnd == merchandise_subtotal_vnd or (scheduled_payment_sum_vnd + total_extra_fees == total_modeled_cost_vnd):
+            # Lịch thanh toán chỉ cho tiền hàng -> tự động tạo CashEvent outflow cho các khoản phí
+            fee_day = int(plan.acceptance_day or 0)
+            if shipping_vnd > 0:
+                extra_fee_events.append(
+                    CashEvent(day=fee_day, event_type="outflow", amount_vnd=shipping_vnd, label="Phí vận chuyển", is_uncertain=False)
+                )
+            if tax_vnd > 0:
+                extra_fee_events.append(
+                    CashEvent(day=fee_day, event_type="outflow", amount_vnd=tax_vnd, label="Thuế VAT", is_uncertain=False)
+                )
+            if other_vnd > 0:
+                extra_fee_events.append(
+                    CashEvent(day=fee_day, event_type="outflow", amount_vnd=other_vnd, label="Chi phí khác", is_uncertain=False)
+                )
+        else:
+            if plan.shipping_fee_vnd is None or plan.tax_vnd is None:
+                violations.append(
+                    f"Lệch tổng thanh toán: Tổng lịch thanh toán ({scheduled_payment_sum_vnd:,} VND) "
+                    f"không khớp với tiền hàng ({merchandise_subtotal_vnd:,} VND)."
+                )
+            else:
+                violations.append(
+                    f"Lệch tổng thanh toán: Tổng lịch thanh toán ({scheduled_payment_sum_vnd:,} VND) "
+                    f"không khớp với tiền hàng ({merchandise_subtotal_vnd:,} VND) hay tổng chi phí ({total_modeled_cost_vnd:,} VND)."
+                )
+    else:
         if scheduled_payment_sum_vnd != merchandise_subtotal_vnd:
             violations.append(
                 f"Lệch tổng thanh toán: Tổng lịch thanh toán ({scheduled_payment_sum_vnd:,} VND) "
                 f"không khớp với tiền hàng ({merchandise_subtotal_vnd:,} VND)."
             )
-    else:
-        if scheduled_payment_sum_vnd != total_modeled_cost_vnd:
-            violations.append(
-                f"Lệch tổng thanh toán: Tổng lịch thanh toán ({scheduled_payment_sum_vnd:,} VND) "
-                f"không khớp với tổng chi phí mô phỏng ({total_modeled_cost_vnd:,} VND)."
-            )
+
+    if plan.shipping_fee_vnd is None or plan.tax_vnd is None:
+        conditional_notes.append(
+            "Chưa có dữ liệu đầy đủ về thuế/phí vận chuyển; kết quả hiện chỉ phản ánh chi phí trong phạm vi đầu vào, không phải tổng chi phí cuối cùng."
+        )
 
     # 1. Kiểm tra MOQ
     if plan.quantity < plan.moq:
@@ -179,6 +208,12 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
         events_by_day[d]["outflows"].append(
             CashEvent(day=d, event_type="outflow", amount_vnd=int(amt), label=lbl, is_uncertain=False)
         )
+
+    # Đưa các sự kiện chi phí phát sinh ngoài lịch thanh toán vào events_by_day
+    for fee_ev in extra_fee_events:
+        d = fee_ev.day
+        events_by_day.setdefault(d, {"outflows": [], "inflows": []})
+        events_by_day[d]["outflows"].append(fee_ev)
 
     for day, amt, lbl, uncertain in plan.expected_inflows:
         effective_day = int(day) + int(plan.inflow_delay_days)

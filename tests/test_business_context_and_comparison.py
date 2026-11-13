@@ -264,6 +264,72 @@ class TestBusinessContextAndComparison(unittest.TestCase):
         self.assertEqual(data["scores"]["capital"], 3)
         self.assertEqual(data["total_score_out_of_12"], 12)
 
+    def test_sourcing_optimization_with_cod_return_rate(self):
+        """Kiểm chứng tỷ lệ hoàn COD và phí hoàn hàng 2 chiều làm giảm biên lợi nhuận và tăng số lượng hòa vốn."""
+        quote_payload = {
+            "sku": "BOX-COD-TEST",
+            "supplier_id": "SUP-COD",
+            "supplier_name": "Công ty Bao Bì COD",
+            "quantity": 1000,
+            "unit": "hộp",
+            "moq": 500,
+            "base_unit_price_vnd": 50000,
+            "vat_vnd": 5000000,
+            "shipping_fee_vnd": 1000000,
+            "other_fees_vnd": 0,
+            "delivery_days": 5,
+            "payment_terms": "Thanh toán khi nhận",
+            "payment_schedule": [[0, 56000000, "Thanh toán toàn bộ"]],
+            "quote_valid_until_day": 30,
+        }
+        db.save_confirmed_quote(
+            "Q-OPT-COD",
+            compute_quote_hash(quote_payload),
+            json.dumps(quote_payload),
+            workspace_id=self.ws,
+        )
+
+        # Baseline: cod_return_rate = 0.0
+        req_base = {
+            "quote_id": "Q-OPT-COD",
+            "retail_price_vnd": 100000,
+            "platform_fee_pct": 0.10,
+            "operating_cost_per_unit_vnd": 5000,
+            "sales_velocity_units_per_day": 20.0,
+            "daily_holding_cost_per_unit_vnd": 50,
+            "cod_return_rate": 0.0,
+            "return_shipping_cost_vnd": 0,
+        }
+        res_base = client.post("/api/sourcing/optimize", json=req_base, headers=self.headers)
+        self.assertEqual(res_base.status_code, 200)
+        data_base = res_base.json()
+
+        # Với COD return: 15% hoàn hàng, phí ship hoàn 25.000 đ/đơn
+        req_cod = {
+            "quote_id": "Q-OPT-COD",
+            "retail_price_vnd": 100000,
+            "platform_fee_pct": 0.10,
+            "operating_cost_per_unit_vnd": 5000,
+            "sales_velocity_units_per_day": 20.0,
+            "daily_holding_cost_per_unit_vnd": 50,
+            "cod_return_rate": 0.15,
+            "return_shipping_cost_vnd": 25000,
+        }
+        res_cod = client.post("/api/sourcing/optimize", json=req_cod, headers=self.headers)
+        self.assertEqual(res_cod.status_code, 200)
+        data_cod = res_cod.json()
+
+        # Landed cost giữ nguyên (56.000 đ)
+        self.assertEqual(data_cod["landed_cost_per_unit_vnd"], data_base["landed_cost_per_unit_vnd"])
+        # Doanh thu thuần kỳ vọng giảm do hoàn đơn và phí hoàn -> Lãi gộp/đơn vị giảm
+        self.assertLess(data_cod["unit_gross_margin_vnd"], data_base["unit_gross_margin_vnd"])
+        self.assertLess(data_cod["gross_margin_pct"], data_base["gross_margin_pct"])
+        # Điểm hòa vốn (breakeven_units) phải tăng vì biên lãi thuần thu về trên mỗi đơn xuất đi bị giảm
+        self.assertGreater(data_cod["breakeven_units"], data_base["breakeven_units"])
+        # Kịch bản BASE phản ánh doanh thu thực nhận đã trừ tỷ lệ hoàn
+        scenarios_cod = {s["name"]: s for s in data_cod["scenarios"]}
+        self.assertEqual(scenarios_cod["BASE"]["total_revenue_vnd"], int(100000 * 1000 * 0.85))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
