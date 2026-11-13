@@ -290,5 +290,166 @@ export interface ChatResponse {
   status: string;
   citations: Citation[];
   warnings: string[];
+  chart_spec?: ChartSpec;
 }
 
+export interface BusinessContextInflow {
+  day: number;
+  amount_vnd: number;
+  description: string;
+  is_realized?: boolean;
+}
+
+export interface BusinessContextInput {
+  initial_cash_vnd: number;
+  min_reserve_vnd: number;
+  expected_inflows?: BusinessContextInflow[];
+  short_term_loan_rate_annual?: number;
+  platform_settlement_delay_days?: number;
+  target_retail_price_vnd?: number | null;
+}
+
+export interface BusinessContextResponse {
+  workspace_id: string;
+  initial_cash_vnd: number;
+  min_reserve_vnd: number;
+  expected_inflows: BusinessContextInflow[];
+  short_term_loan_rate_annual: number;
+  platform_settlement_delay_days: number;
+  target_retail_price_vnd?: number | null;
+  updated_at: string;
+}
+
+export interface ConfirmedQuoteItem {
+  quote_id: string;
+  content_hash: string;
+  confirmed_at: string;
+  payload: Record<string, any>;
+}
+
+export interface SupplierComparisonItem {
+  quote_id: string;
+  supplier_name: string;
+  sku: string;
+  quantity: number;
+  unit: string;
+  merchandise_total_vnd: number;
+  vat_vnd: number;
+  shipping_vnd: number;
+  other_fees_vnd: number;
+  total_landed_cost_vnd: number;
+  landed_cost_per_unit_vnd: number;
+  payment_schedule: [number, number, string][];
+  morphos_status: 'CONDITIONAL' | 'REJECTED' | 'DATA_INCOMPLETE';
+  min_balance_vnd: number;
+  ending_balance_vnd: number;
+  implicit_capital_cost_vnd: number;
+  trade_credit_implied_annual_rate_pct?: number | null;
+  clause_risks_count: number;
+  clause_risks: ClauseRisk[];
+  rank: number;
+  rank_reason: string;
+  is_recommended: boolean;
+}
+
+export interface SupplierComparisonResponse {
+  workspace_id: string;
+  items: SupplierComparisonItem[];
+  recommended_quote_id?: string | null;
+  comparison_summary: string;
+  best_unit_cost_quote_id?: string | null;
+  safest_cashflow_quote_id?: string | null;
+}
+
+export interface SourcingOptimizationInput {
+  quote_id?: string;
+  retail_price_vnd?: number;
+  platform_fee_pct?: number;
+  operating_cost_per_unit_vnd?: number;
+  sales_velocity_units_per_day?: number;
+  daily_holding_cost_per_unit_vnd?: number;
+}
+
+export interface SensitivityScenario {
+  name: string;
+  label: string;
+  velocity_units_per_day: number;
+  retail_price_vnd: number;
+  unit_gross_margin_vnd: number;
+  gross_margin_pct: number;
+  days_to_sell_out: number;
+  total_revenue_vnd: number;
+  total_gross_profit_vnd: number;
+  payback_days: number;
+  morphos_status: string;
+}
+
+export interface SourcingOptimizationResponse {
+  status: string;
+  missing_fields: string[];
+  quote_id?: string | null;
+  quantity: number;
+  landed_cost_per_unit_vnd: number;
+  retail_price_vnd: number;
+  unit_gross_margin_vnd: number;
+  gross_margin_pct: number;
+  days_to_sell_out: number;
+  estimated_holding_cost_vnd: number;
+  breakeven_units: number;
+  payback_days: number;
+  scenarios: SensitivityScenario[];
+  recommended_order_quantity: number;
+  quantity_recommendation_reason: string;
+  data_label: string;
+}
+
+export interface ChartSeries {
+  key: string;
+  name: string;
+  color?: string;
+}
+
+export interface ChartSpec {
+  chart_type: 'bar' | 'line' | 'area' | 'composed';
+  title: string;
+  description?: string;
+  x_key: string;
+  y_keys: ChartSeries[];
+  data: Record<string, any>[];
+  unit?: string;
+}
+
+
+
+export interface ConfirmedQuote {
+  quote_id: string;
+  sku: string;
+  product_name: string;
+  quantity: number;
+  unit: string;
+  moq: number;
+  base_unit_price_vnd: number;
+  quote_valid_until_day: number;
+  payment_schedule: PaymentScheduleItem[];
+}
+
+export interface MorphosPlan extends ConfirmedQuote {
+  acceptance_day: number;
+  initial_cash_vnd: number;
+  min_reserve_vnd: number;
+  expected_inflows: ExpectedInflowItem[];
+  spot_total_price_vnd?: number;
+  short_term_loan_rate_annual?: number;
+}
+
+export interface MorphosBenchmarkCase {
+  case_id: string;
+  title: string;
+  expected_status: MorphosEvaluationResponse['status'];
+  expected_ending_cash_vnd: number | null;
+  expected_deficit_count: number;
+  actual_status?: MorphosEvaluationResponse['status'];
+  actual_ending_cash_vnd?: number | null;
+  actual_deficit_count?: number;
+  passed?: boolean;
+}

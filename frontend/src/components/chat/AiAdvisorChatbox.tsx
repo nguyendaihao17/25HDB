@@ -12,14 +12,20 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { SystemHealth, ChatMessage } from '../../types';
+import { SystemHealth, ChatMessage, ChartSpec } from '../../types';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { motion, AnimatePresence } from 'framer-motion';
+
+interface ExtendedChatMessage extends ChatMessage {
+  chart_spec?: ChartSpec;
+}
 
 interface AiAdvisorChatboxProps {
   health: SystemHealth | null;
   onRefreshHealth?: () => void;
   currentContext?: {
     sku?: string;
+    quote_id?: string;
     product_name?: string;
     status?: string;
     current_step?: string;
@@ -111,7 +117,7 @@ const renderInlineTokens = (text: string) => {
     }
     if (part.startsWith('`') && part.endsWith('`')) {
       return (
-        <code key={i} className="font-mono text-[11px] bg-bg px-1.5 py-0.5 rounded border border-border text-primary font-medium">
+        <code key={i} className="tabular-nums text-caption bg-bg px-1.5 py-0.5 rounded border border-border text-primary font-medium">
           {part.slice(1, -1)}
         </code>
       );
@@ -129,7 +135,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([
+  const [messages, setMessages] = useState<ExtendedChatMessage[]>([
     {
       role: 'assistant',
       content:
@@ -186,9 +192,9 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
     try {
       const res = await api.sendChatMessage(updatedMessages, currentContext);
-      if (res.model_used && res.model_used.includes('gemini')) {
+      if (res.model_id && res.model_id.includes('gemini')) {
         setChatStatus('LIVE');
-      } else if (res.model_used && res.model_used.includes('fallback')) {
+      } else if (res.model_id && res.model_id.includes('fallback')) {
         setChatStatus('DỰ PHÒNG');
       } else {
         setChatStatus('DEMO');
@@ -199,6 +205,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
         {
           role: 'assistant',
           content: res.reply || 'Không có phản hồi từ máy chủ.',
+          chart_spec: res.chart_spec,
         },
       ]);
     } catch (err: any) {
@@ -250,7 +257,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
   return (
     <>
       {/* 1. Floating Action Button (placed at bottom-20 so it never overlaps BottomActionBar) */}
-      <div className="fixed bottom-20 right-4 sm:right-6 z-30">
+      <div className="fixed bottom-[4.5rem] right-3 sm:right-5 z-30">
         <AnimatePresence>
           {!isOpen && (
             <motion.button
@@ -258,11 +265,11 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.8, opacity: 0 }}
               whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.98 }}
               onClick={() => setIsOpen(true)}
               title="Mở Trợ Lý Cố Vấn Doanh Nghiệp (Gemini)"
               aria-label="Mở Trợ Lý Cố Vấn Doanh Nghiệp"
-              className="w-12 h-12 rounded-full bg-primary hover:opacity-95 text-white shadow-lg flex items-center justify-center transition-all cursor-pointer focus-ring"
+              className="w-11 h-11 rounded-[14px] button-primary shadow-lg flex items-center justify-center transition-all cursor-pointer focus-ring"
             >
               <Bot className="w-6 h-6 stroke-[2]" />
             </motion.button>
@@ -280,7 +287,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsOpen(false)}
-              className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50"
+              className="fixed inset-0 bg-black/40 z-50"
             />
 
             {/* Right Drawer */}
@@ -307,7 +314,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                       </span>
                       {/* Mode badge: DEMO / DỰ PHÒNG / LIVE */}
                       <span
-                        className={`inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                        className={`inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-caption tabular-nums font-semibold border ${
                           chatStatus === 'LIVE'
                             ? 'bg-success/10 text-success border-success/30'
                             : chatStatus === 'DỰ PHÒNG'
@@ -318,16 +325,16 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
                             chatStatus === 'LIVE'
-                              ? 'bg-success animate-pulse'
+                              ? 'bg-success '
                               : chatStatus === 'DỰ PHÒNG'
                               ? 'bg-warning'
                               : 'bg-info'
                           }`}
                         />
-                        <span>{chatStatus}</span>
+                        <span>{chatStatus === 'LIVE' ? 'Trực tuyến' : chatStatus === 'DỰ PHÒNG' ? 'Dự phòng' : 'Ngoại tuyến'}</span>
                       </span>
                     </div>
-                    <div className="text-caption text-muted font-mono text-[11px]">
+                    <div className="text-caption text-muted font-mono">
                       {health?.model_id || 'gemini-2.5-flash-lite'}
                     </div>
                   </div>
@@ -366,7 +373,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                 </div>
                 {currentContext.status && (
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold font-mono uppercase ${
+                    className={`px-1.5 py-0.5 rounded text-caption font-semibold tabular-nums ${
                       currentContext.status === 'CONDITIONAL'
                         ? 'bg-warning/10 text-warning border border-warning/30'
                         : currentContext.status === 'REJECTED'
@@ -395,11 +402,33 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                     <div
                       className={`relative group max-w-[92%] p-3 rounded-card text-body leading-relaxed break-words ${
                         m.role === 'user'
-                          ? 'bg-primary text-white shadow-sm'
+                          ? 'bg-primary on-brand shadow-sm'
                           : 'bg-bg text-fg border border-border shadow-xs'
                       }`}
                     >
                       {m.role === 'assistant' ? renderFormattedText(m.content) : m.content}
+
+                      {m.chart_spec && (
+                        <div className="mt-3 p-3 bg-surface rounded-xl border border-border shadow-xs">
+                          <div className="text-[11px] font-semibold text-fg mb-1">{m.chart_spec.title}</div>
+                          {m.chart_spec.description && (
+                            <p className="text-[10px] text-muted mb-2">{m.chart_spec.description}</p>
+                          )}
+                          <div className="h-44 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <BarChart data={m.chart_spec.data} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
+                                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+                                <XAxis dataKey={m.chart_spec.x_key} tick={{ fontSize: 10 }} />
+                                <YAxis tick={{ fontSize: 10 }} />
+                                <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
+                                {m.chart_spec.y_keys.map((yk: { key: string; name: string; color?: string }) => (
+                                  <Bar key={yk.key} dataKey={yk.key} name={yk.name} fill={yk.color || '#2563eb'} radius={[4, 4, 0, 0]} />
+                                ))}
+                              </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </div>
+                      )}
 
                       {m.role === 'assistant' && (
                         <button
@@ -420,7 +449,7 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
 
                 {isLoading && (
                   <div className="flex items-center space-x-2 text-muted text-caption p-2">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-primary" />
+                    <RefreshCw className="w-3.5 h-3.5 loading-indicator text-primary" />
                     <span>Trợ lý AI đang suy nghĩ và tính toán...</span>
                   </div>
                 )}
@@ -464,12 +493,13 @@ export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Hỏi về chi phí vốn ngầm, số dư âm..."
                     disabled={isLoading}
-                    className="flex-1 bg-bg border border-border rounded-button px-3 py-2 text-body text-fg placeholder:text-muted focus:outline-none focus:border-primary disabled:opacity-50"
+                    aria-label="Tin nhắn cho cố vấn"
+                    className="workspace-input flex-1 disabled:opacity-50"
                   />
                   <button
                     type="submit"
                     disabled={!input.trim() || isLoading}
-                    className="p-2 rounded-button bg-primary text-white hover:opacity-90 disabled:opacity-40 cursor-pointer focus-ring transition-opacity"
+                    className="p-2 rounded-button button-primary cursor-pointer focus-ring transition-opacity"
                     aria-label="Gửi tin nhắn"
                   >
                     <Send className="w-4 h-4" />

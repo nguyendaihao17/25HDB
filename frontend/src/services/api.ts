@@ -7,20 +7,33 @@ import {
   NicheCandidateInput,
   NicheScoreResponse,
   MorphosEvaluationResponse,
+  MorphosBenchmarkCase,
   CounterfactualResult,
   NegotiationMessagesResponse,
   StressMatrixResponse,
   OrderOptionsResponse,
+  BusinessContextInput,
+  BusinessContextResponse,
+  ConfirmedQuoteItem,
+  SupplierComparisonResponse,
+  SourcingOptimizationInput,
+  SourcingOptimizationResponse,
+  ChatMessage,
+  ChatResponse,
 } from '../types';
 
 const API_BASE = '/api';
+
+function apiFetch(url: string, init?: RequestInit) {
+  return fetch(url, { ...init, cache: 'no-store' });
+}
 
 async function getErrorMessage(res: Response, fallback: string): Promise<string> {
   try {
     const text = await res.text();
     try {
       const data = JSON.parse(text);
-      return data.detail || data.message || fallback;
+      return typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : fallback;
     } catch {
       return text.trim() || fallback;
     }
@@ -32,7 +45,7 @@ async function getErrorMessage(res: Response, fallback: string): Promise<string>
 export const api = {
   // 1. AI Health Check
   async getAiHealth(verify: boolean = false): Promise<SystemHealth> {
-    const res = await fetch(`${API_BASE}/ai/health?verify=${verify}`);
+    const res = await apiFetch(`${API_BASE}/ai/health?verify=${verify}`);
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Không thể kiểm tra sức khỏe AI');
       throw new Error(msg);
@@ -42,7 +55,7 @@ export const api = {
 
   // 2. MCP Status
   async getMcpStatus(): Promise<McpStatus> {
-    const res = await fetch(`${API_BASE}/mcp/status`);
+    const res = await apiFetch(`${API_BASE}/mcp/status`);
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Không thể kiểm tra máy chủ MCP');
       throw new Error(msg);
@@ -51,13 +64,13 @@ export const api = {
   },
 
   // 3. RAG Upload & Query
-  async uploadDocument(file: File, workspaceId: string = 'default', dataLabel: string = 'assumption') {
+  async uploadDocument(file: File, workspaceId: string | undefined = undefined, dataLabel: string = 'assumption') {
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('workspace_id', workspaceId);
+    if (workspaceId !== undefined) formData.append('workspace_id', workspaceId);
     formData.append('data_label', dataLabel);
 
-    const res = await fetch(`${API_BASE}/rag/upload`, {
+    const res = await apiFetch(`${API_BASE}/rag/upload`, {
       method: 'POST',
       body: formData,
     });
@@ -68,8 +81,8 @@ export const api = {
     return res.json();
   },
 
-  async queryRag(query: string, workspaceId: string = 'default', topK: number = 5): Promise<RAGQueryResponse> {
-    const res = await fetch(`${API_BASE}/rag/query`, {
+  async queryRag(query: string, workspaceId: string | undefined = undefined, topK: number = 5): Promise<RAGQueryResponse> {
+    const res = await apiFetch(`${API_BASE}/rag/query`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, workspace_id: workspaceId, top_k: topK }),
@@ -83,7 +96,7 @@ export const api = {
 
   // 4. Quotes
   async extractQuote(rawText: string, documentName: string = 'bao_gia.txt'): Promise<QuoteExtractionResponse> {
-    const res = await fetch(`${API_BASE}/quotes/extract`, {
+    const res = await apiFetch(`${API_BASE}/quotes/extract`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ raw_text: rawText, document_name: documentName }),
@@ -95,12 +108,12 @@ export const api = {
     return res.json();
   },
 
-  async extractQuoteImage(file: File, workspaceId: string = 'default'): Promise<QuoteExtractionResponse> {
+  async extractQuoteImage(file: File, workspaceId?: string): Promise<QuoteExtractionResponse> {
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('workspace_id', workspaceId);
+    if (workspaceId !== undefined) formData.append('workspace_id', workspaceId);
 
-    const res = await fetch(`${API_BASE}/quotes/extract-image`, {
+    const res = await apiFetch(`${API_BASE}/quotes/extract-image`, {
       method: 'POST',
       body: formData,
     });
@@ -121,7 +134,7 @@ export const api = {
       unit_price_vnd: unitPriceVnd.toString(),
       payment_schedule_json: JSON.stringify(schedule),
     });
-    const res = await fetch(`${API_BASE}/quotes/cross-validate?${params.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/quotes/cross-validate?${params.toString()}`, {
       method: 'POST',
     });
     if (!res.ok) {
@@ -132,7 +145,7 @@ export const api = {
   },
 
   async confirmQuote(quoteData: any): Promise<any> {
-    const res = await fetch(`${API_BASE}/quotes/confirm`, {
+    const res = await apiFetch(`${API_BASE}/quotes/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(quoteData),
@@ -146,7 +159,7 @@ export const api = {
 
   // 5. Niche Screener
   async scoreNiche(candidate: NicheCandidateInput): Promise<NicheScoreResponse> {
-    const res = await fetch(`${API_BASE}/niche/score`, {
+    const res = await apiFetch(`${API_BASE}/niche/score`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(candidate),
@@ -159,8 +172,14 @@ export const api = {
   },
 
   // 6. MORPHOS
+  async getBenchmarks(run = false): Promise<MorphosBenchmarkCase[]> {
+    const res = await apiFetch(`${API_BASE}/morphos/benchmarks?run=${run}`);
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Không thể tải bộ đối chứng'));
+    return res.json();
+  },
+
   async evaluateMorphos(plan: any): Promise<MorphosEvaluationResponse> {
-    const res = await fetch(`${API_BASE}/morphos/evaluate`, {
+    const res = await apiFetch(`${API_BASE}/morphos/evaluate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(plan),
@@ -173,7 +192,7 @@ export const api = {
   },
 
   async getCounterfactual(plan: any): Promise<CounterfactualResult> {
-    const res = await fetch(`${API_BASE}/morphos/counterfactual`, {
+    const res = await apiFetch(`${API_BASE}/morphos/counterfactual`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(plan),
@@ -186,7 +205,7 @@ export const api = {
   },
 
   async getNegotiationMessages(plan: any): Promise<NegotiationMessagesResponse> {
-    const res = await fetch(`${API_BASE}/morphos/negotiation-messages`, {
+    const res = await apiFetch(`${API_BASE}/morphos/negotiation-messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(plan),
@@ -199,7 +218,7 @@ export const api = {
   },
 
   async getStressMatrix(plan: any): Promise<StressMatrixResponse> {
-    const res = await fetch(`${API_BASE}/morphos/stress-matrix`, {
+    const res = await apiFetch(`${API_BASE}/morphos/stress-matrix`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(plan),
@@ -212,7 +231,7 @@ export const api = {
   },
 
   async getOrderOptions(plan: any): Promise<OrderOptionsResponse> {
-    const res = await fetch(`${API_BASE}/morphos/options`, {
+    const res = await apiFetch(`${API_BASE}/morphos/options`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(plan),
@@ -234,7 +253,7 @@ export const api = {
     if (adminToken) {
       headers['X-Admin-Token'] = adminToken;
     }
-    const res = await fetch(`${API_BASE}/ai/configure-key`, {
+    const res = await apiFetch(`${API_BASE}/ai/configure-key`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ api_key: apiKey, model_id: modelId }),
@@ -246,14 +265,88 @@ export const api = {
     return res.json();
   },
 
-  async sendChatMessage(messages: any[], context?: any): Promise<any> {
-    const res = await fetch(`${API_BASE}/chat`, {
+  async sendChatMessage(messages: ChatMessage[], context?: Record<string, unknown>): Promise<ChatResponse> {
+    const res = await apiFetch(`${API_BASE}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages, context }),
     });
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi gửi tin nhắn AI Chatbox');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  // 8. Bối cảnh Doanh Nghiệp (Business Context)
+  async getBusinessContext(): Promise<BusinessContextResponse | null> {
+    const res = await apiFetch(`${API_BASE}/business-context`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lấy bối cảnh doanh nghiệp');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async saveBusinessContext(input: BusinessContextInput): Promise<BusinessContextResponse> {
+    const res = await apiFetch(`${API_BASE}/business-context`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lưu bối cảnh doanh nghiệp');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  // 9. So Sánh Nhà Cung Cấp & Báo Giá Đã Xác Nhận
+  async listConfirmedQuotes(): Promise<ConfirmedQuoteItem[]> {
+    const res = await apiFetch(`${API_BASE}/quotes/confirmed`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lấy danh sách báo giá đã xác nhận');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async compareSuppliers(quoteIds: string[]): Promise<SupplierComparisonResponse> {
+    const res = await apiFetch(`${API_BASE}/compare/suppliers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quote_ids: quoteIds }),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi so sánh nhà cung cấp');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  // 10. Hiệu Quả Kinh Doanh & Số Lượng Nhập Tối Ưu
+  async optimizeSourcing(input: SourcingOptimizationInput): Promise<SourcingOptimizationResponse> {
+    const res = await apiFetch(`${API_BASE}/sourcing/optimize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi tính toán hiệu quả kinh doanh');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  // 11. Sàng lọc ngách từ dữ liệu thực
+  async scoreCustomNiche(input: NicheCandidateInput): Promise<NicheScoreResponse> {
+    const res = await apiFetch(`${API_BASE}/market/niche-custom`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi chấm điểm ngách thị trường');
       throw new Error(msg);
     }
     return res.json();
