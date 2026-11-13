@@ -6,14 +6,20 @@ Trích xuất thông tin báo giá theo từng dòng và kiểm tra tính nhất
 import re
 import json
 import hashlib
+import logging
 from typing import Dict, List, Any, Optional
 
+from backend.ai.gemini_gateway import gateway
+from backend.ai.prompts import QUOTE_EXTRACTION_PROMPT
 from backend.ai.schemas import (
     ExtractedField,
     QuoteCrossCheckResult,
     QuoteExtractionResponse,
+    RawImageQuoteExtraction,
 )
 from backend.config import detect_prompt_injection
+
+logger = logging.getLogger(__name__)
 
 
 def compute_quote_hash(data: Dict[str, Any]) -> str:
@@ -238,6 +244,86 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
             source_snippet=f"{len(schedule)} đợt thanh toán",
         )
 
+    # --- 9. Bổ sung nhận diện văn phong trao đổi tự do (Zalo / Chat / Email) nếu còn thiếu trường ---
+    if "quantity" not in fields:
+        informal_qty = re.search(r"(?:báo\s*)?(\d+)\s*(hộp|cái|chiếc|thùng|bộ|kg|túi)\s+([^,;:\n]+?)(?:\s+giá|\s*,|\s*$)", raw_text, re.IGNORECASE)
+        if informal_qty:
+            q_val = int(informal_qty.group(1))
+            fields["quantity"] = ExtractedField(
+                field_name="quantity",
+                value=q_val,
+                source_snippet=informal_qty.group(0).strip(),
+            )
+            u_val = informal_qty.group(2).strip()
+            fields["unit"] = ExtractedField(
+                field_name="unit",
+                value=u_val,
+                source_snippet=u_val,
+                required=False,
+            )
+            p_val = informal_qty.group(3).strip()
+            if "product_name" not in fields and p_val:
+                fields["product_name"] = ExtractedField(
+                    field_name="product_name",
+                    value=p_val,
+                    source_snippet=p_val,
+                )
+                if "sku" not in fields:
+                    clean_slug = re.sub(r"[^\w\s-]", "", p_val).strip()
+                    sku_slug = re.sub(r"[\s_]+", "-", clean_slug).upper()[:20]
+                    fields["sku"] = ExtractedField(
+                        field_name="sku",
+                        value=f"SKU-{sku_slug}" if sku_slug else "SKU-AUTO",
+                        source_snippet=p_val,
+                    )
+            if "moq" not in fields:
+                fields["moq"] = ExtractedField(
+                    field_name="moq",
+                    value=q_val,
+                    source_snippet=f"MOQ: {q_val:,}",
+                )
+
+    if "base_unit_price_vnd" not in fields:
+        informal_price_k = re.search(r"(?:giá|đơn giá)[:\s]*([\d.,]+)\s*k(?:\s*/\s*([^\s,;]+))?", raw_text, re.IGNORECASE)
+        if informal_price_k:
+            p_num = float(informal_price_k.group(1).replace(",", "."))
+            p_int = int(p_num * 1000)
+            fields["base_unit_price_vnd"] = ExtractedField(
+                field_name="base_unit_price_vnd",
+                value=p_int,
+                source_snippet=informal_price_k.group(0).strip(),
+            )
+
+    if not schedule:
+        dep_match = re.search(r"cọc\s*([\d.,]+)\s*tr(?:iệu)?(?:\s*ngày\s*(\d+))?", raw_text, re.IGNORECASE)
+        if dep_match:
+            d_amt = int(float(dep_match.group(1).replace(",", ".")) * 1_000_000)
+            d_day = int(dep_match.group(2)) if dep_match.group(2) else 0
+            schedule.append({"day": d_day, "amount_vnd": d_amt, "label": "Cọc ngày 0"})
+        
+        rem_match = re.search(r"(?:còn lại|đợt\s*2)\s*([\d.,]+)\s*tr(?:iệu)?.*?(?:sau\s*(\d+)\s*ngày|ngày\s*(\d+))", raw_text, re.IGNORECASE)
+        if rem_match:
+            r_amt = int(float(rem_match.group(1).replace(",", ".")) * 1_000_000)
+            r_day = int(rem_match.group(2) or rem_match.group(3) or 14)
+            schedule.append({"day": r_day, "amount_vnd": r_amt, "label": f"Còn lại (Ngày {r_day})"})
+
+    if schedule and "payment_schedule" not in fields:
+        schedule.sort(key=lambda x: x["day"])
+        fields["payment_schedule"] = ExtractedField(
+            field_name="payment_schedule",
+            value=schedule,
+            source_snippet=f"{len(schedule)} đợt thanh toán",
+        )
+
+    if "quote_valid_until_day" not in fields:
+        # Mặc định thời hạn báo giá 30 ngày nếu phát hiện báo giá hợp lệ
+        if "quantity" in fields and "base_unit_price_vnd" in fields:
+            fields["quote_valid_until_day"] = ExtractedField(
+                field_name="quote_valid_until_day",
+                value=30,
+                source_snippet="Hiệu lực 30 ngày (mặc định)",
+            )
+
     missing = [f for f in REQUIRED_QUOTE_FIELDS if f not in fields]
 
     # Cross-check số học
@@ -261,6 +347,195 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
         cross_check=cross_check,
         clause_risks=clause_risks,
     )
+
+
+def convert_raw_quote_to_fields(
+    extracted_raw: RawImageQuoteExtraction,
+    default_snippet: str = "AI trích xuất",
+) -> Dict[str, ExtractedField]:
+    """
+    Chuyển đổi dữ liệu RawImageQuoteExtraction thành Dict[str, ExtractedField].
+    ĐẢM BẢO BẤT BIẾN: Mọi trường trích xuất luôn có confirmed=False.
+    """
+    fields: Dict[str, ExtractedField] = {}
+    prod_name = str(extracted_raw.product_name or "").strip()
+    if prod_name:
+        fields["product_name"] = ExtractedField(
+            field_name="product_name",
+            value=prod_name,
+            source_snippet=prod_name,
+            confirmed=False,
+        )
+
+    sku = str(extracted_raw.sku or "").strip()
+    if not sku and prod_name:
+        clean_slug = re.sub(r"[^\w\s-]", "", prod_name).strip()
+        sku_slug = re.sub(r"[\s_]+", "-", clean_slug).upper()[:20]
+        sku = f"SKU-{sku_slug}" if sku_slug else "SKU-AUTO"
+    if sku:
+        fields["sku"] = ExtractedField(
+            field_name="sku",
+            value=sku,
+            source_snippet=sku,
+            confirmed=False,
+        )
+
+    qty = extracted_raw.quantity
+    if qty is not None and qty > 0:
+        fields["quantity"] = ExtractedField(
+            field_name="quantity",
+            value=int(qty),
+            source_snippet=f"{qty:,} {extracted_raw.unit or 'hộp'}",
+            confirmed=False,
+        )
+
+    unit = str(extracted_raw.unit or "").strip() or "hộp"
+    fields["unit"] = ExtractedField(
+        field_name="unit",
+        value=unit,
+        source_snippet=unit,
+        confirmed=False,
+        required=False,
+    )
+
+    moq = extracted_raw.moq
+    if moq is None or moq <= 0:
+        moq = qty if (qty and qty > 0) else 100
+    if moq is not None and moq > 0:
+        fields["moq"] = ExtractedField(
+            field_name="moq",
+            value=int(moq),
+            source_snippet=f"MOQ: {moq:,}",
+            confirmed=False,
+        )
+
+    price = extracted_raw.base_unit_price_vnd
+    if price is not None and price > 0:
+        fields["base_unit_price_vnd"] = ExtractedField(
+            field_name="base_unit_price_vnd",
+            value=int(price),
+            source_snippet=f"Đơn giá: {price:,} VND",
+            confirmed=False,
+        )
+
+    valid_day = extracted_raw.quote_valid_until_day
+    if valid_day is None or valid_day <= 0:
+        valid_day = 30
+    fields["quote_valid_until_day"] = ExtractedField(
+        field_name="quote_valid_until_day",
+        value=int(valid_day),
+        source_snippet=f"Hiệu lực: Ngày {valid_day}",
+        confirmed=False,
+    )
+
+    if extracted_raw.spot_total_price_vnd is not None and extracted_raw.spot_total_price_vnd > 0:
+        fields["spot_total_price_vnd"] = ExtractedField(
+            field_name="spot_total_price_vnd",
+            value=int(extracted_raw.spot_total_price_vnd),
+            source_snippet=f"Giá trả ngay: {extracted_raw.spot_total_price_vnd:,} VND",
+            confirmed=False,
+            required=False,
+        )
+
+    if extracted_raw.shipping_fee_vnd is not None and extracted_raw.shipping_fee_vnd >= 0:
+        fields["shipping_fee_vnd"] = ExtractedField(
+            field_name="shipping_fee_vnd",
+            value=int(extracted_raw.shipping_fee_vnd),
+            source_snippet=f"Cước vận chuyển: {extracted_raw.shipping_fee_vnd:,} VND",
+            confirmed=False,
+            required=False,
+        )
+
+    if extracted_raw.tax_vnd is not None and extracted_raw.tax_vnd >= 0:
+        fields["tax_vnd"] = ExtractedField(
+            field_name="tax_vnd",
+            value=int(extracted_raw.tax_vnd),
+            source_snippet=f"Thuế/VAT: {extracted_raw.tax_vnd:,} VND",
+            confirmed=False,
+            required=False,
+        )
+
+    if extracted_raw.other_cost_vnd is not None and extracted_raw.other_cost_vnd >= 0:
+        fields["other_cost_vnd"] = ExtractedField(
+            field_name="other_cost_vnd",
+            value=int(extracted_raw.other_cost_vnd),
+            source_snippet=f"Chi phí khác: {extracted_raw.other_cost_vnd:,} VND",
+            confirmed=False,
+            required=False,
+        )
+
+    schedule_list = []
+    for item in extracted_raw.payment_schedule:
+        if item.amount_vnd > 0:
+            schedule_list.append({
+                "day": int(item.day),
+                "amount_vnd": int(item.amount_vnd),
+                "label": item.label or f"Đợt (Ngày {item.day})",
+            })
+    if schedule_list:
+        schedule_list.sort(key=lambda x: x["day"])
+        fields["payment_schedule"] = ExtractedField(
+            field_name="payment_schedule",
+            value=schedule_list,
+            source_snippet=f"{len(schedule_list)} đợt thanh toán",
+            confirmed=False,
+        )
+
+    # Đảm bảo tuyệt đối bất biến: Tất cả trường confirmed=False
+    for f in fields.values():
+        f.confirmed = False
+
+    return fields
+
+
+def extract_quote_hybrid(raw_text: str, document_name: str = "") -> QuoteExtractionResponse:
+    """
+    Trích xuất báo giá kết hợp 2 bước:
+    - Bước 1: Regex / Rule-based (nhanh, chi phí 0đ).
+    - Bước 2: Nếu thiếu trường bắt buộc (< 5 trường) và Gemini khả dụng, tự động gọi gateway.generate_structured() với QUOTE_EXTRACTION_PROMPT.
+    - Mọi trường trả về đều có confirmed=False.
+    """
+    res = extract_quote_fields_rule_based(raw_text)
+    res.document_name = document_name
+
+    # Đếm số trường bắt buộc đã trích xuất được
+    required_found = len([f for f in REQUIRED_QUOTE_FIELDS if f in res.fields])
+
+    if required_found < 5 and gateway.api_key and gateway.client is not None:
+        try:
+            extracted_raw: RawImageQuoteExtraction = gateway.generate_structured(
+                system_instruction=QUOTE_EXTRACTION_PROMPT,
+                user_prompt=raw_text,
+                response_schema=RawImageQuoteExtraction,
+            )
+            ai_fields = convert_raw_quote_to_fields(extracted_raw, default_snippet="AI trích xuất")
+            for k, field_obj in ai_fields.items():
+                if k not in res.fields or res.fields[k].value is None:
+                    res.fields[k] = field_obj
+
+            res.missing_required_fields = [f for f in REQUIRED_QUOTE_FIELDS if f not in res.fields]
+
+            if "quantity" in res.fields and "base_unit_price_vnd" in res.fields and "payment_schedule" in res.fields:
+                res.cross_check = cross_validate_quote(
+                    quantity=res.fields["quantity"].value,
+                    unit_price_vnd=res.fields["base_unit_price_vnd"].value,
+                    payment_schedule=res.fields["payment_schedule"].value,
+                )
+
+            from backend.engines.clause_risks import evaluate_clause_risks
+            res.clause_risks = evaluate_clause_risks(
+                raw_text=raw_text,
+                fields=res.fields,
+                ai_risk_notes=extracted_raw.ai_risk_notes,
+            )
+        except Exception as exc:
+            logger.warning("Gemini structured quote extraction fallback failed: %s", exc)
+
+    # Đảm bảo tuyệt đối bất biến: Tất cả trường confirmed=False
+    for f in res.fields.values():
+        f.confirmed = False
+
+    return res
 
 
 def cross_validate_quote(

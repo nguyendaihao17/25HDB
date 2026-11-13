@@ -118,6 +118,37 @@ class TestQuoteParser(unittest.TestCase):
         self.assertIsNotNone(latest_extract)
         self.assertEqual(latest_extract.get("actor"), "RULE_PARSER")
 
+    def test_zalo_informal_quote_extraction(self):
+        """Bóc tách câu báo giá tự do kiểu Zalo: 1000 hộp, 65k/cái, cọc 35tr, 30tr sau 14 ngày."""
+        raw_zalo = "bên em báo 1000 hộp carton sóng E giá 65k/cái, cọc 35tr ngày 0, còn lại 30tr trả sau 14 ngày"
+        resp = client.post("/api/quotes/extract", json={"raw_text": raw_zalo, "document_name": "Tin nhắn Zalo xưởng"})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        fields = data["fields"]
+
+        # Kiểm tra các trường cốt lõi
+        self.assertIn("quantity", fields)
+        self.assertEqual(fields["quantity"]["value"], 1000)
+        self.assertIn("base_unit_price_vnd", fields)
+        self.assertEqual(fields["base_unit_price_vnd"]["value"], 65000)
+        self.assertIn("payment_schedule", fields)
+        sched = fields["payment_schedule"]["value"]
+        self.assertEqual(len(sched), 2)
+        self.assertEqual(sched[0]["day"], 0)
+        self.assertEqual(sched[0]["amount_vnd"], 35000000)
+        self.assertEqual(sched[1]["day"], 14)
+        self.assertEqual(sched[1]["amount_vnd"], 30000000)
+
+        # Mọi trường AI trích xuất BẮT BUỘC có confirmed=False
+        for f_name, f_obj in fields.items():
+            self.assertFalse(f_obj["confirmed"], f"Trường {f_name} phải có confirmed=False")
+
+        # Kiểm tra chéo số học: 1000 x 65k = 65tr; cọc 35tr + 30tr = 65tr
+        cross = data.get("cross_check")
+        self.assertIsNotNone(cross)
+        self.assertTrue(cross["is_consistent"])
+        self.assertEqual(cross["discrepancy_vnd"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

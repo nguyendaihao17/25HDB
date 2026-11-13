@@ -289,6 +289,43 @@ class GeminiProductionGateway:
             raise ValueError("Gemini trả về phản hồi rỗng hoặc bị chặn (resp.text is None).")
         return response_schema.model_validate_json(resp.text)
 
+    def generate_multimodal_text(
+        self,
+        media_bytes: bytes,
+        mime_type: str,
+        prompt: str = "Hãy trích xuất toàn bộ văn bản và nội dung bảng biểu từ tài liệu này một cách chính xác, giữ nguyên cấu trúc.",
+        system_instruction: Optional[str] = "Bạn là trợ lý AI chuyên nhận dạng văn bản (OCR) và trích xuất nội dung từ hình ảnh và tài liệu scan.",
+        temperature: float = 0.0,
+    ) -> str:
+        """Trích xuất văn bản từ hình ảnh hoặc PDF scan qua Gemini Multimodal kèm retry."""
+        if not self._client:
+            raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
+
+        media_part = types.Part.from_bytes(data=media_bytes, mime_type=mime_type)
+        contents = [media_part, prompt]
+        config = types.GenerateContentConfig(temperature=temperature)
+        if system_instruction:
+            config.system_instruction = system_instruction
+
+        def _call_multimodal_text(model_name: str):
+            return self._client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=config,
+            )
+
+        try:
+            resp = _execute_with_retry(lambda: _call_multimodal_text(self.model_id))
+        except Exception as exc:
+            if _is_not_found_error(exc):
+                fallback_model = SHUTDOWN_OR_DEPRECATED_MODELS.get(self.model_id, "gemini-3.5-flash-lite")
+                if fallback_model == self.model_id:
+                    fallback_model = "gemini-3.5-flash-lite"
+                resp = _execute_with_retry(lambda: _call_multimodal_text(fallback_model))
+            else:
+                raise
+        return redact_api_key(resp.text or "")
+
     def generate_text(
         self,
         prompt: str,

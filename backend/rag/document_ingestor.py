@@ -68,15 +68,58 @@ def parse_file(filename: str, content_bytes: bytes) -> Tuple[List[Dict[str, Any]
             pages.append({"page": idx + 1, "text": page_text})
 
         if total_chars == 0:
-            disclaimer = (
-                "CẢNH BÁO: PDF không chứa lớp ký tự số hóa (có thể là PDF scan/ảnh). "
-                "Vui lòng sử dụng PDF có lớp chữ."
-            )
+            if gateway.api_key and gateway.client is not None:
+                try:
+                    ocr_text = gateway.generate_multimodal_text(
+                        media_bytes=content_bytes,
+                        mime_type="application/pdf",
+                        prompt="Hãy trích xuất toàn bộ nội dung văn bản, bảng biểu và số liệu từ tệp PDF scan này một cách chính xác, giữ nguyên cấu trúc.",
+                    )
+                    if ocr_text and ocr_text.strip():
+                        pages = [{"page": 1, "text": ocr_text.strip()}]
+                        disclaimer = f"Trích xuất văn bản từ PDF scan ({len(reader.pages)} trang) qua Gemini Multimodal OCR."
+                    else:
+                        disclaimer = (
+                            "CẢNH BÁO: PDF không chứa lớp ký tự số hóa và Gemini OCR không nhận dạng được văn bản."
+                        )
+                except Exception as e:
+                    logger.warning("Gemini OCR for PDF scan failed: %s", e)
+                    disclaimer = (
+                        f"CẢNH BÁO: PDF scan không có lớp chữ số hóa. Lỗi OCR: {e}"
+                    )
+            else:
+                disclaimer = (
+                    "CẢNH BÁO: PDF không chứa lớp ký tự số hóa (có thể là PDF scan/ảnh). "
+                    "Vui lòng sử dụng PDF có lớp chữ hoặc cấu hình Gemini API để OCR."
+                )
         else:
             disclaimer = f"Trích xuất chữ từ {len(reader.pages)} trang PDF."
+
+    elif ext in (".png", ".jpg", ".jpeg"):
+        mime = "image/png" if ext == ".png" else "image/jpeg"
+        if gateway.api_key and gateway.client is not None:
+            try:
+                ocr_text = gateway.generate_multimodal_text(
+                    media_bytes=content_bytes,
+                    mime_type=mime,
+                    prompt="Hãy trích xuất toàn bộ nội dung văn bản, bảng biểu và số liệu từ hình ảnh này một cách chính xác, giữ nguyên cấu trúc.",
+                )
+                if ocr_text and ocr_text.strip():
+                    pages.append({"page": 1, "text": ocr_text.strip()})
+                    disclaimer = f"Trích xuất văn bản từ ảnh {ext.upper()} qua Gemini Multimodal OCR."
+                else:
+                    pages.append({"page": 1, "text": ""})
+                    disclaimer = f"Không tìm thấy văn bản trong ảnh {ext.upper()}."
+            except Exception as e:
+                logger.warning("Gemini OCR for image %s failed: %s", filename, e)
+                pages.append({"page": 1, "text": ""})
+                disclaimer = f"Lỗi OCR nhận dạng ảnh qua Gemini: {e}"
+        else:
+            pages.append({"page": 1, "text": ""})
+            disclaimer = f"CẢNH BÁO: Chưa cấu hình Gemini API để OCR ảnh {ext.upper()}."
     else:
         raise ValueError(
-            f"Định dạng '{ext}' chưa được hỗ trợ. Chỉ nhận: .txt, .md, .csv, .xlsx, .pdf"
+            f"Định dạng '{ext}' chưa được hỗ trợ. Chỉ nhận: .txt, .md, .csv, .xlsx, .pdf, .png, .jpg, .jpeg"
         )
 
     return pages, disclaimer

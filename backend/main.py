@@ -79,6 +79,8 @@ from backend.engines.market_screener_a import score_niche_candidate
 from backend.engines.benchmark_cases import benchmark_cases
 from backend.engines.quote_validator import (
     extract_quote_fields_rule_based,
+    extract_quote_hybrid,
+    convert_raw_quote_to_fields,
     cross_validate_quote,
     compute_quote_hash,
     REQUIRED_QUOTE_FIELDS,
@@ -409,17 +411,25 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
 
     latest_msg = req.messages[-1].content
 
-    # 3. Làm sạch và whitelist context từ client (giới hạn độ dài, enum status)
+    # 3. Làm sạch và whitelist context từ client (giới hạn độ dài, enum status, timeline)
     clean_context = {}
     if req.context:
-        allowed_keys = {"sku", "product_name", "quote_id", "status", "current_step"}
+        allowed_keys = {
+            "sku", "product_name", "quote_id", "status", "current_step",
+            "cashflow_timeline", "negative_milestones", "counterfactual_adjustments"
+        }
         valid_statuses = {"DATA_INCOMPLETE", "CONDITIONAL", "REJECTED", "NOT_EVALUATED"}
         for k, v in req.context.items():
             if k in allowed_keys and v is not None:
-                val_str = str(v).strip()[:100]
-                if k == "status" and val_str not in valid_statuses:
-                    continue
-                clean_context[k] = val_str
+                if k == "status":
+                    val_str = str(v).strip()[:100]
+                    if val_str in valid_statuses:
+                        clean_context[k] = val_str
+                elif k in ("cashflow_timeline", "negative_milestones", "counterfactual_adjustments"):
+                    if isinstance(v, list):
+                        clean_context[k] = v[:20]
+                else:
+                    clean_context[k] = str(v).strip()[:100]
 
     snapshot = None
     if clean_context.get("quote_id"):
@@ -494,11 +504,120 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
     if snapshot:
         context_blocks.append(
             f"<du_lieu_morphos_da_xac_nhan>\n"
-            f"Mã báo giá: {clean_context['quote_id']}\n"
+            f"Mã báo giá: {clean_context.get('quote_id', '')}\n"
             f"Hash toàn vẹn: {snapshot['content_hash']}\n"
             f"Dữ liệu: {snapshot['confirmed_payload_json'][:500]}\n"
             "</du_lieu_morphos_da_xac_nhan>"
         )
+
+    # 5. Dòng tiền & Đòn bẩy phản thực MORPHOS (từ context client hoặc tự động sinh từ snapshot)
+    cf_timeline = clean_context.get("cashflow_timeline")
+    neg_milestones = clean_context.get("negative_milestones")
+    cf_adjustments = clean_context.get("counterfactual_adjustments")
+
+    if not cf_timeline and snapshot:
+        try:
+            q_data = json.loads(snapshot.get("confirmed_payload_json", "{}"))
+            inflows_raw = (biz_ctx.get("expected_inflows") or []) if biz_ctx else []
+            parsed_inflows = []
+            for i in inflows_raw:
+                if isinstance(i, dict):
+                    parsed_inflows.append((int(i.get("day", 0)), int(i.get("amount_vnd", 0)), str(i.get("description", "Thu tiền")), bool(i.get("is_realized", True))))
+                elif isinstance(i, (list, tuple)) and len(i) >= 2:
+                    parsed_inflows.append((int(i[0]), int(i[1]), "Thu tiền", True))
+
+            sched_raw = q_data.get("payment_schedule") or []
+            parsed_sched = []
+            for s in sched_raw:
+                if isinstance(s, dict):
+                    parsed_sched.append((int(s.get("day", 0)), int(s.get("amount_vnd", 0)), str(s.get("label", "Thanh toán"))))
+                elif isinstance(s, (list, tuple)) and len(s) >= 2:
+                    lbl = str(s[2]) if len(s) > 2 else "Thanh toán"
+                    parsed_sched.append((int(s[0]), int(s[1]), lbl))
+
+            plan = MorphosInput(
+                sku=str(q_data.get("sku") or "SKU-TARGET"),
+                product_name=str(q_data.get("product_name") or "Sản phẩm"),
+                quantity=int(q_data.get("quantity") or 0),
+                unit=str(q_data.get("unit") or "hộp"),
+                moq=int(q_data.get("moq") or 0),
+                base_unit_price_vnd=int(q_data.get("base_unit_price_vnd") or 0),
+                shipping_fee_vnd=int(q_data.get("shipping_fee_vnd") or 0) if q_data.get("shipping_fee_vnd") is not None else None,
+                tax_vnd=int(q_data.get("tax_vnd") or 0) if q_data.get("tax_vnd") is not None else None,
+                other_cost_vnd=int(q_data.get("other_fees_vnd") or q_data.get("other_cost_vnd") or 0) if (q_data.get("other_fees_vnd") is not None or q_data.get("other_cost_vnd") is not None) else None,
+                quote_valid_until_day=int(q_data.get("quote_valid_until_day") or 30),
+                initial_cash_vnd=int(biz_ctx.get("initial_cash_vnd") or 50000000) if biz_ctx else 50000000,
+                min_reserve_vnd=int(biz_ctx.get("min_reserve_vnd") or 10000000) if biz_ctx else 10000000,
+                payment_schedule=parsed_sched,
+                expected_inflows=parsed_inflows,
+                all_required_fields_confirmed=True,
+            )
+            eval_res = evaluate_morphos_plan(plan)
+            cf_timeline = eval_res.get("cashflow_timeline")
+            neg_milestones = eval_res.get("negative_milestones")
+            if neg_milestones:
+                cf_res = compute_counterfactual_adjustments(plan, neg_milestones)
+                cf_adjustments = cf_res.get("adjustments")
+        except Exception as exc:
+            logger.warning(f"Tự động tính MORPHOS cho Chatbox context thất bại: {exc}")
+
+    morphos_block_lines = []
+    if cf_timeline:
+        morphos_block_lines.append("**Dòng tiền thực tế (Cashflow Timeline):**")
+        for step in cf_timeline[:8]:
+            if isinstance(step, dict):
+                d = step.get("day", 0)
+                phase = step.get("phase", "")
+                desc = step.get("description", "")
+                delta = step.get("delta_vnd", 0)
+                bal = step.get("balance_after_vnd", 0)
+                def_flag = " ⚠️ [THÂM HỤT]" if step.get("is_deficit") else ""
+                morphos_block_lines.append(f"- Ngày {d} ({phase}): {desc} ({delta:+,} VND) -> Số dư sau bước: {bal:,} VND{def_flag}")
+
+    if neg_milestones:
+        morphos_block_lines.append("\n**Các mốc thâm hụt tiền mặt dự trữ (Negative Milestones):**")
+        for m in neg_milestones:
+            if isinstance(m, dict):
+                d = m.get("day", 0)
+                desc = m.get("description", "")
+                bal = m.get("balance_after_vnd", 0)
+                morphos_block_lines.append(f"- Ngày {d} ({desc}): Số dư giảm xuống {bal:,} VND (dưới ngưỡng dự trữ an toàn)")
+
+    if cf_adjustments:
+        morphos_block_lines.append("\n**Phương án điều chỉnh 4 đòn bẩy phản thực (Counterfactual Levers):**")
+        for adj in cf_adjustments:
+            if isinstance(adj, dict):
+                lev = adj.get("lever", "")
+                desc = adj.get("description", "")
+                action_plan = adj.get("action_plan", "")
+                morphos_block_lines.append(f"- Đòn bẩy {lev}: {desc} -> Hành động: {action_plan}")
+
+    if morphos_block_lines:
+        context_blocks.append(
+            "<dong_tien_va_rui_ro_morphos>\n"
+            + "\n".join(morphos_block_lines)
+            + "\n</dong_tien_va_rui_ro_morphos>"
+        )
+
+    # 6. Tự động tra cứu Top-3 Tri thức thị trường (Hybrid Search RAG từ vietbiz.db)
+    try:
+        rag_chunks = hybrid_search(workspace_id=workspace, query=latest_msg, top_k=3)
+        if rag_chunks:
+            rag_lines = []
+            for idx, ch in enumerate(rag_chunks, 1):
+                ref_id = f"REF-{idx}"
+                snippet = (ch.get("content") or "").strip()[:300]
+                topic = ch.get("topic") or "Thị trường"
+                metric = ch.get("metric") or "Chỉ số"
+                source = ch.get("filename") or "vietbiz.db"
+                rag_lines.append(f"[{ref_id}] ({topic} - {metric} | Nguồn: {source}): {snippet}")
+            context_blocks.append(
+                "<tri_thuc_thi_truong_rag>\n"
+                + "\n".join(rag_lines)
+                + "\n</tri_thuc_thi_truong_rag>"
+            )
+    except Exception as exc:
+        logger.warning(f"Hybrid search cho Chatbox thất bại: {exc}")
 
     extra_user_context = "\n\n" + "\n\n".join(context_blocks) if context_blocks else ""
 
@@ -764,13 +883,12 @@ def _build_deterministic_synthesis(query: str, citations: List[EvidenceCitation]
 @workspace_api.post("/quotes/extract", response_model=QuoteExtractionResponse)
 def extract_quote(request: QuoteExtractionRequest, workspace: str = Depends(current_workspace)):
     """
-    Trích xuất các trường từ báo giá (rule-based + regex).
+    Trích xuất các trường từ báo giá (rule-based regex + AI fallback khi thiếu trường).
     Bao gồm kiểm tra chéo QuoteCrossValidator giữa tiền hàng và lịch thanh toán.
     Mọi trường trích xuất đều có confirmed=False.
     """
     check_workspace(workspace, request.workspace_id)
-    result = extract_quote_fields_rule_based(request.raw_text)
-    result.document_name = request.document_name
+    result = extract_quote_hybrid(request.raw_text, document_name=request.document_name)
     db.log_audit_event(
         actor="RULE_PARSER",
         action_type="EXTRACT_QUOTE_FIELDS",

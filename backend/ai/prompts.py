@@ -86,3 +86,27 @@ Khi người dùng yêu cầu vẽ biểu đồ (ví dụ: "vẽ biểu đồ so
 ```
 LƯU Ý: Chỉ xuất ChartSpec khi có số liệu cụ thể từ ngữ cảnh; tuyệt đối không bịa số.
 """
+
+QUOTE_EXTRACTION_PROMPT = """Bạn là chuyên gia phân tích và bóc tách dữ liệu báo giá kinh doanh thương mại điện tử tại Việt Nam.
+Nhiệm vụ: Bóc tách chính xác các trường thông tin báo giá từ văn bản trao đổi tự do (tin nhắn Zalo, email, tin nhắn sàn TMĐT, ghi chú):
+1. Nhận diện các đơn vị tiền tệ viết tắt / tiếng lóng:
+   - "k", "nghìn", "cành", "lít" -> nhân 1.000 (ví dụ: "65k/cái" -> 65000 VND).
+   - "tr", "triệu", "củ" -> nhân 1.000.000 (ví dụ: "35tr" -> 35000000 VND, "30tr" -> 30000000 VND).
+2. Tách thông tin sản phẩm:
+   - product_name: Tên sản phẩm rõ ràng (ví dụ: "hộp carton sóng E").
+   - sku: Mã SKU nếu có hoặc tạo mã ngắn gọn từ tên sản phẩm (ví dụ: "BOX-CARTON-E").
+   - quantity: Số lượng đặt bằng số nguyên (ví dụ: 1000).
+   - unit: Đơn vị tính ("hộp", "cái", "thùng").
+   - moq: Số lượng tối thiểu (nếu không nói rõ, mặc định bằng quantity).
+   - base_unit_price_vnd: Đơn giá 1 sản phẩm bằng số nguyên VND (ví dụ: 65000).
+   - quote_valid_until_day: Hạn hiệu lực báo giá theo số ngày tính từ ngày 0 (mặc định 30 nếu không nói rõ).
+3. Tách lịch thanh toán (payment_schedule):
+   - day: Ngày thanh toán (0 là ngày đặt cọc/ngày nhận báo giá, các ngày tiếp theo tính từ ngày 0).
+   - amount_vnd: Số tiền nguyên đồng VND của đợt thanh toán (ví dụ: 35000000, 30000000).
+   - label: Nhãn mô tả đợt thanh toán (ví dụ: "Cọc ngày 0", "Còn lại trả sau 14 ngày").
+   - Nếu có tỷ lệ % (ví dụ: cọc 50%), quy đổi ra số tiền nguyên đồng VND = quantity * base_unit_price_vnd * %.
+4. Các chi phí phát sinh nếu có: shipping_fee_vnd, tax_vnd, other_cost_vnd.
+5. Cảnh báo rủi ro (ai_risk_notes) nếu phát hiện điều khoản bất lợi.
+LƯU Ý QUAN TRỌNG: Mọi số tiền quy về số nguyên VND (int). Tuyệt đối không tự bịa đặt số liệu không có căn cứ trong văn bản.
+"""
+

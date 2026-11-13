@@ -10,6 +10,7 @@ tests/test_rag.py — Kiểm thử các yêu cầu của Phase 3 (RAG - B7, B8):
 8. Lọc bỏ các trích dẫn [REF-x] bịa đặt không có trong tập ngữ cảnh.
 """
 
+import io
 import sys
 import json
 import subprocess
@@ -125,6 +126,40 @@ class TestRAGPhase3(unittest.TestCase):
         self.assertNotIn("[REF-99]", sanitized)
         self.assertIn("CẢNH BÁO: NGUỒN REF-99", sanitized)
         self.assertIn("CẢNH BÁO: NGUỒN REF-xyz", sanitized)
+
+    def test_multimodal_ocr_image_and_scanned_pdf(self):
+        """Kiểm thử OCR ảnh (.png, .jpg) và PDF scan (total_chars == 0) qua Gemini Vision."""
+        from unittest.mock import patch, MagicMock
+        from backend.ai.gemini_gateway import gateway
+
+        # 1. Test ảnh PNG
+        fake_ocr_text = "Hợp đồng nguyên tắc cung ứng bao bì carton sóng E số lượng 5000 chiếc."
+        with patch.object(gateway, "generate_multimodal_text", return_value=fake_ocr_text) as mock_ocr, \
+             patch.object(gateway, "api_key", "fake-key"), \
+             patch.object(gateway, "_client", MagicMock()):
+
+            pages_png, disclaimer_png = parse_file("bao_gia.png", b"\x89PNG\r\n\x1a\nfakeimagebytes")
+            self.assertEqual(len(pages_png), 1)
+            self.assertIn("Hợp đồng nguyên tắc", pages_png[0]["text"])
+            self.assertIn("Gemini Multimodal OCR", disclaimer_png)
+            self.assertTrue(mock_ocr.called)
+
+        # 2. Test PDF scan (extract_text trả về rỗng)
+        with patch.object(gateway, "generate_multimodal_text", return_value=fake_ocr_text) as mock_ocr_pdf, \
+             patch.object(gateway, "api_key", "fake-key"), \
+             patch.object(gateway, "_client", MagicMock()):
+
+            from pypdf import PdfWriter
+            writer = PdfWriter()
+            writer.add_blank_page(width=100, height=100)
+            buf = io.BytesIO()
+            writer.write(buf)
+            blank_pdf_bytes = buf.getvalue()
+
+            pages_pdf, disclaimer_pdf = parse_file("scan_doc.pdf", blank_pdf_bytes)
+            self.assertEqual(len(pages_pdf), 1)
+            self.assertIn("Hợp đồng nguyên tắc", pages_pdf[0]["text"])
+            self.assertIn("Gemini Multimodal OCR", disclaimer_pdf)
 
 
 if __name__ == "__main__":

@@ -276,6 +276,54 @@ class TestChatAndConfig(unittest.TestCase):
             self.assertIn("50,000,000 VND", last_user_msg)
             self.assertIn("15,000,000 VND", last_user_msg)
 
+    def test_chat_injects_cashflow_timeline_and_rag_chunks(self):
+        """Chatbox tự động nhúng cashflow_timeline, negative_milestones, counterfactual_adjustments và RAG chunks vào prompt."""
+        from unittest.mock import patch, MagicMock
+
+        fake_client = MagicMock()
+        with patch.object(gateway, "_client", fake_client), \
+             patch.object(gateway, "api_key", "AIzaTestFakeKeyForChat"), \
+             patch.object(gateway, "generate_chat_text", return_value="Phân tích dòng tiền của bạn hoàn tất.") as mock_chat:
+
+            payload = {
+                "messages": [
+                    {"role": "user", "content": "Bao bì hộp carton sóng E có bị âm vốn không?"}
+                ],
+                "context": {
+                    "sku": "BOX-CARTON-E",
+                    "product_name": "Hộp carton sóng E",
+                    "status": "REJECTED",
+                    "cashflow_timeline": [
+                        {"day": 0, "phase": "OUTFLOW_FIRST", "description": "Cọc 50%", "delta_vnd": -35000000, "balance_after_vnd": 5000000, "is_deficit": False},
+                        {"day": 14, "phase": "OUTFLOW_FIRST", "description": "Còn lại", "delta_vnd": -30000000, "balance_after_vnd": -25000000, "is_deficit": True},
+                    ],
+                    "negative_milestones": [
+                        {"day": 14, "description": "Còn lại", "balance_after_vnd": -25000000}
+                    ],
+                    "counterfactual_adjustments": [
+                        {"lever": "GIAN_TIEN_DO", "description": "Kéo dài hạn thanh toán thêm 7 ngày", "action_plan": "Đàm phán lùi thanh toán"}
+                    ]
+                }
+            }
+            res = client.post("/api/chat", json=payload)
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(mock_chat.called)
+
+            call_kwargs = mock_chat.call_args[1]
+            last_user_msg = call_kwargs["messages"][-1]["content"]
+
+            # 1. Xác minh khối dòng tiền và mốc thâm hụt
+            self.assertIn("<dong_tien_va_rui_ro_morphos>", last_user_msg)
+            self.assertIn("Cashflow Timeline", last_user_msg)
+            self.assertIn("Negative Milestones", last_user_msg)
+            self.assertIn("Counterfactual Levers", last_user_msg)
+            self.assertIn("-35,000,000 VND", last_user_msg)
+            self.assertIn("-25,000,000 VND", last_user_msg)
+
+            # 2. Xác minh khối RAG từ vietbiz.db
+            self.assertIn("<tri_thuc_thi_truong_rag>", last_user_msg)
+            self.assertIn("[REF-1]", last_user_msg)
+
     def test_chat_chart_spec_extraction_from_gemini_json_block(self):
         """Phản hồi từ Gemini live chứa khối ChartSpec JSON được trích xuất thành đối tượng riêng biệt."""
         from unittest.mock import patch, MagicMock
