@@ -66,3 +66,22 @@ def isolate_test_database():
         shutil.rmtree(temp_dir, ignore_errors=True)
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+def configure_test_access(monkeypatch):
+    from tests.api_client import TEST_ADMIN_TOKEN
+
+    monkeypatch.setenv("ADMIN_TOKEN", TEST_ADMIN_TOKEN)
+
+
+@pytest.fixture(autouse=True)
+def mock_gemini_gateway_by_default():
+    """Mặc định mock gateway._client = None để không gọi Gemini thật trong pytest."""
+    from backend.ai.gemini_gateway import gateway
+
+    original_client = gateway._client
+    gateway._client = None
+    yield
+    gateway._client = original_client
+
