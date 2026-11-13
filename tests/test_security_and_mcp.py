@@ -27,14 +27,13 @@ class TestSecurityAndMCP(unittest.TestCase):
         self.assertIn("[REDACTED_API_KEY]", masked)
 
     def test_model_id_blocking_and_mapping(self):
-        """Chặn gemini-2.0-flash và ánh xạ sang gemini-2.5-flash-lite."""
-        self.assertEqual(resolve_safe_model_id("gemini-2.0-flash"), "gemini-2.5-flash-lite")
-        self.assertEqual(resolve_safe_model_id("gemini-2.0-flash-001"), "gemini-2.5-flash-lite")
-        self.assertEqual(resolve_safe_model_id("gemini-2.0-flash-lite"), "gemini-2.5-flash-lite")
+        """Chặn gemini-2.0-flash/2.5-flash và ánh xạ sang gemini-3.5-flash-lite."""
+        self.assertEqual(resolve_safe_model_id("gemini-2.0-flash"), "gemini-3.5-flash-lite")
+        self.assertEqual(resolve_safe_model_id("gemini-2.0-flash-001"), "gemini-3.5-flash-lite")
+        self.assertEqual(resolve_safe_model_id("gemini-2.0-flash-lite"), "gemini-3.5-flash-lite")
         self.assertEqual(resolve_safe_model_id("gemini-2.5-flash"), "gemini-3.5-flash-lite")
-        # Model hợp lệ được giữ nguyên
-        self.assertEqual(resolve_safe_model_id("gemini-2.5-flash-lite"), "gemini-2.5-flash-lite")
-        self.assertEqual(resolve_safe_model_id(""), "gemini-2.5-flash-lite")
+        self.assertEqual(resolve_safe_model_id("gemini-2.5-flash-lite"), "gemini-3.5-flash-lite")
+        self.assertEqual(resolve_safe_model_id(""), "gemini-3.5-flash-lite")
 
     def test_prompt_injection_detection(self):
         """Phát hiện các mẫu can thiệp lệnh nguy hiểm."""

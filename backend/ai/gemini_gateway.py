@@ -1,10 +1,11 @@
 import os
 import re
 import time
+import random
 import hashlib
 from collections import OrderedDict
 import numpy as np
-from typing import List, Dict, Any, Optional, Type, Tuple
+from typing import List, Dict, Any, Optional, Type, Tuple, Callable
 from pydantic import BaseModel, Field
 from google import genai
 from google.genai import types, errors
@@ -13,6 +14,7 @@ from dotenv import load_dotenv
 from backend.config import (
     DEFAULT_GENERATION_MODEL,
     DEFAULT_EMBEDDING_MODEL,
+    SHUTDOWN_OR_DEPRECATED_MODELS,
     resolve_safe_model_id,
     redact_api_key,
 )
@@ -27,6 +29,35 @@ def _is_not_found_error(exc: Exception) -> bool:
     if getattr(exc, "code", None) == 404 or getattr(exc, "status_code", None) == 404:
         return True
     return False
+
+
+def _is_transient_error(exc: Exception) -> bool:
+    """Kiểm tra lỗi Rate Limit (429) hoặc Service Unavailable / Server Error (503)."""
+    code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    if code in (429, 503):
+        return True
+    err_str = str(exc).lower()
+    if any(k in err_str for k in ["429", "rate limit", "quota", "resource_exhausted", "resourceexhausted", "503", "unavailable"]):
+        return True
+    return False
+
+
+def _execute_with_retry(fn: Callable[..., Any], max_retries: int = 3) -> Any:
+    """
+    Thực thi hàm gọi Gemini với cơ chế Retry + Exponential Backoff.
+    Tối đa 3 lần thử lại, chờ 1s -> 2s -> 4s kèm jitter (0.1s - 0.5s) riêng cho lỗi HTTP 429 và 503.
+    """
+    delays = [1.0, 2.0, 4.0]
+    for attempt in range(max_retries + 1):
+        try:
+            return fn()
+        except Exception as exc:
+            if attempt < max_retries and _is_transient_error(exc):
+                base_delay = delays[attempt] if attempt < len(delays) else delays[-1]
+                jitter = random.uniform(0.1, 0.5)
+                time.sleep(base_delay + jitter)
+                continue
+            raise
 
 
 class GeminiProductionGateway:
@@ -85,7 +116,7 @@ class GeminiProductionGateway:
                 "message_vi": "Đã cấu hình khóa API trên Backend nhưng chưa kiểm tra kết nối thực tế.",
             }
         try:
-            model_meta = self._client.models.get(model=self.model_id)
+            model_meta = _execute_with_retry(lambda: self._client.models.get(model=self.model_id))
             return {
                 "state": "CONNECTION_VERIFIED",
                 "ready": True,
@@ -105,13 +136,16 @@ class GeminiProductionGateway:
         """Sinh vector nhúng thật bằng `gemini-embedding-001` (768 chiều, chuẩn hóa L2)."""
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
-        resp = self._client.models.embed_content(
-            model=self.embedding_model_id,
-            contents=texts,
-            config=types.EmbedContentConfig(
-                task_type=task_type,
-                output_dimensionality=768,
-            ),
+        
+        resp = _execute_with_retry(
+            lambda: self._client.models.embed_content(
+                model=self.embedding_model_id,
+                contents=texts,
+                config=types.EmbedContentConfig(
+                    task_type=task_type,
+                    output_dimensionality=768,
+                ),
+            )
         )
         vectors: List[List[float]] = []
         for emb in resp.embeddings:
@@ -140,7 +174,7 @@ class GeminiProductionGateway:
         system_instruction: str,
         temperature: float = 0.4,
     ) -> str:
-        """Sinh hội thoại đa lượt (multi-turn chat) với Gemini."""
+        """Sinh hội thoại đa lượt (multi-turn chat) với Gemini kèm retry và fallback."""
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
         
@@ -154,25 +188,24 @@ class GeminiProductionGateway:
                 )
             )
 
-        try:
-            resp = self._client.models.generate_content(
-                model=self.model_id,
+        def _call_generate(model_name: str):
+            return self._client.models.generate_content(
+                model=model_name,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
                     temperature=temperature,
                 ),
             )
+
+        try:
+            resp = _execute_with_retry(lambda: _call_generate(self.model_id))
         except Exception as exc:
             if _is_not_found_error(exc):
-                resp = self._client.models.generate_content(
-                    model="gemini-3.5-flash-lite",
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        temperature=temperature,
-                    ),
-                )
+                fallback_model = SHUTDOWN_OR_DEPRECATED_MODELS.get(self.model_id, "gemini-3.5-flash-lite")
+                if fallback_model == self.model_id:
+                    fallback_model = "gemini-3.5-flash-lite"
+                resp = _execute_with_retry(lambda: _call_generate(fallback_model))
             else:
                 raise
         return redact_api_key(resp.text or "")
@@ -184,12 +217,13 @@ class GeminiProductionGateway:
         response_schema: Type[BaseModel],
         temperature: float = 0.0,
     ) -> BaseModel:
-        """Gọi Gemini với Structured Outputs ép kiểu chặt chẽ theo Pydantic Schema."""
+        """Gọi Gemini với Structured Outputs ép kiểu chặt chẽ theo Pydantic Schema kèm retry."""
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
-        try:
-            resp = self._client.models.generate_content(
-                model=self.model_id,
+
+        def _call_generate_structured(model_name: str):
+            return self._client.models.generate_content(
+                model=model_name,
                 contents=user_prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
@@ -198,18 +232,15 @@ class GeminiProductionGateway:
                     temperature=temperature,
                 ),
             )
+
+        try:
+            resp = _execute_with_retry(lambda: _call_generate_structured(self.model_id))
         except Exception as exc:
             if _is_not_found_error(exc):
-                resp = self._client.models.generate_content(
-                    model="gemini-3.5-flash-lite",
-                    contents=user_prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                        temperature=temperature,
-                    ),
-                )
+                fallback_model = SHUTDOWN_OR_DEPRECATED_MODELS.get(self.model_id, "gemini-3.5-flash-lite")
+                if fallback_model == self.model_id:
+                    fallback_model = "gemini-3.5-flash-lite"
+                resp = _execute_with_retry(lambda: _call_generate_structured(fallback_model))
             else:
                 raise
         if not resp or resp.text is None:
@@ -225,16 +256,16 @@ class GeminiProductionGateway:
         response_schema: Type[BaseModel],
         temperature: float = 0.0,
     ) -> BaseModel:
-        """Gọi Gemini Multimodal Structured Outputs với ảnh (bytes) và schema Pydantic."""
+        """Gọi Gemini Multimodal Structured Outputs với ảnh (bytes) và schema Pydantic kèm retry."""
         if not self._client:
             raise RuntimeError("GEMINI_API_KEY chưa được cấu hình trên Backend.")
         
         image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
         contents = [image_part, user_prompt]
         
-        try:
-            resp = self._client.models.generate_content(
-                model=self.model_id,
+        def _call_multimodal(model_name: str):
+            return self._client.models.generate_content(
+                model=model_name,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=system_instruction,
@@ -243,18 +274,15 @@ class GeminiProductionGateway:
                     temperature=temperature,
                 ),
             )
+
+        try:
+            resp = _execute_with_retry(lambda: _call_multimodal(self.model_id))
         except Exception as exc:
             if _is_not_found_error(exc):
-                resp = self._client.models.generate_content(
-                    model="gemini-3.5-flash-lite",
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                        temperature=temperature,
-                    ),
-                )
+                fallback_model = SHUTDOWN_OR_DEPRECATED_MODELS.get(self.model_id, "gemini-3.5-flash-lite")
+                if fallback_model == self.model_id:
+                    fallback_model = "gemini-3.5-flash-lite"
+                resp = _execute_with_retry(lambda: _call_multimodal(fallback_model))
             else:
                 raise
         if not resp or resp.text is None:
@@ -267,7 +295,7 @@ class GeminiProductionGateway:
         system_instruction: Optional[str] = None,
         temperature: float = 0.2,
     ) -> str:
-        """Sinh văn bản đơn lượt qua Gemini client chính thức (an toàn, che mờ key, LRU/TTL cache)."""
+        """Sinh văn bản đơn lượt qua Gemini client chính thức (an toàn, che mờ key, LRU/TTL cache kèm retry)."""
         cache_key = None
         if temperature <= 0.2:
             cache_raw = f"{self.model_id}:{system_instruction or ''}:{prompt}".encode("utf-8")
@@ -283,19 +311,22 @@ class GeminiProductionGateway:
         )
         if system_instruction:
             config.system_instruction = system_instruction
-        try:
-            resp = self._client.models.generate_content(
-                model=self.model_id,
+
+        def _call_generate_text(model_name: str):
+            return self._client.models.generate_content(
+                model=model_name,
                 contents=prompt,
                 config=config,
             )
+
+        try:
+            resp = _execute_with_retry(lambda: _call_generate_text(self.model_id))
         except Exception as exc:
             if _is_not_found_error(exc):
-                resp = self._client.models.generate_content(
-                    model="gemini-3.5-flash-lite",
-                    contents=prompt,
-                    config=config,
-                )
+                fallback_model = SHUTDOWN_OR_DEPRECATED_MODELS.get(self.model_id, "gemini-3.5-flash-lite")
+                if fallback_model == self.model_id:
+                    fallback_model = "gemini-3.5-flash-lite"
+                resp = _execute_with_retry(lambda: _call_generate_text(fallback_model))
             else:
                 raise
         result_text = redact_api_key(resp.text or "")

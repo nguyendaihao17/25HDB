@@ -11,8 +11,6 @@ from dotenv import load_dotenv
 # ---------------------------------------------------------------------------
 # Cấu hình Bảo mật, CORS & Giới hạn Đầu vào
 # ---------------------------------------------------------------------------
-ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "vietbiz-admin-secret-2026")
-
 raw_origins = os.getenv(
     "ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000",
@@ -32,15 +30,16 @@ MAX_CHAT_MSG_CHARS = 4_000
 # ---------------------------------------------------------------------------
 # Model ID mặc định (tuân thủ tài liệu Google AI Studio hiện hành)
 # ---------------------------------------------------------------------------
-DEFAULT_GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+DEFAULT_GENERATION_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 DEFAULT_EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
 
 # Bản đồ các model đã ngưng hoạt động hoặc bị deprecated → model thay thế an toàn
 SHUTDOWN_OR_DEPRECATED_MODELS: dict[str, str] = {
-    "gemini-2.0-flash": "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-001": "gemini-2.5-flash-lite",
-    "gemini-2.0-flash-lite": "gemini-2.5-flash-lite",
+    "gemini-2.0-flash": "gemini-3.5-flash-lite",
+    "gemini-2.0-flash-001": "gemini-3.5-flash-lite",
+    "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
     "gemini-2.5-flash": "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
 }
 
 

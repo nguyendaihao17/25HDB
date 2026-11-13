@@ -316,3 +316,27 @@ class TestChatAndConfig(unittest.TestCase):
             # Khối JSON thô đã được cắt khỏi text để giữ giao diện sạch
             self.assertNotIn("```json", data["reply"])
             self.assertIn("Phương án Xưởng B tiết kiệm hơn", data["reply"])
+
+    def test_retry_backoff_on_429_transient_error(self):
+        """Gateway tự động retry với exponential backoff khi gặp lỗi 429 Rate Limit."""
+        from unittest.mock import MagicMock, patch
+        from backend.ai.gemini_gateway import _execute_with_retry
+
+        call_count = 0
+
+        class FakeRateLimitError(Exception):
+            def __init__(self):
+                self.code = 429
+                super().__init__("Resource exhausted: 429 Rate Limit exceeded")
+
+        def flaky_api_call():
+            nonlocal call_count
+            call_count += 1
+            if call_count < 3:
+                raise FakeRateLimitError()
+            return "SUCCESS_AFTER_RETRY"
+
+        with patch("time.sleep", return_value=None):
+            result = _execute_with_retry(flaky_api_call, max_retries=3)
+            self.assertEqual(result, "SUCCESS_AFTER_RETRY")
+            self.assertEqual(call_count, 3)
