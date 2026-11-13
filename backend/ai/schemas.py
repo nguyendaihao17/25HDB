@@ -78,7 +78,7 @@ class RAGChunkMatch(BaseModel):
 
 class RAGQueryRequest(BaseModel):
     query: str
-    workspace_id: str = "default"
+    workspace_id: Optional[str] = None
     top_k: int = Field(default=5, ge=1, le=20)
 
 
@@ -136,7 +136,7 @@ class QuoteConfirmResponse(BaseModel):
 
 
 class QuoteExtractionRequest(BaseModel):
-    workspace_id: str = "default"
+    workspace_id: Optional[str] = None
     raw_text: str = Field(..., max_length=20_000)
     document_name: str = "bao_gia.txt"
 
@@ -193,10 +193,10 @@ class QuoteExtractionResponse(BaseModel):
 # ============================================================================
 
 class NicheCandidateInput(BaseModel):
-    sku: str
+    sku: str = "NICHE-CUSTOM"
     name: str
-    category: str
-    region: str
+    category: str = "Tổng hợp"
+    region: str = "Toàn quốc"
     moq: Optional[int] = Field(None, ge=0)
     unit_price_vnd: Optional[int] = Field(None, ge=0)
     working_capital_vnd: Optional[int] = Field(None, ge=0)
@@ -235,6 +235,18 @@ class MorphosStatus(str, Enum):
     CONDITIONAL = "CONDITIONAL"
 
 
+class MorphosBenchmarkCase(BaseModel):
+    case_id: str
+    title: str
+    expected_status: MorphosStatus
+    expected_ending_cash_vnd: Optional[int]
+    expected_deficit_count: int
+    actual_status: Optional[MorphosStatus] = None
+    actual_ending_cash_vnd: Optional[int] = None
+    actual_deficit_count: Optional[int] = None
+    passed: Optional[bool] = None
+
+
 class PriceTier(BaseModel):
     min_qty: int = Field(..., gt=0)
     max_qty: Optional[int] = Field(None, gt=0)
@@ -255,7 +267,7 @@ class ExpectedInflowItem(BaseModel):
 
 
 class MorphosEvaluationRequest(BaseModel):
-    workspace_id: str = "default"
+    workspace_id: Optional[str] = None
     quote_id: Optional[str] = None
     sku: str = ""
     product_name: str = ""
@@ -474,3 +486,132 @@ class ChatResponse(BaseModel):
     status: str
     citations: List[EvidenceCitation] = []
     warnings: List[str] = []
+    chart_spec: Optional["ChartSpec"] = None
+
+
+# ============================================================================
+# 10. BỐI CẢNH DOANH NGHIỆP, SO SÁNH NHÀ CUNG CẤP & HIỆU QUẢ KINH DOANH
+# ============================================================================
+
+class ExpectedInflowItem(BaseModel):
+    day: int = Field(..., ge=0)
+    amount_vnd: int = Field(..., ge=0)
+    description: str = Field(default="")
+    is_realized: bool = Field(default=True)
+
+
+class BusinessContextInput(BaseModel):
+    initial_cash_vnd: int = Field(..., ge=0)
+    min_reserve_vnd: int = Field(..., ge=0)
+    expected_inflows: List[ExpectedInflowItem] = Field(default_factory=list)
+    short_term_loan_rate_annual: float = Field(default=0.09, ge=0.0, le=1.0)
+    platform_settlement_delay_days: int = Field(default=7, ge=0, le=365)
+    target_retail_price_vnd: Optional[int] = Field(default=None, ge=0)
+
+
+class BusinessContextResponse(BaseModel):
+    workspace_id: str
+    initial_cash_vnd: int
+    min_reserve_vnd: int
+    expected_inflows: List[ExpectedInflowItem]
+    short_term_loan_rate_annual: float
+    platform_settlement_delay_days: int
+    target_retail_price_vnd: Optional[int] = None
+    updated_at: str
+
+
+class CompareSuppliersRequest(BaseModel):
+    quote_ids: List[str] = Field(..., min_length=2, max_length=5)
+
+
+class SupplierComparisonItem(BaseModel):
+    quote_id: str
+    supplier_name: str
+    sku: str
+    quantity: int
+    unit: str
+    merchandise_total_vnd: int
+    vat_vnd: int
+    shipping_vnd: int
+    other_fees_vnd: int
+    total_landed_cost_vnd: int
+    landed_cost_per_unit_vnd: int
+    payment_schedule: List[Any]
+    morphos_status: str
+    min_balance_vnd: int
+    ending_balance_vnd: int
+    implicit_capital_cost_vnd: int
+    trade_credit_implied_annual_rate_pct: Optional[float] = None
+    clause_risks_count: int = 0
+    clause_risks: List[ClauseRisk] = []
+    rank: int = 1
+    rank_reason: str = ""
+    is_recommended: bool = False
+
+
+class SupplierComparisonResponse(BaseModel):
+    workspace_id: str
+    items: List[SupplierComparisonItem]
+    recommended_quote_id: Optional[str] = None
+    comparison_summary: str
+    best_unit_cost_quote_id: Optional[str] = None
+    safest_cashflow_quote_id: Optional[str] = None
+
+
+class SourcingOptimizationInput(BaseModel):
+    quote_id: Optional[str] = None
+    retail_price_vnd: Optional[int] = Field(default=None, ge=0)
+    platform_fee_pct: float = Field(default=0.10, ge=0.0, le=0.50)
+    operating_cost_per_unit_vnd: int = Field(default=0, ge=0)
+    sales_velocity_units_per_day: Optional[float] = Field(default=None, ge=0.0)
+    daily_holding_cost_per_unit_vnd: int = Field(default=50, ge=0)
+
+
+class SensitivityScenario(BaseModel):
+    name: str
+    label: str
+    velocity_units_per_day: float
+    retail_price_vnd: int
+    unit_gross_margin_vnd: int
+    gross_margin_pct: float
+    days_to_sell_out: int
+    total_revenue_vnd: int
+    total_gross_profit_vnd: int
+    payback_days: int
+    morphos_status: str
+
+
+class SourcingOptimizationResponse(BaseModel):
+    status: str
+    missing_fields: List[str] = []
+    quote_id: Optional[str] = None
+    quantity: int = 0
+    landed_cost_per_unit_vnd: int = 0
+    retail_price_vnd: int = 0
+    unit_gross_margin_vnd: int = 0
+    gross_margin_pct: float = 0.0
+    days_to_sell_out: int = 0
+    estimated_holding_cost_vnd: int = 0
+    breakeven_units: int = 0
+    payback_days: int = 0
+    scenarios: List[SensitivityScenario] = []
+    recommended_order_quantity: int = 0
+    quantity_recommendation_reason: str = ""
+    data_label: str = "assumption"
+
+
+class ChartSeries(BaseModel):
+    key: str
+    name: str
+    color: Optional[str] = None
+
+
+class ChartSpec(BaseModel):
+    chart_type: str = Field(..., pattern="^(bar|line|area|composed)$")
+    title: str
+    description: Optional[str] = None
+    x_key: str
+    y_keys: List[ChartSeries]
+    data: List[Dict[str, Any]]
+    unit: Optional[str] = "VND"
+

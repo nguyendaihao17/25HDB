@@ -91,9 +91,22 @@ END;
 -- 5. BẢNG SNAPSHOT BÁO GIÁ ĐÃ XÁC NHẬN (HUMAN-IN-THE-LOOP CONFIRMATION)
 CREATE TABLE IF NOT EXISTS confirmed_quotes (
     quote_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
     content_hash TEXT NOT NULL,
     confirmed_payload_json TEXT NOT NULL,
     confirmed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 6. BẢNG BỐI CẢNH DOANH NGHIỆP (BUSINESS CONTEXT) THEO WORKSPACE
+CREATE TABLE IF NOT EXISTS business_context (
+    workspace_id TEXT PRIMARY KEY,
+    initial_cash_vnd INTEGER NOT NULL CHECK (initial_cash_vnd >= 0),
+    min_reserve_vnd INTEGER NOT NULL CHECK (min_reserve_vnd >= 0),
+    expected_inflows_json TEXT NOT NULL DEFAULT '[]',
+    short_term_loan_rate_annual REAL NOT NULL DEFAULT 0.09 CHECK (short_term_loan_rate_annual >= 0.0),
+    platform_settlement_delay_days INTEGER NOT NULL DEFAULT 7 CHECK (platform_settlement_delay_days >= 0),
+    target_retail_price_vnd INTEGER CHECK (target_retail_price_vnd IS NULL OR target_retail_price_vnd >= 0),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Index tối ưu truy vấn
@@ -103,3 +116,4 @@ CREATE INDEX IF NOT EXISTS idx_telemetry_quote ON extraction_telemetry(quote_id)
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_type);
 CREATE INDEX IF NOT EXISTS idx_confirmed_quote_hash ON confirmed_quotes(content_hash);
+CREATE INDEX IF NOT EXISTS idx_business_context_ws ON business_context(workspace_id);

@@ -103,6 +103,9 @@ class DBManager:
     def _migrate_db(self, conn: sqlite3.Connection) -> None:
         """Thực hiện migration an toàn cho cơ sở dữ liệu cũ."""
         cur = conn.cursor()
+        quote_cols = [c["name"] for c in cur.execute("PRAGMA table_info(confirmed_quotes)").fetchall()]
+        if "workspace_id" not in quote_cols:
+            cur.execute("ALTER TABLE confirmed_quotes ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default'")
         cols = [c["name"] for c in cur.execute("PRAGMA table_info(market_chunks)").fetchall()]
         if "workspace_id" not in cols:
             cur.execute("ALTER TABLE market_chunks ADD COLUMN workspace_id TEXT DEFAULT 'default'")
@@ -369,28 +372,115 @@ class DBManager:
     # SNAPSHOT BÁO GIÁ ĐÃ XÁC NHẬN (CONFIRMED_QUOTES)
     # ------------------------------------------------------------------------
 
-    def save_confirmed_quote(self, quote_id: str, content_hash: str, confirmed_payload_json: str) -> None:
+    def save_confirmed_quote(
+        self, quote_id: str, content_hash: str, confirmed_payload_json: str, workspace_id: str = "default",
+    ) -> bool:
         """Lưu snapshot báo giá đã được con người xác nhận vào confirmed_quotes."""
         sql = """
-            INSERT INTO confirmed_quotes (quote_id, content_hash, confirmed_payload_json)
-            VALUES (?, ?, ?)
+            INSERT INTO confirmed_quotes (quote_id, content_hash, confirmed_payload_json, workspace_id)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(quote_id) DO UPDATE SET
                 content_hash = excluded.content_hash,
                 confirmed_payload_json = excluded.confirmed_payload_json,
                 confirmed_at = CURRENT_TIMESTAMP
+            WHERE confirmed_quotes.workspace_id = excluded.workspace_id
         """
         conn = self._get_connection()
         try:
-            conn.execute(sql, (quote_id, content_hash, confirmed_payload_json))
+            cursor = conn.execute(sql, (quote_id, content_hash, confirmed_payload_json, workspace_id))
+            conn.commit()
+            return cursor.rowcount == 1
+        finally:
+            conn.close()
+
+    def get_confirmed_quote(self, quote_id: str, workspace_id: str = "default") -> Optional[Dict[str, Any]]:
+        """Lấy snapshot báo giá đã xác nhận theo quote_id."""
+        sql = "SELECT quote_id, content_hash, confirmed_payload_json, confirmed_at FROM confirmed_quotes WHERE quote_id = ? AND workspace_id = ?"
+        rows = self.execute(sql, (quote_id, workspace_id))
+        return rows[0] if rows else None
+
+    def list_confirmed_quotes(self, workspace_id: str = "default") -> List[Dict[str, Any]]:
+        """Lấy danh sách các báo giá đã xác nhận trong workspace."""
+        sql = """
+            SELECT quote_id, content_hash, confirmed_payload_json, confirmed_at
+            FROM confirmed_quotes
+            WHERE workspace_id = ?
+            ORDER BY confirmed_at DESC
+        """
+        return self.execute(sql, (workspace_id,))
+
+    # ------------------------------------------------------------------------
+    # BỐI CẢNH DOANH NGHIỆP (BUSINESS_CONTEXT)
+    # ------------------------------------------------------------------------
+
+    def get_business_context(self, workspace_id: str = "default") -> Optional[Dict[str, Any]]:
+        """Lấy thông tin bối cảnh doanh nghiệp theo workspace_id."""
+        sql = """
+            SELECT workspace_id, initial_cash_vnd, min_reserve_vnd,
+                   expected_inflows_json, short_term_loan_rate_annual,
+                   platform_settlement_delay_days, target_retail_price_vnd,
+                   updated_at
+            FROM business_context
+            WHERE workspace_id = ?
+        """
+        rows = self.execute(sql, (workspace_id,))
+        if not rows:
+            return None
+        row = rows[0]
+        try:
+            inflows = json.loads(row.get("expected_inflows_json", "[]"))
+        except Exception:
+            inflows = []
+        return {
+            "workspace_id": row["workspace_id"],
+            "initial_cash_vnd": row["initial_cash_vnd"],
+            "min_reserve_vnd": row["min_reserve_vnd"],
+            "expected_inflows": inflows,
+            "short_term_loan_rate_annual": row["short_term_loan_rate_annual"],
+            "platform_settlement_delay_days": row["platform_settlement_delay_days"],
+            "target_retail_price_vnd": row["target_retail_price_vnd"],
+            "updated_at": row["updated_at"],
+        }
+
+    def save_business_context(self, workspace_id: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        """Lưu hoặc cập nhật bối cảnh doanh nghiệp cho workspace (upsert)."""
+        sql = """
+            INSERT INTO business_context (
+                workspace_id, initial_cash_vnd, min_reserve_vnd,
+                expected_inflows_json, short_term_loan_rate_annual,
+                platform_settlement_delay_days, target_retail_price_vnd,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(workspace_id) DO UPDATE SET
+                initial_cash_vnd = excluded.initial_cash_vnd,
+                min_reserve_vnd = excluded.min_reserve_vnd,
+                expected_inflows_json = excluded.expected_inflows_json,
+                short_term_loan_rate_annual = excluded.short_term_loan_rate_annual,
+                platform_settlement_delay_days = excluded.platform_settlement_delay_days,
+                target_retail_price_vnd = excluded.target_retail_price_vnd,
+                updated_at = CURRENT_TIMESTAMP
+        """
+        inflows_json = json.dumps(context.get("expected_inflows", []), ensure_ascii=False)
+        conn = self._get_connection()
+        try:
+            conn.execute(sql, (
+                workspace_id,
+                int(context["initial_cash_vnd"]),
+                int(context["min_reserve_vnd"]),
+                inflows_json,
+                float(context.get("short_term_loan_rate_annual", 0.09)),
+                int(context.get("platform_settlement_delay_days", 7)),
+                context.get("target_retail_price_vnd"),
+            ))
             conn.commit()
         finally:
             conn.close()
 
-    def get_confirmed_quote(self, quote_id: str) -> Optional[Dict[str, Any]]:
-        """Lấy snapshot báo giá đã xác nhận theo quote_id."""
-        sql = "SELECT quote_id, content_hash, confirmed_payload_json, confirmed_at FROM confirmed_quotes WHERE quote_id = ?"
-        rows = self.execute(sql, (quote_id,))
-        return rows[0] if rows else None
+        updated = self.get_business_context(workspace_id)
+        if not updated:
+            raise RuntimeError("Lỗi khi lưu bối cảnh doanh nghiệp vào CSDL.")
+        return updated
 
 
 # Singleton instance

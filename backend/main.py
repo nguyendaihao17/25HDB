@@ -8,18 +8,18 @@ import re
 import json
 import logging
 from typing import Dict, Any, List, Optional
-from fastapi import FastAPI, UploadFile, File, Form, Query, Header, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, UploadFile, File, Form, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
+from backend.access import check_workspace, current_workspace, require_admin
 from backend.config import (
     resolve_safe_model_id,
     redact_api_key,
     get_masked_key,
     detect_prompt_injection,
     DB_PATH,
-    ADMIN_TOKEN,
     ALLOWED_ORIGINS,
     MAX_UPLOAD_BYTES,
 )
@@ -49,6 +49,7 @@ from backend.ai.schemas import (
     RawImageQuoteExtraction,
     NicheCandidateInput,
     NicheScoreResponse,
+    MorphosBenchmarkCase,
     MorphosEvaluationRequest,
     MorphosEvaluationResponse,
     PriceTier as SchemaPriceTier,
@@ -61,13 +62,21 @@ from backend.ai.schemas import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    BusinessContextInput,
+    BusinessContextResponse,
+    CompareSuppliersRequest,
+    SupplierComparisonResponse,
+    SourcingOptimizationInput,
+    SourcingOptimizationResponse,
+    ChartSpec,
 )
 import io
-from PIL import Image
+from PIL import Image, ImageOps
 from backend.rag.document_ingestor import ingest_document
 from backend.rag.gemini_embedder import get_embedding_fn
 from backend.rag.hybrid_retriever import hybrid_search
 from backend.engines.market_screener_a import score_niche_candidate
+from backend.engines.benchmark_cases import benchmark_cases
 from backend.engines.quote_validator import (
     extract_quote_fields_rule_based,
     cross_validate_quote,
@@ -85,6 +94,8 @@ from backend.engines.counterfactual_solver import compute_counterfactual_adjustm
 from backend.engines.negotiation_advisor import generate_negotiation_strategies
 from backend.engines.stress_matrix import compute_stress_matrix
 from backend.engines.order_options import generate_and_rank_order_options
+from backend.engines.supplier_comparison import compare_supplier_quotes
+from backend.engines.sourcing_optimizer import calculate_sourcing_economics
 from backend.mcp_server.mcp_client_bridge import mcp_bridge
 
 logging.basicConfig(level=logging.INFO)
@@ -118,6 +129,10 @@ app.add_middleware(
 # 1. AI HEALTH CHECK (4 TRẠNG THÁI CHUẨN)
 # ============================================================================
 
+workspace_api = APIRouter(prefix="/api")
+admin_api = APIRouter(prefix="/api", dependencies=[Depends(require_admin)])
+
+
 @app.get("/api/ai/health", response_model=Dict[str, Any])
 def get_ai_health(verify: bool = Query(default=False, description="Xác minh kết nối thực tế tới Gemini")):
     """Kiểm tra trạng thái kết nối Gemini theo đúng 4 trạng thái."""
@@ -125,22 +140,9 @@ def get_ai_health(verify: bool = Query(default=False, description="Xác minh k�
     return health
 
 
-@app.post("/api/ai/configure-key", response_model=Dict[str, Any])
-def configure_ai_key(
-    req: ConfigureApiKeyRequest,
-    x_admin_token: Optional[str] = Header(None, alias="X-Admin-Token"),
-):
-    """
-    Cấu hình hoặc cập nhật GEMINI_API_KEY ở runtime (không ghi .env).
-    Yêu cầu header X-Admin-Token so với ADMIN_TOKEN.
-    """
-    expected_token = os.getenv("ADMIN_TOKEN", ADMIN_TOKEN)
-    if not x_admin_token or x_admin_token != expected_token:
-        raise HTTPException(
-            status_code=401,
-            detail="Yêu cầu header X-Admin-Token hợp lệ để cấu hình API Key.",
-        )
-
+@admin_api.post("/ai/configure-key", response_model=Dict[str, Any])
+def configure_ai_key(req: ConfigureApiKeyRequest):
+    """Cập nhật cấu hình Gemini trong tiến trình backend."""
     key = req.api_key.strip()
     if not key:
         raise HTTPException(status_code=400, detail="API Key không được để trống.")
@@ -158,7 +160,7 @@ def configure_ai_key(
 # CHATBOX TRỢ LÝ AI DOANH NGHIỆP
 # ============================================================================
 
-def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]] = None) -> str:
+def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]] = None, snapshot: Optional[Dict[str, Any]] = None) -> str:
     """
     Phản hồi trợ lý ở chế độ demo / ngoại tuyến khi chưa kết nối Gemini live.
     Tuân thủ nghiêm ngặt:
@@ -172,11 +174,9 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
     quote_id = context.get("quote_id") if context else None
 
     server_data_lines = []
-    if quote_id:
-        snapshot = db.get_confirmed_quote(quote_id)
-        if snapshot:
-            server_data_lines.append(f"- Mã báo giá đã xác nhận: {quote_id}")
-            server_data_lines.append(f"- Mã kiểm tra toàn vẹn (hash): {snapshot['content_hash'][:8]}")
+    if quote_id and snapshot:
+        server_data_lines.append(f"- Mã báo giá đã xác nhận: {quote_id}")
+        server_data_lines.append(f"- Mã kiểm tra toàn vẹn (hash): {snapshot['content_hash'][:8]}")
 
     server_data_block = ""
     if server_data_lines:
@@ -245,8 +245,8 @@ def _generate_chat_expert_response(query: str, context: Optional[Dict[str, Any]]
     )
 
 
-@app.post("/api/chat", response_model=ChatResponse)
-def handle_chat_message(req: ChatRequest):
+@workspace_api.post("/chat", response_model=ChatResponse)
+def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_workspace)):
     """
     Điểm chạm Trợ lý AI Doanh nghiệp (VIETBIZ Advisor Chatbox).
     Hỗ trợ đối thoại đa lượt, phân tích kịch bản dòng tiền, đàm phán nhà cung cấp và tra cứu thị trường.
@@ -300,6 +300,12 @@ def handle_chat_message(req: ChatRequest):
                     continue
                 clean_context[k] = val_str
 
+    snapshot = None
+    if clean_context.get("quote_id"):
+        snapshot = db.get_confirmed_quote(clean_context["quote_id"], workspace)
+        if not snapshot:
+            clean_context.pop("quote_id")
+
     # 4. Đưa context vào lượt user trong khối phân cách, KHÔNG nối vào system_instruction
     context_blocks = []
     if clean_context:
@@ -313,17 +319,14 @@ def handle_chat_message(req: ChatRequest):
             "</ngu_canh_doanh_nghiep>"
         )
 
-    # Nếu có quote_id, lấy dữ liệu MORPHOS từ DB server đưa vào khối riêng
-    if clean_context.get("quote_id"):
-        snapshot = db.get_confirmed_quote(clean_context["quote_id"])
-        if snapshot:
-            context_blocks.append(
-                f"<du_lieu_morphos_da_xac_nhan>\n"
-                f"Mã báo giá: {clean_context['quote_id']}\n"
-                f"Hash toàn vẹn: {snapshot['content_hash']}\n"
-                f"Dữ liệu: {snapshot['confirmed_payload_json'][:500]}\n"
-                "</du_lieu_morphos_da_xac_nhan>"
-            )
+    if snapshot:
+        context_blocks.append(
+            f"<du_lieu_morphos_da_xac_nhan>\n"
+            f"Mã báo giá: {clean_context['quote_id']}\n"
+            f"Hash toàn vẹn: {snapshot['content_hash']}\n"
+            f"Dữ liệu: {snapshot['confirmed_payload_json'][:500]}\n"
+            "</du_lieu_morphos_da_xac_nhan>"
+        )
 
     extra_user_context = "\n\n" + "\n\n".join(context_blocks) if context_blocks else ""
 
@@ -357,7 +360,7 @@ def handle_chat_message(req: ChatRequest):
             )
         except Exception as e:
             logger.warning(f"Lỗi gọi Gemini trong Chatbox: {redact_api_key(str(e))}")
-            reply_text = _generate_chat_expert_response(latest_msg, clean_context)
+            reply_text = _generate_chat_expert_response(latest_msg, clean_context, snapshot)
             return ChatResponse(
                 reply=reply_text,
                 model_id=gateway.model_id,
@@ -366,7 +369,7 @@ def handle_chat_message(req: ChatRequest):
             )
     else:
         # Chế độ chuyên gia nội bộ xác định (hoạt động ngoại tuyến)
-        reply_text = _generate_chat_expert_response(latest_msg, clean_context)
+        reply_text = _generate_chat_expert_response(latest_msg, clean_context, snapshot)
         return ChatResponse(
             reply=reply_text,
             model_id=gateway.model_id,
@@ -379,7 +382,7 @@ def handle_chat_message(req: ChatRequest):
 # 2. MCP SERVER STATUS
 # ============================================================================
 
-@app.get("/api/mcp/status")
+@workspace_api.get("/mcp/status")
 def get_mcp_status():
     """Kiểm tra trạng thái máy chủ MCP và danh mục Allowlist."""
     return mcp_bridge.get_status()
@@ -399,18 +402,20 @@ def sanitize_citations(text: str, valid_ref_ids: set) -> str:
     return re.sub(r"\[(REF-[a-zA-Z0-9_-]+)\]", _replace_ref, text)
 
 
-@app.post("/api/rag/upload", response_model=RAGUploadResponse)
+@workspace_api.post("/rag/upload", response_model=RAGUploadResponse)
 async def upload_rag_document(
     file: UploadFile = File(...),
-    workspace_id: str = Form(default="default"),
+    workspace_id: Optional[str] = Form(default=None),
     data_label: str = Form(default="assumption"),
+    workspace: str = Depends(current_workspace),
 ):
     """
     Tiếp nhận tệp tài liệu (.pdf có chữ, .xlsx, .csv, .txt, .md),
     chia đoạn (chunking), tính embedding và lưu chỉ mục vào SQLite FTS5.
     """
+    check_workspace(workspace, workspace_id)
     try:
-        content_bytes = await file.read()
+        content_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
         if len(content_bytes) > MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
@@ -420,7 +425,7 @@ async def upload_rag_document(
 
         result = ingest_document(
             db_manager=db,
-            workspace_id=workspace_id,
+            workspace_id=workspace,
             filename=file.filename or "unknown",
             content_bytes=content_bytes,
             embedding_fn=embedding_fn,
@@ -434,14 +439,15 @@ async def upload_rag_document(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/api/rag/query", response_model=RAGQueryResponse)
-def query_rag(request: RAGQueryRequest):
+@workspace_api.post("/rag/query", response_model=RAGQueryResponse)
+def query_rag(request: RAGQueryRequest, workspace: str = Depends(current_workspace)):
     """
     Truy vấn thông tin bằng Hybrid RAG (BM25 + Cosine Vector + RRF Fusion).
     Tổng hợp phản hồi theo cấu trúc 5 bước chuẩn của VIETBIZ GENESIS.
     """
+    check_workspace(workspace, request.workspace_id)
     chunks = hybrid_search(
-        workspace_id=request.workspace_id,
+        workspace_id=workspace,
         query=request.query,
         top_k=request.top_k,
     )
@@ -463,7 +469,7 @@ def query_rag(request: RAGQueryRequest):
         )
         return RAGQueryResponse(
             query=request.query,
-            workspace_id=request.workspace_id,
+            workspace_id=workspace,
             chunks=[],
             synthesis=synthesis,
             data_status="DATA_INCOMPLETE",
@@ -494,7 +500,7 @@ def query_rag(request: RAGQueryRequest):
         EvidenceCitation(
             source_id=f"REF-{idx+1}",
             title=f"{c['filename']} (Trang {c.get('page_number', 1)})",
-            url=f"local://workspace/{request.workspace_id}/doc/{c['document_id']}#page={c.get('page_number', 1)}",
+            url=f"local://workspace/{workspace}/doc/{c['document_id']}#page={c.get('page_number', 1)}",
             access_date=today_iso,
             snippet=c["content"][:150] + "..." if len(c["content"]) > 150 else c["content"],
             claim_supported=(
@@ -538,7 +544,7 @@ def query_rag(request: RAGQueryRequest):
 
     return RAGQueryResponse(
         query=request.query,
-        workspace_id=request.workspace_id,
+        workspace_id=workspace,
         chunks=chunk_matches,
         synthesis=synthesis,
         data_status="CONDITIONAL",
@@ -576,13 +582,14 @@ def _build_deterministic_synthesis(query: str, citations: List[EvidenceCitation]
 # 4. TRÍCH XUẤT BÁO GIÁ & KIỂM TRA ĐỐI CHIẾU SỐ HỌC
 # ============================================================================
 
-@app.post("/api/quotes/extract", response_model=QuoteExtractionResponse)
-def extract_quote(request: QuoteExtractionRequest):
+@workspace_api.post("/quotes/extract", response_model=QuoteExtractionResponse)
+def extract_quote(request: QuoteExtractionRequest, workspace: str = Depends(current_workspace)):
     """
     Trích xuất các trường từ báo giá (rule-based + regex).
     Bao gồm kiểm tra chéo QuoteCrossValidator giữa tiền hàng và lịch thanh toán.
     Mọi trường trích xuất đều có confirmed=False.
     """
+    check_workspace(workspace, request.workspace_id)
     result = extract_quote_fields_rule_based(request.raw_text)
     result.document_name = request.document_name
     db.log_audit_event(
@@ -593,21 +600,23 @@ def extract_quote(request: QuoteExtractionRequest):
     return result
 
 
-@app.post("/api/quotes/extract-image", response_model=QuoteExtractionResponse)
+@workspace_api.post("/quotes/extract-image", response_model=QuoteExtractionResponse)
 async def extract_quote_image(
     file: UploadFile = File(...),
-    workspace_id: str = Form("default"),
+    workspace_id: Optional[str] = Form(None),
+    workspace: str = Depends(current_workspace),
 ):
     """
     Trích xuất báo giá từ tệp hình ảnh bằng Gemini Multimodal Structured Outputs.
     Bảo đảm:
-    - Xử lý 100% trong bộ nhớ RAM, tuyệt đối không lưu file, không ghi DB hay log ảnh.
+    - Không lưu nội dung ảnh vào cơ sở dữ liệu hoặc nhật ký.
     - Giới hạn kích thước <= 5MB.
     - Kiểm tra magic bytes chặt chẽ: chỉ chấp nhận PNG, JPEG, WEBP; từ chối SVG, GIF.
     - Kích thước ảnh tối đa 4096px mỗi chiều, loại bỏ EXIF.
     - Nếu chưa cấu hình/kết nối Gemini -> Trả về HTTP 503 kèm thông báo tiếng Việt: "Đọc ảnh cần Gemini; hãy dán văn bản".
     """
-    content_bytes = await file.read()
+    check_workspace(workspace, workspace_id)
+    content_bytes = await file.read(5 * 1024 * 1024 + 1)
     file_size = len(content_bytes)
 
     # 1. Kiểm tra kích thước <= 5MB
@@ -626,37 +635,32 @@ async def extract_quote_image(
         and content_bytes[8:12] == b"WEBP"
     )
 
-    header_sample = content_bytes[:1024].lower()
-    is_svg = b"<svg" in header_sample or b"<?xml" in header_sample
-    is_gif = content_bytes.startswith(b"GIF8")
-
-    if is_svg or is_gif or not (is_png or is_jpeg or is_webp):
+    if not (is_png or is_jpeg or is_webp):
         raise HTTPException(
             status_code=400,
             detail="Định dạng tệp không được hỗ trợ. Chỉ chấp nhận ảnh PNG, JPEG, WEBP; từ chối SVG, GIF.",
         )
 
-    # 3. Kiểm tra kích thước chiều rộng/cao <= 4096px và định dạng hợp lệ qua Pillow trong RAM
-    mime = "image/jpeg"
+    # Re-encode pixels so metadata and appended bytes never leave the backend.
     try:
-        with Image.open(io.BytesIO(content_bytes)) as img:
+        with Image.open(io.BytesIO(content_bytes), formats=["PNG", "JPEG", "WEBP"]) as img:
             w, h = img.size
             if w > 4096 or h > 4096:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Kích thước ảnh ({w}x{h}) vượt quá giới hạn tối đa 4096px mỗi chiều.",
-                )
-            fmt = (img.format or "").lower()
-            if fmt == "png":
-                mime = "image/png"
-            elif fmt == "webp":
-                mime = "image/webp"
-            else:
-                mime = "image/jpeg"
+                raise HTTPException(400, f"Kích thước ảnh ({w}x{h}) vượt quá giới hạn tối đa 4096px mỗi chiều.")
+            fmt = img.format
+            oriented = ImageOps.exif_transpose(img)
+            pixels = oriented.convert("RGBA" if fmt != "JPEG" and oriented.has_transparency_data else "RGB")
+            pixels.info.clear()
+            buffer = io.BytesIO()
+            pixels.save(buffer, format=fmt, **({"lossless": True} if fmt == "WEBP" else {}))
+            sanitized_image = buffer.getvalue()
+            if len(sanitized_image) > 5 * 1024 * 1024:
+                raise HTTPException(400, "Ảnh sau khi xử lý vượt quá 5MB. Hãy chọn ảnh nhỏ hơn.")
+            mime = f"image/{fmt.lower()}"
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Không thể xử lý tệp ảnh: {exc}")
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise HTTPException(400, "Không thể xử lý tệp ảnh.") from None
 
     # 4. Kiểm tra Gemini sẵn sàng
     if not gateway.api_key or not gateway.client:
@@ -676,14 +680,14 @@ async def extract_quote_image(
 
     try:
         extracted_raw: RawImageQuoteExtraction = gateway.generate_structured_multimodal(
-            image_bytes=content_bytes,
+            image_bytes=sanitized_image,
             mime_type=mime,
             system_instruction=system_instruction,
             user_prompt=user_prompt,
             response_schema=RawImageQuoteExtraction,
         )
     except Exception as exc:
-        logger.error(f"Multimodal Gemini extraction failed: {exc}")
+        logger.warning("Multimodal Gemini extraction failed: %s", redact_api_key(str(exc)))
         raise HTTPException(
             status_code=503,
             detail="Đọc ảnh cần Gemini; hãy dán văn bản",
@@ -835,7 +839,7 @@ async def extract_quote_image(
     )
 
 
-@app.post("/api/quotes/cross-validate", response_model=QuoteCrossCheckResult)
+@workspace_api.post("/quotes/cross-validate", response_model=QuoteCrossCheckResult)
 def validate_quote_math(
     quantity: int = Query(...),
     unit_price_vnd: int = Query(...),
@@ -849,19 +853,22 @@ def validate_quote_math(
         raise HTTPException(status_code=400, detail=f"Lỗi tham số: {exc}")
 
 
-@app.post("/api/quotes/confirm", response_model=QuoteConfirmResponse)
-def confirm_quote_endpoint(req: QuoteConfirmRequest):
+@workspace_api.post("/quotes/confirm", response_model=QuoteConfirmResponse)
+def confirm_quote_endpoint(req: QuoteConfirmRequest, workspace: str = Depends(current_workspace)):
     """
     Lưu snapshot báo giá đã được con người (HITL) xác nhận vào cơ sở dữ liệu.
     Tạo hash nội dung SHA-256 để chống can thiệp hoặc thay đổi dữ liệu sau xác nhận.
     """
     raw_dict = req.model_dump()
     content_hash = compute_quote_hash(raw_dict)
-    db.save_confirmed_quote(
+    saved = db.save_confirmed_quote(
         quote_id=req.quote_id,
         content_hash=content_hash,
         confirmed_payload_json=req.model_dump_json(),
+        workspace_id=workspace,
     )
+    if not saved:
+        raise HTTPException(409, "Không thể lưu mã báo giá này.")
     db.log_audit_event(
         actor="USER",
         action_type="CONFIRM_QUOTE",
@@ -879,7 +886,7 @@ def confirm_quote_endpoint(req: QuoteConfirmRequest):
 # 5. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ
 # ============================================================================
 
-@app.post("/api/niche/score", response_model=NicheScoreResponse)
+@workspace_api.post("/niche/score", response_model=NicheScoreResponse)
 def score_niche(candidate: NicheCandidateInput):
     """Chấm điểm ngách theo 4 tiêu chí (Nhu cầu, Cạnh tranh, Năng lực, Vốn)."""
     return score_niche_candidate(candidate)
@@ -889,11 +896,12 @@ def score_niche(candidate: NicheCandidateInput):
 # 6. ĐỘNG CƠ MORPHOS: KIỂM TRA DÒNG TIỀN VÀ RÀO CẢN
 # ============================================================================
 
-def _build_morphos_input(plan_req: MorphosEvaluationRequest) -> MorphosInput:
+def _build_morphos_input(plan_req: MorphosEvaluationRequest, workspace: str) -> MorphosInput:
     """
     Helper gộp phần dựng MorphosInput từ MorphosEvaluationRequest.
     Xác minh snapshot đã xác nhận (quote_id + content_hash) từ cơ sở dữ liệu.
     """
+    check_workspace(workspace, plan_req.workspace_id)
     tiers = [
         PriceTier(min_qty=t.min_qty, max_qty=t.max_qty, unit_price_vnd=t.unit_price_vnd)
         for t in plan_req.price_tiers
@@ -905,9 +913,9 @@ def _build_morphos_input(plan_req: MorphosEvaluationRequest) -> MorphosInput:
     if not plan_req.quote_id or not str(plan_req.quote_id).strip():
         unconfirmed.append("quote_id (Yêu cầu mã báo giá đã xác nhận qua /api/quotes/confirm)")
     else:
-        snapshot = db.get_confirmed_quote(plan_req.quote_id)
+        snapshot = db.get_confirmed_quote(plan_req.quote_id, workspace)
         if not snapshot:
-            unconfirmed.append(f"Chưa tìm thấy snapshot xác nhận cho quote_id '{plan_req.quote_id}' trong DB")
+            unconfirmed.append("Không tìm thấy báo giá đã xác nhận trong workspace.")
         else:
             current_hash = compute_quote_hash(plan_req.model_dump())
             if current_hash != snapshot["content_hash"]:
@@ -942,13 +950,19 @@ def _build_morphos_input(plan_req: MorphosEvaluationRequest) -> MorphosInput:
     )
 
 
-@app.post("/api/morphos/evaluate", response_model=MorphosEvaluationResponse)
-def evaluate_morphos(plan_req: MorphosEvaluationRequest):
+@workspace_api.get("/morphos/benchmarks", response_model=List[MorphosBenchmarkCase], response_model_exclude_unset=True)
+def get_morphos_benchmarks(run: bool = False):
+    """Đọc bộ đối chứng, hoặc chạy 20 ca trên cùng động cơ dùng để mô phỏng."""
+    return benchmark_cases(run)
+
+
+@workspace_api.post("/morphos/evaluate", response_model=MorphosEvaluationResponse)
+def evaluate_morphos(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
     """
     Chạy toàn bộ phép kiểm tra tài chính xác định MORPHOS trên VND nguyên đồng.
     Trả về đúng 1 trong 3 trạng thái: DATA_INCOMPLETE, REJECTED, CONDITIONAL.
     """
-    plan = _build_morphos_input(plan_req)
+    plan = _build_morphos_input(plan_req, workspace)
     res_dict = evaluate_morphos_plan(plan)
     
     subtotal = res_dict.get('merchandise_subtotal_vnd')
@@ -1016,8 +1030,8 @@ def evaluate_morphos(plan_req: MorphosEvaluationRequest):
 # 7. BỘ GIẢI PHẢN THỰC: 4 ĐÒN BẨY ĐIỀU CHỈNH
 # ============================================================================
 
-@app.post("/api/morphos/counterfactual", response_model=CounterfactualResult)
-def get_counterfactual_adjustments(plan_req: MorphosEvaluationRequest):
+@workspace_api.post("/morphos/counterfactual", response_model=CounterfactualResult)
+def get_counterfactual_adjustments(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
     """
     Tính toán 4 đòn bẩy điều chỉnh cụ thể để hóa giải các rào cản tài chính:
     1. max_day0_payment
@@ -1025,12 +1039,12 @@ def get_counterfactual_adjustments(plan_req: MorphosEvaluationRequest):
     3. min_required_inflow
     4. max_affordable_qty
     """
-    plan = _build_morphos_input(plan_req)
+    plan = _build_morphos_input(plan_req, workspace)
     return compute_counterfactual_adjustments(plan)
 
 
-@app.post("/api/morphos/negotiation-messages", response_model=NegotiationMessagesResponse)
-def get_negotiation_messages(plan_req: MorphosEvaluationRequest):
+@workspace_api.post("/morphos/negotiation-messages", response_model=NegotiationMessagesResponse)
+def get_negotiation_messages(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
     """
     Sinh 3 chiến thuật đàm phán định lượng gửi nhà cung cấp:
     1. CASHFLOW_FIRST: Giãn ngày thanh toán / Giảm tỷ lệ đặt cọc.
@@ -1041,7 +1055,7 @@ def get_negotiation_messages(plan_req: MorphosEvaluationRequest):
     - Bảo mật tuyệt đối (Privacy): Không làm lộ tiền mặt, dự trữ, dòng thu hay trạng thái nội bộ.
     - Kiểm tra số học (Number Verification): Mọi số trong tin nhắn thuộc tập số cho phép.
     """
-    plan = _build_morphos_input(plan_req)
+    plan = _build_morphos_input(plan_req, workspace)
     res = generate_negotiation_strategies(plan, gateway=gateway)
     db.log_audit_event(
         actor="NEGOTIATION_ADVISOR",
@@ -1051,14 +1065,14 @@ def get_negotiation_messages(plan_req: MorphosEvaluationRequest):
     return res
 
 
-@app.post("/api/morphos/stress-matrix", response_model=StressMatrixResponse)
-def get_stress_matrix(plan_req: MorphosEvaluationRequest):
+@workspace_api.post("/morphos/stress-matrix", response_model=StressMatrixResponse)
+def get_stress_matrix(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
     """
     Tính toàn bộ ma trận ứng suất 4x3 và điểm gãy thanh khoản trên server:
     Lưới: Tỷ lệ thu {100, 80, 60, 40} x Độ trễ {0, 7, 14}.
     Bảo đảm server trực tiếp tính toán qua MORPHOS trên số nguyên VND (int).
     """
-    plan = _build_morphos_input(plan_req)
+    plan = _build_morphos_input(plan_req, workspace)
     res = compute_stress_matrix(plan)
     db.log_audit_event(
         actor="STRESS_MATRIX_ENGINE",
@@ -1068,8 +1082,8 @@ def get_stress_matrix(plan_req: MorphosEvaluationRequest):
     return res
 
 
-@app.post("/api/morphos/options", response_model=OrderOptionsResponse)
-def get_order_options(plan_req: MorphosEvaluationRequest):
+@workspace_api.post("/morphos/options", response_model=OrderOptionsResponse)
+def get_order_options(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
     """
     Sinh và xếp hạng tất định 4 phương án nhập hàng:
     1. ORIGINAL (Phương án gốc theo báo giá)
@@ -1078,7 +1092,7 @@ def get_order_options(plan_req: MorphosEvaluationRequest):
     4. SPLIT_SHIPMENT (Chia 2 đợt giao nhận theo lô)
     Bảo đảm 100% phép tính số tiền và xếp hạng được thực hiện trên server bằng MORPHOS.
     """
-    plan = _build_morphos_input(plan_req)
+    plan = _build_morphos_input(plan_req, workspace)
     res = generate_and_rank_order_options(plan, gateway=gateway)
     db.log_audit_event(
         actor="ORDER_OPTIONS_ENGINE",
@@ -1089,10 +1103,153 @@ def get_order_options(plan_req: MorphosEvaluationRequest):
 
 
 # ============================================================================
+# 7.5. BỐI CẢNH DOANH NGHIỆP, SO SÁNH NHIỀU NCC & HIỆU QUẢ KINH DOANH
+# ============================================================================
+
+@workspace_api.get("/business-context", response_model=Optional[BusinessContextResponse])
+def get_business_context_endpoint(workspace: str = Depends(current_workspace)):
+    """Lấy bối cảnh doanh nghiệp theo workspace_id."""
+    ctx = db.get_business_context(workspace)
+    if not ctx:
+        return None
+    return BusinessContextResponse(**ctx)
+
+
+@workspace_api.post("/business-context", response_model=BusinessContextResponse)
+def save_business_context_endpoint(
+    req: BusinessContextInput,
+    workspace: str = Depends(current_workspace),
+):
+    """Lưu hoặc cập nhật bối cảnh doanh nghiệp cho workspace."""
+    ctx_data = req.model_dump()
+    saved = db.save_business_context(workspace, ctx_data)
+    db.log_audit_event(
+        actor="USER",
+        action_type="UPDATE_BUSINESS_CONTEXT",
+        payload_summary=f"Cập nhật bối cảnh doanh nghiệp workspace {workspace}: Tiền mặt ban đầu {req.initial_cash_vnd:,} đ, Dự trữ tối thiểu {req.min_reserve_vnd:,} đ",
+    )
+    return BusinessContextResponse(**saved)
+
+
+@workspace_api.get("/quotes/confirmed")
+def list_confirmed_quotes_endpoint(workspace: str = Depends(current_workspace)):
+    """Lấy danh sách các báo giá đã xác nhận trong workspace."""
+    rows = db.list_confirmed_quotes(workspace)
+    results = []
+    for r in rows:
+        try:
+            payload = json.loads(r["confirmed_payload_json"])
+        except Exception:
+            payload = {}
+        results.append({
+            "quote_id": r["quote_id"],
+            "content_hash": r["content_hash"],
+            "confirmed_at": r["confirmed_at"],
+            "payload": payload,
+        })
+    return results
+
+
+@workspace_api.post("/compare/suppliers", response_model=SupplierComparisonResponse)
+def compare_suppliers_endpoint(
+    req: CompareSuppliersRequest,
+    workspace: str = Depends(current_workspace),
+):
+    """
+    So sánh đa chiều 2–5 báo giá đã được xác nhận trong workspace.
+    Tính toán chi phí về kho, lịch thanh toán, chi phí vốn ngầm và xếp hạng tất định.
+    """
+    quotes_data = []
+    for qid in req.quote_ids:
+        snapshot = db.get_confirmed_quote(qid, workspace)
+        if not snapshot:
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy báo giá đã xác nhận có mã '{qid}' trong workspace.")
+        try:
+            p = json.loads(snapshot["confirmed_payload_json"])
+            p["quote_id"] = qid
+            quotes_data.append(p)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Lỗi khi đọc snapshot báo giá {qid}: {exc}")
+
+    ctx = db.get_business_context(workspace)
+    res = compare_supplier_quotes(quotes_data, business_context=ctx, workspace_id=workspace)
+    db.log_audit_event(
+        actor="SUPPLIER_COMPARISON_ENGINE",
+        action_type="COMPARE_SUPPLIERS",
+        payload_summary=f"So sánh {len(quotes_data)} báo giá ({', '.join(req.quote_ids)}): Đề xuất {res.recommended_quote_id}",
+    )
+    return res
+
+
+@workspace_api.post("/sourcing/optimize", response_model=SourcingOptimizationResponse)
+def optimize_sourcing_endpoint(
+    req: SourcingOptimizationInput,
+    workspace: str = Depends(current_workspace),
+):
+    """
+    Tính toán hiệu quả kinh doanh, điểm hòa vốn, phân tích độ nhạy và đề xuất số lượng nhập tối ưu.
+    """
+    quote_data = None
+    if req.quote_id:
+        snapshot = db.get_confirmed_quote(req.quote_id, workspace)
+        if not snapshot:
+            raise HTTPException(status_code=404, detail=f"Không tìm thấy báo giá đã xác nhận '{req.quote_id}'.")
+        try:
+            quote_data = json.loads(snapshot["confirmed_payload_json"])
+            quote_data["quote_id"] = req.quote_id
+        except Exception:
+            quote_data = None
+
+    if not quote_data:
+        latest_quotes = db.list_confirmed_quotes(workspace)
+        if latest_quotes:
+            try:
+                quote_data = json.loads(latest_quotes[0]["confirmed_payload_json"])
+                quote_data["quote_id"] = latest_quotes[0]["quote_id"]
+            except Exception:
+                pass
+
+    if not quote_data:
+        return SourcingOptimizationResponse(
+            status="DATA_INCOMPLETE",
+            missing_fields=["quote_id (Chưa có báo giá nào được xác nhận để tính hiệu quả)"],
+            data_label="assumption",
+        )
+
+    ctx = db.get_business_context(workspace)
+    res = calculate_sourcing_economics(quote_data, req, business_context=ctx)
+    db.log_audit_event(
+        actor="SOURCING_OPTIMIZER",
+        action_type="OPTIMIZE_SOURCING",
+        payload_summary=f"Phân tích hiệu quả kinh doanh báo giá {res.quote_id}: Đề xuất số lượng {res.recommended_order_quantity}",
+    )
+    return res
+
+
+@workspace_api.post("/market/niche-custom", response_model=NicheScoreResponse)
+def score_custom_niche_endpoint(
+    req: NicheCandidateInput,
+    workspace: str = Depends(current_workspace),
+):
+    """
+    Sàng lọc ngách từ dữ liệu thực của người dùng (hoặc nhập file CSV).
+    Trả về điểm 4 tiêu chí tất định và lưu vết kiểm toán.
+    """
+    res = score_niche_candidate(req)
+    db.log_audit_event(
+        actor="MARKET_SCREENER_A",
+        action_type="SCORE_CUSTOM_NICHE",
+        payload_summary=f"Chấm điểm ngách '{req.name}': {res.total_score_out_of_12}/12 điểm",
+    )
+    return res
+
+
+
+# ============================================================================
 # 8. TELEMETRY & NHẬT KÝ KIỂM TOÁN (AUDIT EVENTS)
 # ============================================================================
 
-@app.post("/api/telemetry/extraction")
+@admin_api.post("/telemetry/extraction")
 def log_extraction_telemetry_endpoint(req: ExtractionTelemetryRequest):
     """Ghi nhận telemetry quá trình trích xuất và con người xác nhận."""
     tid = db.log_extraction_telemetry(
@@ -1111,13 +1268,13 @@ def log_extraction_telemetry_endpoint(req: ExtractionTelemetryRequest):
     return {"status": "SUCCESS", "telemetry_id": tid}
 
 
-@app.get("/api/telemetry/extraction")
+@admin_api.get("/telemetry/extraction")
 def get_extraction_telemetry_endpoint(limit: int = Query(default=50, ge=1, le=200)):
     """Lấy danh sách telemetry trích xuất gần nhất (1..200)."""
     return db.get_extraction_telemetry(limit=limit)
 
 
-@app.get("/api/audit/events")
+@admin_api.get("/audit/events")
 def get_audit_events_endpoint(limit: int = Query(default=50, ge=1, le=200)):
     """Lấy danh sách sự kiện kiểm toán gần nhất (1..200)."""
     return db.get_audit_events(limit=limit)
@@ -1126,6 +1283,10 @@ def get_audit_events_endpoint(limit: int = Query(default=50, ge=1, le=200)):
 # ============================================================================
 # 9. PHỤC VỤ GIAO DIỆN WEB SPA
 # ============================================================================
+
+app.include_router(workspace_api)
+app.include_router(admin_api)
+
 
 dist_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../frontend/dist"))
 frontend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../frontend"))
@@ -1140,6 +1301,7 @@ if os.path.exists(dist_dir) and os.path.exists(os.path.join(dist_dir, "index.htm
             return FileResponse(logo_path, media_type="image/jpeg")
         return JSONResponse(status_code=404, content={"detail": "Logo not found"})
 
+    @app.get("/design", include_in_schema=False)
     @app.get("/")
     def serve_index():
         return FileResponse(os.path.join(dist_dir, "index.html"))
