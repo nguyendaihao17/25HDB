@@ -219,11 +219,20 @@ def _generate_chat_expert_response(
         server_data_lines.append(f"- Mã báo giá đã xác nhận: {quote_id}")
         server_data_lines.append(f"- Mã kiểm tra toàn vẹn (hash): {snapshot['content_hash'][:8]}")
 
-    if business_context:
-        init_c = business_context.get("initial_cash_vnd") or 0
+    init_c = None
+    min_r = 0
+    if context and context.get("initial_cash_vnd") is not None:
+        init_c = context.get("initial_cash_vnd")
+        if context.get("min_reserve_vnd") is not None:
+            min_r = context.get("min_reserve_vnd")
+    elif business_context and business_context.get("initial_cash_vnd") is not None:
+        init_c = business_context.get("initial_cash_vnd")
         min_r = business_context.get("min_reserve_vnd") or 0
-        if init_c > 0:
-            server_data_lines.append(f"- Tiền mặt đầu kỳ (Bối cảnh): {init_c:,} VND (Dự trữ an toàn: {min_r:,} VND)")
+
+    if init_c is not None and init_c > 0:
+        server_data_lines.append(f"- Tiền mặt đầu kỳ: {init_c:,} VND (Dự trữ an toàn: {min_r:,} VND)")
+    else:
+        server_data_lines.append("- Bối cảnh tài chính: Chưa thiết lập (thiếu vốn đầu kỳ và dự phòng an toàn)")
 
     if recent_quotes:
         server_data_lines.append(f"- Số báo giá đã xác nhận trong hệ thống: {len(recent_quotes)} báo giá")
@@ -245,34 +254,53 @@ def _generate_chat_expert_response(
                     payload = json.loads(item.get("confirmed_payload_json", "{}"))
                     s_name = payload.get("supplier_name", item.get("quote_id", "NCC"))
                     tot_p = payload.get("total_payment_vnd", 0)
-                    chart_items.append({"name": s_name, "total_cost": tot_p})
+                    if tot_p > 0:
+                        chart_items.append({"name": s_name, "total_cost": tot_p})
                 except Exception:
                     pass
-        if not chart_items:
-            chart_items = [
-                {"name": "Xưởng A (Mẫu)", "total_cost": 42000000},
-                {"name": "Xưởng B (Mẫu)", "total_cost": 38500000},
-            ]
 
-        chart_json_str = json.dumps({
-            "chart_type": "bar",
-            "title": f"Biểu đồ So sánh Chi phí giữa các Nhà cung cấp{target_info}",
-            "description": "Dữ liệu từ các báo giá đã xác nhận trên hệ thống",
-            "x_key": "name",
-            "y_keys": [{"key": "total_cost", "name": "Tổng chi phí thanh toán", "color": "#2563eb"}],
-            "data": chart_items,
-            "unit": "VND"
-        }, ensure_ascii=False, indent=2)
+        if chart_items:
+            chart_json_str = json.dumps({
+                "chart_type": "bar",
+                "title": f"Biểu đồ So sánh Chi phí giữa các Nhà cung cấp{target_info}",
+                "description": "Dữ liệu từ các báo giá đã xác nhận trên hệ thống",
+                "x_key": "name",
+                "y_keys": [{"key": "total_cost", "name": "Tổng chi phí thanh toán", "color": "#2563eb"}],
+                "data": chart_items,
+                "unit": "VND"
+            }, ensure_ascii=False, indent=2)
 
-        return (
-            "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
-            f"### 📊 Trực Quan Hóa Dữ Liệu Báo Giá{target_info}:\n\n"
-            f"{server_data_block}"
-            "Dưới đây là biểu đồ so sánh chi phí được tổng hợp từ dữ liệu báo giá trên hệ thống. "
-            "Biểu đồ này giúp bạn dễ dàng so sánh tổng mức giải ngân để đưa ra quyết định cân đối dòng tiền an toàn nhất.\n\n"
-            f"```json\n{chart_json_str}\n```\n\n"
-            "*(Lưu ý: Để kiểm tra chi tiết các mốc thanh toán và điểm hòa vốn, vui lòng xem kết quả Động cơ MORPHOS).*"
-        )
+            return (
+                "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+                f"### 📊 Trực Quan Hóa Dữ Liệu Báo Giá{target_info}:\n\n"
+                f"{server_data_block}"
+                "Dưới đây là biểu đồ so sánh chi phí được tổng hợp từ dữ liệu báo giá trên hệ thống. "
+                "Biểu đồ này giúp bạn dễ dàng so sánh tổng mức giải ngân để đưa ra quyết định cân đối dòng tiền an toàn nhất.\n\n"
+                f"```json\n{chart_json_str}\n```\n\n"
+                "*(Lưu ý: Để kiểm tra chi tiết các mốc thanh toán và điểm hòa vốn, vui lòng xem kết quả Động cơ MORPHOS).*"
+            )
+        else:
+            empty_chart_json_str = json.dumps({
+                "chart_type": "bar",
+                "title": f"Biểu đồ So sánh Chi phí giữa các Nhà cung cấp{target_info}",
+                "description": "Kho dữ liệu trống — Chưa có báo giá đã xác nhận để hiển thị",
+                "x_key": "name",
+                "y_keys": [{"key": "total_cost", "name": "Tổng chi phí thanh toán", "color": "#2563eb"}],
+                "data": [],
+                "unit": "VND"
+            }, ensure_ascii=False, indent=2)
+
+            return (
+                "*(Chế độ demo — Hệ thống đang hoạt động ngoại tuyến)*\n\n"
+                f"### 📊 Trực Quan Hóa Dữ Liệu Báo Giá{target_info}:\n\n"
+                f"{server_data_block}"
+                "Hiện tại chưa có dữ liệu báo giá đã xác nhận trong hệ thống (kho dữ liệu trống). "
+                "Biểu đồ đang ở trạng thái trống và không hiển thị số liệu mẫu giả định.\n\n"
+                "**Bước tiếp theo:**\n"
+                "1. Vào tab **'Đối chiếu báo giá' (Bước 2)** để trích xuất và xác nhận ít nhất một báo giá từ nhà cung cấp.\n"
+                "2. Chạy thẩm định dòng tiền tại **Động cơ MORPHOS (Bước 3)** để có số liệu chi phí và thanh khoản thực tế.\n\n"
+                f"```json\n{empty_chart_json_str}\n```"
+            )
 
     # Nhánh 2: So sánh nhà cung cấp
     if any(k in q for k in ["so sánh", "chọn ncc", "nhà cung cấp nào"]):
@@ -428,6 +456,7 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
     if req.context:
         allowed_keys = {
             "sku", "product_name", "quote_id", "status", "current_step",
+            "initial_cash_vnd", "min_reserve_vnd", "simulation_id",
             "cashflow_timeline", "negative_milestones", "counterfactual_adjustments"
         }
         valid_statuses = {"DATA_INCOMPLETE", "CONDITIONAL", "REJECTED", "NOT_EVALUATED"}
@@ -440,6 +469,11 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                 elif k in ("cashflow_timeline", "negative_milestones", "counterfactual_adjustments"):
                     if isinstance(v, list):
                         clean_context[k] = v[:20]
+                elif k in ("initial_cash_vnd", "min_reserve_vnd"):
+                    try:
+                        clean_context[k] = int(v)
+                    except (ValueError, TypeError):
+                        pass
                 else:
                     clean_context[k] = str(v).strip()[:100]
 
@@ -452,6 +486,17 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
     # 4. Lấy bối cảnh doanh nghiệp và danh sách báo giá đã xác nhận trên server
     biz_ctx = db.get_business_context(workspace)
     recent_quotes = db.list_confirmed_quotes(workspace)
+
+    # Ưu tiên lấy vốn đầu kỳ từ kịch bản người dùng vừa chạy mô phỏng (clean_context), sau đó đến bối cảnh doanh nghiệp (biz_ctx)
+    resolved_initial_cash = None
+    resolved_min_reserve = 0
+    if clean_context.get("initial_cash_vnd") is not None:
+        resolved_initial_cash = int(clean_context["initial_cash_vnd"])
+        if clean_context.get("min_reserve_vnd") is not None:
+            resolved_min_reserve = int(clean_context["min_reserve_vnd"])
+    elif biz_ctx and biz_ctx.get("initial_cash_vnd") is not None:
+        resolved_initial_cash = int(biz_ctx["initial_cash_vnd"])
+        resolved_min_reserve = int(biz_ctx.get("min_reserve_vnd") or 0)
 
     # 5. Đưa context vào lượt user trong khối phân cách, KHÔNG nối vào system_instruction
     context_blocks = []
@@ -466,13 +511,11 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
             "</ngu_canh_doanh_nghiep>"
         )
 
-    if biz_ctx:
-        init_c = biz_ctx.get("initial_cash_vnd") or 0
-        min_r = biz_ctx.get("min_reserve_vnd") or 0
-        loan_rate = biz_ctx.get("short_term_loan_rate_annual") or 0.12
-        delay_days = biz_ctx.get("platform_settlement_delay_days") or 7
-        target_price = biz_ctx.get("target_retail_price_vnd") or 0
-        inflows = biz_ctx.get("expected_inflows") or []
+    if resolved_initial_cash is not None:
+        loan_rate = (biz_ctx.get("short_term_loan_rate_annual") or 0.12) if biz_ctx else 0.12
+        delay_days = (biz_ctx.get("platform_settlement_delay_days") or 7) if biz_ctx else 7
+        target_price = (biz_ctx.get("target_retail_price_vnd") or 0) if biz_ctx else 0
+        inflows = (biz_ctx.get("expected_inflows") or []) if biz_ctx else []
         inflow_desc = f"{len(inflows)} khoản thu"
         if inflows:
             tot_inf = 0
@@ -485,12 +528,18 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                 inflow_desc += f" (tổng {tot_inf:,} VND)"
         context_blocks.append(
             "<boi_canh_tai_chinh_doanh_nghiep>\n"
-            f"Vốn tiền mặt đầu kỳ: {init_c:,} VND\n"
-            f"Dự trữ tối thiểu an toàn: {min_r:,} VND\n"
+            f"Vốn tiền mặt đầu kỳ: {resolved_initial_cash:,} VND\n"
+            f"Dự trữ tối thiểu an toàn: {resolved_min_reserve:,} VND\n"
             f"Lãi suất vay ngắn hạn: {loan_rate * 100:.1f}%/năm\n"
             f"Độ trễ đối soát tiền sàn TMĐT: {delay_days} ngày\n"
             f"Giá bán lẻ dự kiến: {target_price:,} VND\n"
             f"Kế hoạch dòng thu: {inflow_desc}\n"
+            "</boi_canh_tai_chinh_doanh_nghiep>"
+        )
+    else:
+        context_blocks.append(
+            "<boi_canh_tai_chinh_doanh_nghiep>\n"
+            "Trạng thái: Chưa thiết lập bối cảnh tài chính doanh nghiệp (thiếu vốn đầu kỳ và dự phòng an toàn). Hãy thông báo người dùng cài đặt tại ngăn Bối cảnh tài chính hoặc chạy mô phỏng tại Bước 3.\n"
             "</boi_canh_tai_chinh_doanh_nghiep>"
         )
 
@@ -528,50 +577,32 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
     cf_adjustments = clean_context.get("counterfactual_adjustments")
 
     if not cf_timeline and snapshot:
-        try:
-            q_data = json.loads(snapshot.get("confirmed_payload_json", "{}"))
-            inflows_raw = (biz_ctx.get("expected_inflows") or []) if biz_ctx else []
-            parsed_inflows = []
-            for i in inflows_raw:
-                if isinstance(i, dict):
-                    parsed_inflows.append((int(i.get("day", 0)), int(i.get("amount_vnd", 0)), str(i.get("description", "Thu tiền")), bool(i.get("is_realized", True))))
-                elif isinstance(i, (list, tuple)) and len(i) >= 2:
-                    parsed_inflows.append((int(i[0]), int(i[1]), "Thu tiền", True))
-
-            sched_raw = q_data.get("payment_schedule") or []
-            parsed_sched = []
-            for s in sched_raw:
-                if isinstance(s, dict):
-                    parsed_sched.append((int(s.get("day", 0)), int(s.get("amount_vnd", 0)), str(s.get("label", "Thanh toán"))))
-                elif isinstance(s, (list, tuple)) and len(s) >= 2:
-                    lbl = str(s[2]) if len(s) > 2 else "Thanh toán"
-                    parsed_sched.append((int(s[0]), int(s[1]), lbl))
-
-            plan = MorphosInput(
-                sku=str(q_data.get("sku") or "SKU-TARGET"),
-                product_name=str(q_data.get("product_name") or "Sản phẩm"),
-                quantity=int(q_data.get("quantity") or 0),
-                unit=str(q_data.get("unit") or "hộp"),
-                moq=int(q_data.get("moq") or 0),
-                base_unit_price_vnd=int(q_data.get("base_unit_price_vnd") or 0),
-                shipping_fee_vnd=int(q_data.get("shipping_fee_vnd") or 0) if q_data.get("shipping_fee_vnd") is not None else None,
-                tax_vnd=int(q_data.get("tax_vnd") or 0) if q_data.get("tax_vnd") is not None else None,
-                other_cost_vnd=int(q_data.get("other_fees_vnd") or q_data.get("other_cost_vnd") or 0) if (q_data.get("other_fees_vnd") is not None or q_data.get("other_cost_vnd") is not None) else None,
-                quote_valid_until_day=int(q_data.get("quote_valid_until_day") or 30),
-                initial_cash_vnd=int(biz_ctx.get("initial_cash_vnd") or 50000000) if biz_ctx else 50000000,
-                min_reserve_vnd=int(biz_ctx.get("min_reserve_vnd") or 10000000) if biz_ctx else 10000000,
-                payment_schedule=parsed_sched,
-                expected_inflows=parsed_inflows,
-                all_required_fields_confirmed=True,
-            )
-            eval_res = evaluate_morphos_plan(plan)
-            cf_timeline = eval_res.get("cashflow_timeline")
-            neg_milestones = eval_res.get("negative_milestones")
-            if neg_milestones:
-                cf_res = compute_counterfactual_adjustments(plan, neg_milestones)
-                cf_adjustments = cf_res.get("adjustments")
-        except Exception as exc:
-            logger.warning(f"Tự động tính MORPHOS cho Chatbox context thất bại: {exc}")
+        # Chat không được tự dựng lại kịch bản ngầm: chỉ tính khi có vốn đầu kỳ rõ ràng
+        if resolved_initial_cash is not None:
+            try:
+                plan = build_morphos_input({
+                    "quote_id": clean_context.get("quote_id"),
+                    "sku": clean_context.get("sku"),
+                    "initial_cash_vnd": resolved_initial_cash,
+                    "min_reserve_vnd": resolved_min_reserve,
+                    "workspace_id": workspace,
+                }, workspace=workspace)
+                eval_res = evaluate_morphos_plan(plan)
+                cf_timeline = eval_res.get("cashflow_timeline")
+                neg_milestones = eval_res.get("negative_milestones")
+                if neg_milestones:
+                    cf_res = compute_counterfactual_adjustments(plan, eval_res)
+                    cf_adjustments = [
+                        adj.model_dump() if hasattr(adj, "model_dump") else adj
+                        for adj in cf_res.recommended_adjustments
+                    ]
+            except Exception as exc:
+                logger.warning(f"Tính toán MORPHOS cho Chatbox context thất bại: {exc}")
+        else:
+            # Thiếu bối cảnh tài chính: thông báo rõ ràng, tuyệt đối không tự điền 50tr hay 10tr
+            cf_timeline = None
+            neg_milestones = None
+            cf_adjustments = None
 
     morphos_block_lines = []
     if cf_timeline:

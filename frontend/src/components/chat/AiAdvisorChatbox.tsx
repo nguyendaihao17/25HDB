@@ -1,515 +1,254 @@
-import React, { useState, useRef, useEffect } from 'react';
-import {
-  Send,
-  X,
-  Trash2,
-  RefreshCw,
-  Copy,
-  Check,
-  Bot,
-  HelpCircle,
-  Sparkles,
-} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpRight, ChartNoAxesCombined, ChevronRight, CircleAlert, FileCheck2, Plus, Search, Sparkles, X } from 'lucide-react';
 import { api } from '../../services/api';
-import { useToast } from '../../context/ToastContext';
-import { SystemHealth, ChatMessage, ChartSpec } from '../../types';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { motion, AnimatePresence } from 'framer-motion';
-
-interface ExtendedChatMessage extends ChatMessage {
-  chart_spec?: ChartSpec;
-}
+import type { ChatMessage, ChatResponse, SystemHealth } from '../../types';
+import { Button, StatusBadge, StatusPill } from '../common';
+import { AdvisorReply } from './AdvisorReply';
 
 interface AiAdvisorChatboxProps {
   health: SystemHealth | null;
-  onRefreshHealth?: () => void;
-  currentContext?: {
+  stepLabel: string;
+  currentContext: {
     sku?: string;
     quote_id?: string;
     product_name?: string;
     status?: string;
-    current_step?: string;
+    current_step: string;
+    initial_cash_vnd?: number;
+    min_reserve_vnd?: number;
+    cashflow_timeline?: unknown;
+    negative_milestones?: unknown;
+    simulation_id?: string;
   };
 }
 
-interface QuickPrompt {
-  label: string;
-  prompt: string;
+interface Turn {
+  question: string;
+  context: AiAdvisorChatboxProps['currentContext'];
+  reply?: ChatResponse;
+  failed?: boolean;
 }
 
-const QUICK_PROMPTS: QuickPrompt[] = [
-  {
-    label: 'Giải thích chi phí vốn ngầm',
-    prompt: 'Tại sao lại nói giá trả chậm 2 đợt của xưởng có lãi suất vốn ngầm đắt hơn vay ngân hàng?',
-  },
-  {
-    label: 'Tại sao bị âm quỹ?',
-    prompt: 'Hãy phân tích vì sao số dư tiền mặt của tôi bị âm tại Ngày 14 theo quy tắc Chi trước - Thu sau?',
-  },
-  {
-    label: 'Gợi ý đàm phán xưởng',
-    prompt: 'Dựa trên kết quả phản thực, tôi nên đàm phán lùi đợt thanh toán 2 sang ngày nào để an toàn vốn?',
-  },
-  {
-    label: '3 trạng thái MORPHOS',
-    prompt: '3 trạng thái DATA_INCOMPLETE, CONDITIONAL và REJECTED của MORPHOS có ý nghĩa cụ thể là gì?',
-  },
+const prompts = [
+  { icon: Search, label: 'Khám phá thị trường', prompt: 'Khi đánh giá một ngách TMĐT, tôi nên tìm những dữ liệu thị trường nào?' },
+  { icon: FileCheck2, label: 'Rà điều khoản báo giá', prompt: 'Tôi cần kiểm tra những điều khoản nào trước khi xác nhận báo giá của nhà cung cấp?' },
+  { icon: ChartNoAxesCombined, label: 'Phân tích dòng tiền', prompt: 'Những yếu tố nào khiến số dư tiền mặt xuống dưới mức dự phòng khi nhập hàng?' },
 ];
 
-// Helper to render markdown-like text safely
-const renderFormattedText = (text: string) => {
-  const lines = text.split('\n');
-  return lines.map((line, idx) => {
-    // Check bullet list
-    if (line.trim().startsWith('- ') || line.trim().startsWith('• ')) {
-      const content = line.trim().substring(2);
-      return (
-        <li key={idx} className="ml-4 list-disc my-0.5">
-          {renderInlineTokens(content)}
-        </li>
-      );
-    }
-    // Check numbered list
-    const numMatch = line.trim().match(/^(\d+)\.\s+(.*)/);
-    if (numMatch) {
-      return (
-        <li key={idx} className="ml-4 list-decimal my-0.5">
-          {renderInlineTokens(numMatch[2])}
-        </li>
-      );
-    }
-    // Check heading
-    if (line.trim().startsWith('### ')) {
-      return (
-        <h4 key={idx} className="font-semibold text-body mt-2 mb-1 text-fg">
-          {renderInlineTokens(line.trim().substring(4))}
-        </h4>
-      );
-    }
-    if (line.trim().startsWith('## ')) {
-      return (
-        <h3 key={idx} className="font-semibold text-h3 mt-2 mb-1 text-fg">
-          {renderInlineTokens(line.trim().substring(3))}
-        </h3>
-      );
-    }
-    if (!line.trim()) {
-      return <div key={idx} className="h-1.5" />;
-    }
-    return (
-      <p key={idx} className="my-1">
-        {renderInlineTokens(line)}
-      </p>
-    );
-  });
-};
+export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdvisorChatboxProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const requestPending = useRef(false);
+  const followLatest = useRef(true);
+  const [input, setInput] = useState('');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [hasNewReply, setHasNewReply] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<{ index: number; copied: boolean }>();
+  const lastTurn = turns[turns.length - 1];
+  const lastStatus = [...turns].reverse().find(turn => turn.reply && turn.reply.status !== 'BLOCKED_BY_GUARDRAIL')?.reply?.status;
+  const live = lastStatus ? lastStatus === 'SUCCESS_GEMINI_LIVE' : health?.state === 'CONNECTION_VERIFIED';
+  const fallback = lastStatus === 'FALLBACK_EXPERT_ENGINE';
 
-const renderInlineTokens = (text: string) => {
-  // Simple token parser for **bold** and `code`
-  const parts = text.split(/(\*\*.*?\*\*|`.*?`)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={i} className="font-semibold text-fg">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return (
-        <code key={i} className="tabular-nums text-caption bg-bg px-1.5 py-0.5 rounded border border-border text-primary font-medium">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return part;
-  });
-};
-
-export const AiAdvisorChatbox: React.FC<AiAdvisorChatboxProps> = ({
-  health,
-  currentContext = {},
-}) => {
-  const { showToast } = useToast();
-  const [isOpen, setIsOpen] = useState<boolean>(false);
-  const [input, setInput] = useState<string>('');
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
-  const [messages, setMessages] = useState<ExtendedChatMessage[]>([
-    {
-      role: 'assistant',
-      content:
-        'Xin chào! Tôi là Trợ Lý Cố Vấn Doanh Nghiệp VIETBIZ GENESIS. Tôi có thể giúp bạn giải thích nguyên nhân thâm hụt tiền mặt MORPHOS, bóc tách lãi suất vốn ngầm từ xưởng hoặc gợi ý phương án đàm phán.',
-    },
-  ]);
-
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Status badge: DEMO / DỰ PHÒNG / LIVE
-  const [chatStatus, setChatStatus] = useState<'DEMO' | 'DỰ PHÒNG' | 'LIVE'>(
-    health?.state === 'CONNECTION_VERIFIED' ? 'LIVE' : 'DEMO'
-  );
+  function showLatest() {
+    const log = transcript.current;
+    if (log) log.scrollTop = log.scrollHeight;
+    followLatest.current = true;
+    setHasNewReply(false);
+  }
 
   useEffect(() => {
-    if (health?.state === 'CONNECTION_VERIFIED') {
-      setChatStatus('LIVE');
-    } else {
-      setChatStatus('DEMO');
-    }
-  }, [health?.state]);
+    const log = transcript.current;
+    if (dialog.current?.open && log && followLatest.current) log.scrollTop = log.scrollHeight;
+  }, [turns, isLoading]);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  async function send(question: string, retry?: Turn) {
+    const text = question.trim();
+    if (!text || requestPending.current) return;
 
-  useEffect(() => {
-    if (isOpen) {
-      scrollToBottom();
-      setTimeout(() => inputRef.current?.focus(), 150);
-    }
-  }, [isOpen, messages]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        setIsOpen(false);
-      }
+    const turn: Turn = { question: text, context: retry?.context ?? currentContext };
+    const priorTurns = retry ? turns.slice(0, -1) : turns;
+    const isGreeting = (str: string) => {
+      const lower = str.trim().toLowerCase();
+      return lower.startsWith('xin chào') || lower.startsWith('chào bạn') || lower.includes('tôi là cố vấn') || lower.startsWith('chào anh') || lower.startsWith('chào chị');
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
 
-  const handleSendMessage = async (customText?: string) => {
-    const textToSend = customText || input;
-    if (!textToSend.trim() || isLoading) return;
-
-    const userMessage: ChatMessage = { role: 'user', content: textToSend.trim() };
-    const updatedMessages = [...messages, userMessage];
-    setMessages(updatedMessages);
-    setInput('');
+    // The chat API accepts at most 20 messages. Keep complete recent turns and filter out greetings.
+    const history = priorTurns
+      .filter(item => item.reply?.status !== 'BLOCKED_BY_GUARDRAIL' && (item.reply?.reply?.trim() || item.reply?.chart_spec))
+      .filter(item => !isGreeting(item.question) && !(item.reply?.reply && isGreeting(item.reply.reply)))
+      .slice(-9)
+      .flatMap<ChatMessage>(item => item.reply ? [
+        { role: 'user', content: item.question },
+        { role: 'assistant', content: Array.from(item.reply.reply || '').slice(0, 4000).join('') },
+      ] : []);
+    const messagesToSend: ChatMessage[] = [...history, { role: 'user' as const, content: text }].slice(-20);
+    requestPending.current = true;
+    setTurns([...priorTurns, turn]);
     setIsLoading(true);
+    followLatest.current = true;
+    setHasNewReply(false);
+    if (!retry) setInput('');
+    composer.current?.focus({ preventScroll: true });
 
     try {
-      const res = await api.sendChatMessage(updatedMessages, currentContext);
-      if (res.model_id && res.model_id.includes('gemini')) {
-        setChatStatus('LIVE');
-      } else if (res.model_id && res.model_id.includes('fallback')) {
-        setChatStatus('DỰ PHÒNG');
-      } else {
-        setChatStatus('DEMO');
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: res.reply || 'Không có phản hồi từ máy chủ.',
-          chart_spec: res.chart_spec,
-        },
-      ]);
-    } catch (err: any) {
-      setChatStatus('DỰ PHÒNG');
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: `⚠️ Có lỗi kết nối tới trợ lý AI: ${err.message || 'Lỗi không xác định'}. Bạn có thể kiểm tra lại cấu hình API Key.`,
-        },
-      ]);
+      const reply = await api.sendChatMessage(messagesToSend, turn.context);
+      if (!reply.reply?.trim() && !reply.chart_spec) throw new Error('Phản hồi trống');
+      setTurns([...priorTurns, { ...turn, reply }]);
+    } catch {
+      setTurns([...priorTurns, { ...turn, failed: true }]);
     } finally {
+      requestPending.current = false;
       setIsLoading(false);
+      setHasNewReply(!followLatest.current);
     }
-  };
+  }
 
-  const handleCopyMessage = (content: string, index: number) => {
-    navigator.clipboard.writeText(content);
-    setCopiedIndex(index);
-    showToast('Đã sao chép nội dung tin nhắn!', 'success');
-    setTimeout(() => setCopiedIndex(null), 2000);
-  };
-
-  const handleClearHistory = () => {
-    setMessages([
-      {
-        role: 'assistant',
-        content: 'Đã xóa lịch sử trò chuyện. Bạn muốn tìm hiểu hoặc phân tích phương án nào tiếp theo?',
-      },
-    ]);
-    showToast('Đã làm mới cuộc hội thoại!', 'info');
-  };
-
-  const getStepLabel = () => {
-    switch (currentContext.current_step) {
-      case 'step1':
-        return 'Bước 1: Thị Trường & Ngách';
-      case 'step2':
-        return 'Bước 2: Đối Chiếu Báo Giá';
-      case 'step3':
-        return 'Bước 3: Động Cơ MORPHOS';
-      case 'benchmark':
-        return 'Bước 4: 20 Ca Đối Chứng';
-      default:
-        return 'Hệ Thống';
+  async function copy(text: string, index: number) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyFeedback({ index, copied: true });
+    } catch {
+      setCopyFeedback({ index, copied: false });
     }
-  };
+  }
 
   return (
     <>
-      {/* 1. Floating Action Button (placed at bottom-20 so it never overlaps BottomActionBar) */}
-      <div className="fixed bottom-[4.5rem] right-3 sm:right-5 z-30">
-        <AnimatePresence>
-          {!isOpen && (
-            <motion.button
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.8, opacity: 0 }}
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => setIsOpen(true)}
-              title="Mở Trợ Lý Cố Vấn Doanh Nghiệp (Gemini)"
-              aria-label="Mở Trợ Lý Cố Vấn Doanh Nghiệp"
-              className="w-11 h-11 rounded-[14px] button-primary shadow-lg flex items-center justify-center transition-all cursor-pointer focus-ring"
-            >
-              <Bot className="w-6 h-6 stroke-[2]" />
-            </motion.button>
-          )}
-        </AnimatePresence>
-      </div>
+      <button
+        type="button"
+        onClick={() => { dialog.current?.showModal(); composer.current?.focus({ preventScroll: true }); showLatest(); }}
+        aria-haspopup="dialog"
+        aria-label="Mở Cố vấn VietBiz"
+        className="advisor-launcher button-primary btn-press focus-ring fixed bottom-[4.5rem] right-3 z-30 inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 text-sm font-semibold sm:right-5"
+      >
+        <Sparkles className="size-[18px]" aria-hidden="true" />
+        <span className="hidden sm:inline">Cố vấn AI</span>
+      </button>
 
-      {/* 2. Drawer Backdrop + Side Sheet (400px on desktop, full sheet on mobile) */}
-      <AnimatePresence>
-        {isOpen && (
-          <>
-            {/* Overlay backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsOpen(false)}
-              className="fixed inset-0 bg-black/40 z-50"
-            />
+      <dialog ref={dialog} className="advisor-sheet border border-border bg-surface text-fg" aria-labelledby="advisor-heading">
+        <div className="flex h-full min-h-0 flex-col">
+          <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
+            <span className="advisor-mark grid size-10 shrink-0 place-items-center rounded-control"><Sparkles className="size-5" aria-hidden="true" /></span>
+            <div className="min-w-0 flex-1">
+              <h2 id="advisor-heading" className="text-h3">Cố vấn VietBiz</h2>
+              <span role="status" className="flex items-center gap-1.5 text-caption text-muted">
+                <span className={`size-1.5 rounded-full ${live ? 'bg-success' : fallback ? 'bg-warning' : 'bg-subtle'}`} aria-hidden="true" />
+                {live ? 'Gemini trực tuyến' : fallback ? 'Chế độ dự phòng' : 'Chế độ ngoại tuyến'}
+              </span>
+            </div>
+            {turns.length > 0 && (
+              <button type="button" disabled={isLoading} onClick={() => { setTurns([]); setCopyFeedback(undefined); setHasNewReply(false); composer.current?.focus(); }} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" className="advisor-icon-button">
+                <Plus className="size-5" aria-hidden="true" />
+              </button>
+            )}
+            <button type="button" onClick={() => dialog.current?.close()} aria-label="Đóng Cố vấn VietBiz" className="advisor-icon-button"><X className="size-5" aria-hidden="true" /></button>
+          </header>
 
-            {/* Right Drawer */}
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Cố vấn AI Doanh nghiệp VIETBIZ"
-              className="fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[400px] h-full flex flex-col bg-surface border-l border-border shadow-2xl"
+          <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2 px-4 py-2 text-caption text-muted sm:px-5">
+            <span>Đang xem</span>
+            <ChevronRight className="size-3 text-subtle" aria-hidden="true" />
+            <span className="font-semibold text-fg">{stepLabel}</span>
+            {currentContext.sku && <span className="break-all font-mono">{currentContext.sku}</span>}
+            {currentContext.status && <StatusBadge status={currentContext.status} showIcon={false} size="sm" />}
+          </div>
+
+          <div className="relative min-h-0 flex-1">
+            <div
+              ref={transcript}
+              className="h-full overflow-y-auto overscroll-contain px-4 py-5 sm:px-5"
+              onScroll={event => {
+                const log = event.currentTarget;
+                followLatest.current = log.scrollHeight - log.clientHeight - log.scrollTop < 64;
+                if (followLatest.current) setHasNewReply(false);
+              }}
             >
-              {/* Header */}
-              <div className="p-4 border-b border-border bg-surface flex items-center justify-between shrink-0">
-                <div className="flex items-center space-x-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                    <Bot className="w-4 h-4" />
-                  </div>
+              {turns.length === 0 && (
+                <div className="advisor-reveal space-y-5 py-3 sm:py-6">
                   <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="text-body font-semibold text-fg">
-                        Trợ lý Cố vấn AI
-                      </span>
-                      {/* Mode badge: DEMO / DỰ PHÒNG / LIVE */}
-                      <span
-                        className={`inline-flex items-center space-x-1 px-1.5 py-0.5 rounded text-caption tabular-nums font-semibold border ${
-                          chatStatus === 'LIVE'
-                            ? 'bg-success/10 text-success border-success/30'
-                            : chatStatus === 'DỰ PHÒNG'
-                            ? 'bg-warning/10 text-warning border-warning/30'
-                            : 'bg-info/10 text-info border-info/30'
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            chatStatus === 'LIVE'
-                              ? 'bg-success '
-                              : chatStatus === 'DỰ PHÒNG'
-                              ? 'bg-warning'
-                              : 'bg-info'
-                          }`}
-                        />
-                        <span>{chatStatus === 'LIVE' ? 'Trực tuyến' : chatStatus === 'DỰ PHÒNG' ? 'Dự phòng' : 'Ngoại tuyến'}</span>
-                      </span>
-                    </div>
-                    <div className="text-caption text-muted font-mono">
-                      {health?.model_id || 'gemini-2.5-flash-lite'}
-                    </div>
+                    <h3 className="text-h2">Bạn muốn tìm hiểu điều gì?</h3>
+                    <p className="mt-1.5 text-sm text-muted">Tra cứu thị trường, đọc báo giá hoặc tìm nguyên nhân thiếu hụt dòng tiền.</p>
                   </div>
-                </div>
-
-                {/* Header Action Icons */}
-                <div className="flex items-center space-x-1">
-                  <button
-                    onClick={handleClearHistory}
-                    title="Làm mới cuộc trò chuyện"
-                    className="p-1.5 rounded-lg text-muted hover:text-fg hover:bg-bg transition-colors cursor-pointer focus-ring"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setIsOpen(false)}
-                    title="Đóng cố vấn"
-                    className="p-1.5 rounded-lg text-muted hover:text-fg hover:bg-bg transition-colors cursor-pointer focus-ring"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Context Chip Strip */}
-              <div className="px-4 py-2 bg-bg border-b border-border text-caption flex items-center justify-between text-muted shrink-0">
-                <div className="flex items-center space-x-1.5 truncate">
-                  <span className="text-muted">Đang xem:</span>
-                  <span className="font-medium text-fg">{getStepLabel()}</span>
-                  {currentContext.sku && (
-                    <>
-                      <span>·</span>
-                      <strong className="font-mono text-fg">{currentContext.sku}</strong>
-                    </>
-                  )}
-                </div>
-                {currentContext.status && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-caption font-semibold tabular-nums ${
-                      currentContext.status === 'CONDITIONAL'
-                        ? 'bg-warning/10 text-warning border border-warning/30'
-                        : currentContext.status === 'REJECTED'
-                        ? 'bg-danger/10 text-danger border border-danger/30'
-                        : 'bg-muted/10 text-muted border border-border'
-                    }`}
-                  >
-                    {currentContext.status}
-                  </span>
-                )}
-              </div>
-
-              {/* Messages Body */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3.5 text-body bg-surface">
-                {messages.map((m, idx) => (
-                  <div
-                    key={idx}
-                    className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
-                  >
-                    <div className="flex items-center space-x-1.5 mb-1 px-1">
-                      <span className="text-caption text-muted">
-                        {m.role === 'user' ? 'Bạn' : 'Trợ lý VIETBIZ'}
-                      </span>
-                    </div>
-
-                    <div
-                      className={`relative group max-w-[92%] p-3 rounded-card text-body leading-relaxed break-words ${
-                        m.role === 'user'
-                          ? 'bg-primary on-brand shadow-sm'
-                          : 'bg-bg text-fg border border-border shadow-xs'
-                      }`}
-                    >
-                      {m.role === 'assistant' ? renderFormattedText(m.content) : m.content}
-
-                      {m.chart_spec && (
-                        <div className="mt-3 p-3 bg-surface rounded-xl border border-border shadow-xs">
-                          <div className="text-[11px] font-semibold text-fg mb-1">{m.chart_spec.title}</div>
-                          {m.chart_spec.description && (
-                            <p className="text-[10px] text-muted mb-2">{m.chart_spec.description}</p>
-                          )}
-                          <div className="h-44 w-full">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <BarChart data={m.chart_spec.data} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                                <XAxis dataKey={m.chart_spec.x_key} tick={{ fontSize: 10 }} />
-                                <YAxis tick={{ fontSize: 10 }} />
-                                <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
-                                {m.chart_spec.y_keys.map((yk: { key: string; name: string; color?: string }) => (
-                                  <Bar key={yk.key} dataKey={yk.key} name={yk.name} fill={yk.color || '#2563eb'} radius={[4, 4, 0, 0]} />
-                                ))}
-                              </BarChart>
-                            </ResponsiveContainer>
-                          </div>
-                        </div>
-                      )}
-
-                      {m.role === 'assistant' && (
-                        <button
-                          onClick={() => handleCopyMessage(m.content, idx)}
-                          className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 p-1 rounded bg-surface/90 hover:bg-surface text-muted hover:text-fg border border-border transition-all cursor-pointer shadow-xs"
-                          title="Sao chép câu trả lời"
-                        >
-                          {copiedIndex === idx ? (
-                            <Check className="w-3.5 h-3.5 text-success" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
+                  <ul className="divide-y divide-border rounded-card border border-border bg-surface">
+                    {prompts.map(({ icon: Icon, label, prompt }) => (
+                      <li key={label}>
+                        <button type="button" onClick={() => void send(prompt)} className="focus-ring flex min-h-12 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm font-semibold transition-colors hover:bg-surface-2">
+                          <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                          {label}
+                          <ArrowUpRight className="ml-auto size-4 shrink-0 text-muted" aria-hidden="true" />
                         </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-
-                {isLoading && (
-                  <div className="flex items-center space-x-2 text-muted text-caption p-2">
-                    <RefreshCw className="w-3.5 h-3.5 loading-indicator text-primary" />
-                    <span>Trợ lý AI đang suy nghĩ và tính toán...</span>
-                  </div>
-                )}
-
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* Quick Prompt Chips */}
-              {messages.length <= 2 && (
-                <div className="p-3 border-t border-border bg-bg/50 shrink-0">
-                  <div className="text-caption text-muted font-medium mb-1.5">
-                    Gợi ý câu hỏi nhanh:
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_PROMPTS.map((qp, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => handleSendMessage(qp.prompt)}
-                        className="text-caption text-left px-2.5 py-1.5 rounded-full bg-surface border border-border text-fg hover:border-primary hover:text-primary transition-colors cursor-pointer"
-                      >
-                        {qp.label}
-                      </button>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
               )}
 
-              {/* Chat Input Bar */}
-              <div className="p-3 border-t border-border bg-surface shrink-0">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleSendMessage();
-                  }}
-                  className="flex items-center space-x-2"
-                >
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder="Hỏi về chi phí vốn ngầm, số dư âm..."
-                    disabled={isLoading}
-                    aria-label="Tin nhắn cho cố vấn"
-                    className="workspace-input flex-1 disabled:opacity-50"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!input.trim() || isLoading}
-                    className="p-2 rounded-button button-primary cursor-pointer focus-ring transition-opacity"
-                    aria-label="Gửi tin nhắn"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
+              <div role="log" aria-label="Nội dung cuộc trò chuyện" className="space-y-6">
+                {turns.map((turn, index) => (
+                  <div key={index} className="space-y-4">
+                    <div className="advisor-reveal ml-auto w-fit max-w-[88%] rounded-card rounded-br-sm border border-primary/20 bg-primary/10 px-3.5 py-2.5">
+                      <p className="whitespace-pre-wrap break-words text-sm"><span className="sr-only">Bạn: </span>{turn.question}</p>
+                    </div>
+                    {turn.reply && (
+                      <div className="advisor-reveal space-y-2">
+                        <div className="flex items-center gap-2 text-caption font-semibold text-primary"><Sparkles className="size-4" aria-hidden="true" /> Cố vấn VietBiz</div>
+                        {turn.reply.status === 'FALLBACK_EXPERT_ENGINE' && <StatusPill tone="warning" showIcon={false}>Phản hồi dự phòng</StatusPill>}
+                        <AdvisorReply reply={turn.reply} copied={copyFeedback?.index === index && copyFeedback.copied} onCopy={() => void copy(turn.reply?.reply ?? '', index)} />
+                        {copyFeedback?.index === index && !copyFeedback.copied && <p role="status" className="text-caption text-danger">Không thể sao chép. Bạn có thể chọn văn bản và sao chép thủ công.</p>}
+                      </div>
+                    )}
+                    {turn.failed && (
+                      <div className="advisor-reveal rounded-card border border-danger/20 bg-danger/5 p-3">
+                        <p className="flex items-center gap-2 text-sm text-danger"><CircleAlert className="size-4 shrink-0" aria-hidden="true" /> Chưa nhận được phản hồi.</p>
+                        {turn === lastTurn && <Button variant="secondary" size="sm" className="mt-2" onClick={() => void send(turn.question, turn)}>Thử lại</Button>}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+
+              <div role="status">
+                {isLoading && (
+                  <div className="advisor-reveal mt-4 inline-flex items-center gap-2 rounded-control bg-surface-2 px-3 py-2 text-sm text-muted">
+                    <span className="advisor-dots flex gap-1 text-primary" aria-hidden="true"><i /><i /><i /></span>
+                    Đang chờ phản hồi…
+                  </div>
+                )}
+              </div>
+            </div>
+            {hasNewReply && (
+              <button type="button" onClick={showLatest} className="focus-ring absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-3 py-2 text-caption font-semibold shadow-sm">
+                Xem phản hồi mới <ArrowDown className="size-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="shrink-0 border-t border-border bg-surface p-3 sm:px-5 sm:py-4">
+            <form onSubmit={event => { event.preventDefault(); void send(input); }} className="advisor-composer flex items-end gap-2 rounded-card border border-border bg-surface-2 p-2">
+              <textarea
+                ref={composer}
+                aria-label="Câu hỏi cho Cố vấn VietBiz"
+                value={input}
+                onChange={event => setInput(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                    event.preventDefault();
+                    void send(input);
+                  }
+                }}
+                rows={2}
+                maxLength={4000}
+                placeholder="Hỏi về thị trường, báo giá hoặc dòng tiền…"
+                className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-base text-fg outline-none placeholder:text-subtle sm:text-sm"
+              />
+              <button type="submit" disabled={isLoading || !input.trim()} aria-label="Gửi câu hỏi" className="button-primary btn-press focus-ring grid size-10 shrink-0 place-items-center rounded-control disabled:cursor-not-allowed disabled:bg-surface disabled:text-subtle">
+                <ArrowUp className="size-5" aria-hidden="true" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </dialog>
     </>
   );
-};
+}

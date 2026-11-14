@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowUpRight, Plus, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
+import { ArrowDown, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { Sidebar, workspaceSteps } from './components/layout/Sidebar';
@@ -28,7 +28,7 @@ const SourcingOptimizationPanel = lazy(() => import('./components/step3_morphos/
 const BenchmarkLab = lazy(() => import('./components/validation_lab/BenchmarkLab').then(m => ({ default: m.BenchmarkLab })));
 
 const stepCopy = {
-  step1: ['Thị trường & ngách', 'Hỏi đáp có dẫn nguồn thị trường, sau đó đánh giá ngách trước khi làm việc với nhà cung cấp.'],
+  step1: ['Thị trường & ngách', 'Tra cứu thị trường và đánh giá ngách trước khi lấy báo giá từ nhà cung cấp.'],
   step2: ['Đối chiếu báo giá', 'Kiểm tra điều khoản, so sánh đa chiều nhà cung cấp và xác nhận báo giá.'],
   step3: ['Thẩm định dòng tiền (MORPHOS)', 'Xem số dư thấp nhất, so sánh phương án nhập hàng và tối ưu hiệu quả kinh doanh.'],
   benchmark: ['Bộ kiểm chứng 20 tình huống', 'Chạy 20 tình huống và so sánh kết quả với kỳ vọng.'],
@@ -38,7 +38,7 @@ function MainAppContent() {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<StepId>('step1');
   const [health, setHealth] = useState<SystemHealth | null>(null);
-  const [isVerifying, setIsVerifying] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(true);
   const [opportunity, setOpportunity] = useState<{ sku: string; name: string }>();
   const [quote, setQuote] = useState<ConfirmedQuote>();
   const [businessContext, setBusinessContext] = useState<BusinessContextResponse | null>(null);
@@ -55,6 +55,8 @@ function MainAppContent() {
       setHealth(await api.getAiHealth(forceProbe));
     } catch {
       setHealth(null);
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -131,6 +133,7 @@ function MainAppContent() {
   };
 
   const [title, description] = stepCopy[activeTab];
+  const isMarket = activeTab === 'step1';
   const currentStep = workspaceSteps.findIndex(step => step.id === activeTab);
   const nextStep = workspaceSteps[(currentStep + 1) % workspaceSteps.length].id;
   const result = simulation?.result;
@@ -139,39 +142,29 @@ function MainAppContent() {
     : null;
 
   return (
-    <div className="workspace min-h-screen text-fg lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
+    <div className="workspace min-h-screen text-fg lg:grid lg:grid-cols-[216px_minmax(0,1fr)]">
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">Đến nội dung chính</a>
       <Sidebar activeStep={activeTab} onSelectStep={selectStep} morphosLocked={!quote} />
       <div className="flex min-w-0 flex-col">
         <Header health={health} onVerify={handleVerify} isVerifying={isVerifying} step={title} />
-        <main id="workspace-main" className="workspace-width flex-1 pb-16 pt-7 sm:pt-9" tabIndex={-1}>
-          <section className={'workspace-hero mb-6 sm:mb-8 ' + (activeTab === 'step1' ? 'workspace-hero-market' : '')}>
-
-            <div className="relative">
-              <p className="mb-3 flex items-center gap-2 text-caption text-primary"><span className="hero-line" aria-hidden="true" /> Bước <span className="tabular-nums">{workspaceSteps[currentStep].number} / 04</span></p>
+        <main id="workspace-main" className="workspace-width flex-1 pb-12 pt-4 sm:pt-6" tabIndex={-1}>
+          <section className={`workspace-hero mb-5 ${isMarket ? 'workspace-hero-market' : ''}`}>
+            <div className="min-w-0">
               <h1 ref={pageHeading} tabIndex={-1} className="workspace-title">{title}</h1>
-              <p className="mt-3 max-w-[55ch] text-body text-muted">{description}</p>
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setIsContextDrawerOpen(true)}
-                  leftIcon={<Wallet className="size-4 text-primary" />}
-                >
-                  Bối cảnh tài chính ({businessContext ? formatVnd(businessContext.initial_cash_vnd) : 'Chưa thiết lập'})
-                </Button>
-              </div>
-              {activeTab === 'step1' && (
-                <div className="mt-6 flex flex-wrap gap-2.5">
-                  <a href="#niche-screening" className="button-primary btn-press focus-ring inline-flex min-h-10 items-center gap-2 rounded-control px-3.5 text-sm font-semibold">
-                    <Plus className="size-4" /> Đánh giá ngách
-                  </a>
-                  <Button variant="secondary" onClick={() => selectStep('step2')} rightIcon={<ArrowUpRight className="size-4" />}>Đối chiếu báo giá</Button>
-                </div>
-              )}
+              <p className="workspace-hero-description mt-2 text-body">{description}</p>
               {activeTab === 'step3' && quote && (
                 <p className="mt-4 inline-flex flex-wrap items-center gap-2 text-sm text-primary"><ShieldCheck className="size-4" /> {quote.product_name} <span className="font-mono text-xs text-muted">{quote.sku}</span></p>
               )}
+            </div>
+            <div className="workspace-hero-actions flex flex-wrap gap-2">
+              {isMarket && (
+                <a href="#niche-screening" className="workspace-hero-primary btn-press inline-flex min-h-10 items-center gap-2 rounded-control px-3.5 text-sm font-semibold">
+                  Đánh giá ngách <ArrowDown className="size-4" aria-hidden="true" />
+                </a>
+              )}
+              <Button variant="secondary" onClick={() => setIsContextDrawerOpen(true)} leftIcon={<Wallet className="size-4" />}>
+                Bối cảnh tài chính{businessContext && <span className="tabular-nums"> · {formatVnd(businessContext.initial_cash_vnd)}</span>}
+              </Button>
             </div>
           </section>
           <AnimatePresence mode="wait" initial={false}>
@@ -226,7 +219,7 @@ function MainAppContent() {
                           <BarrierDiagnosisPanel morphosResponse={result} rawPlanRequest={simulation.plan} />
                         </div>
                         <InflowFeasibilityChart rawPlanRequest={simulation.plan} />
-                        <SourcingOptimizationPanel quoteId={quote?.quote_id} quantity={quote?.quantity} defaultLandedCost={result?.merchandise_subtotal_vnd ? Math.round(result.merchandise_subtotal_vnd / (quote?.quantity || 1)) : undefined} />
+                        <SourcingOptimizationPanel quoteId={quote.quote_id} />
                       </>
                     )}
                   </>
@@ -237,7 +230,21 @@ function MainAppContent() {
           </AnimatePresence>
         </main>
         <BottomActionBar currentStep={activeTab} onBack={currentStep > 0 ? () => selectStep(workspaceSteps[currentStep - 1].id) : undefined} onNext={() => selectStep(nextStep)} isNextDisabled={activeTab === 'step2' && !quote} />
-        <AiAdvisorChatbox health={health} onRefreshHealth={refreshHealth} currentContext={{ sku: quote?.sku ?? opportunity?.sku, product_name: quote?.product_name ?? opportunity?.name, status: result?.status, quote_id: quote?.quote_id, current_step: activeTab }} />
+        <AiAdvisorChatbox
+          health={health}
+          stepLabel={title}
+          currentContext={{
+            sku: quote?.sku ?? opportunity?.sku,
+            product_name: quote?.product_name ?? opportunity?.name,
+            status: result?.status,
+            quote_id: quote?.quote_id,
+            current_step: activeTab,
+            initial_cash_vnd: businessContext?.initial_cash_vnd,
+            min_reserve_vnd: businessContext?.min_reserve_vnd,
+            cashflow_timeline: result?.cashflow_timeline,
+            negative_milestones: result?.negative_milestones,
+          }}
+        />
         <BusinessContextDrawer isOpen={isContextDrawerOpen} onClose={() => setIsContextDrawerOpen(false)} onContextUpdated={ctx => { setBusinessContext(ctx); showToast('Đã lưu bối cảnh tài chính doanh nghiệp!', 'success'); }} />
       </div>
     </div>

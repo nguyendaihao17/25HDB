@@ -18,7 +18,8 @@ RATE_LIMIT_RULES: Dict[str, Tuple[int, int]] = {
     "/api/rag/upload": (10, 60),          # 10 requests / 60s
     "/api/quotes/extract": (20, 60),      # 20 requests / 60s
     "/api/quotes/extract-image": (20, 60),# 20 requests / 60s
-    "/api/ai/chat": (30, 60),             # 30 requests / 60s
+    "/api/chat": (30, 60),                # 30 requests / 60s (endpoint chatbox chính)
+    "/api/ai/chat": (30, 60),             # 30 requests / 60s (alias tương thích)
 }
 
 # Bộ nhớ in-memory lưu trữ lịch sử timestamp: "path:client_ip" -> [timestamps]

@@ -223,10 +223,12 @@ class TestChatAndConfig(unittest.TestCase):
         self.assertIsNotNone(data["chart_spec"])
         chart = data["chart_spec"]
         self.assertEqual(chart["chart_type"], "bar")
-        self.assertTrue(len(chart["data"]) > 0)
         self.assertEqual(chart["unit"], "VND")
         # Khối JSON thô không bị lặp trong reply text
         self.assertNotIn('```json', data["reply"])
+        # Khi chưa có báo giá, biểu đồ ở trạng thái trống và không vẽ xưởng mẫu bịa đặt
+        self.assertNotIn("Xưởng A (Mẫu)", data["reply"])
+        self.assertNotIn("Xưởng B (Mẫu)", data["reply"])
 
     def test_chat_gemini_live_uses_chatbox_prompt_and_injects_business_context(self):
         """Khi Gemini live hoạt động, Chatbox dùng VIETBIZ_CHATBOX_SYSTEM_PROMPT và nạp bối cảnh doanh nghiệp."""
