@@ -325,6 +325,15 @@ export const api = {
     return res.json();
   },
 
+  async listSampleQuotes(): Promise<ConfirmedQuoteItem[]> {
+    const res = await apiFetch(`${API_BASE}/quotes/sample`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lấy danh sách báo giá mẫu');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
   async compareSuppliers(quoteIds: string[]): Promise<SupplierComparisonResponse> {
     const res = await apiFetch(`${API_BASE}/compare/suppliers`, {
       method: 'POST',

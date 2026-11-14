@@ -59,11 +59,11 @@ def calculate_sourcing_economics(
             data_label="assumption",
         )
 
-    # Chi phí về kho
+    # Chi phí về kho (hỗ trợ cả chuẩn tax_vnd và alias vat_vnd, shipping_fee_vnd và shipping_vnd)
     base_unit_price = int(quote.get("base_unit_price_vnd") or 0)
-    vat = int(quote.get("vat_vnd") or 0)
-    shipping = int(quote.get("shipping_fee_vnd") or 0)
-    other = int(quote.get("other_fees_vnd") or 0)
+    vat = int(quote.get("tax_vnd") or quote.get("vat_vnd") or 0)
+    shipping = int(quote.get("shipping_fee_vnd") or quote.get("shipping_vnd") or 0)
+    other = int(quote.get("other_cost_vnd") or quote.get("other_fees_vnd") or 0)
     merch_total = qty * base_unit_price
     total_landed = merch_total + vat + shipping + other
     landed_cost_per_unit = (total_landed // qty) if qty > 0 else base_unit_price

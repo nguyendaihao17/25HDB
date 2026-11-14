@@ -332,6 +332,7 @@ export interface ConfirmedQuoteItem {
   quote_id: string;
   content_hash: string;
   confirmed_at: string;
+  source?: 'extracted' | 'user_entered' | 'sample';
   payload: Record<string, any>;
 }
 
@@ -358,6 +359,7 @@ export interface SupplierComparisonItem {
   rank: number;
   rank_reason: string;
   is_recommended: boolean;
+  source?: 'extracted' | 'user_entered' | 'sample';
 }
 
 export interface SupplierComparisonResponse {
@@ -441,7 +443,13 @@ export interface ConfirmedQuote {
   unit: string;
   moq: number;
   base_unit_price_vnd: number;
+  shipping_fee_vnd?: number;
+  tax_vnd?: number;
+  other_cost_vnd?: number;
+  spot_total_price_vnd?: number;
+  total_payment_vnd?: number;
   quote_valid_until_day: number;
+  source?: 'extracted' | 'user_entered' | 'sample';
   payment_schedule: PaymentScheduleItem[];
 }
 

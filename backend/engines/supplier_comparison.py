@@ -173,6 +173,7 @@ def compare_supplier_quotes(
                 rank=1,
                 rank_reason="",
                 is_recommended=False,
+                source=q.get("source", "extracted"),
             )
         )
 

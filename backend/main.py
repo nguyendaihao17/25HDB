@@ -9,6 +9,7 @@ import json
 import copy
 import hashlib
 import logging
+from datetime import datetime
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, Depends, FastAPI, UploadFile, File, Form, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,6 +47,9 @@ from backend.ai.schemas import (
     QuoteCrossCheckResult,
     QuoteConfirmRequest,
     QuoteConfirmResponse,
+    StandardQuoteRecord,
+    QuoteSource,
+    PaymentScheduleItem,
     ExtractedField,
     ClauseRisk,
     RawImageQuoteExtraction,
@@ -1162,14 +1166,42 @@ def validate_quote_math(
 def confirm_quote_endpoint(req: QuoteConfirmRequest, workspace: str = Depends(current_workspace)):
     """
     Lưu snapshot báo giá đã được con người (HITL) xác nhận vào cơ sở dữ liệu.
-    Tạo hash nội dung SHA-256 để chống can thiệp hoặc thay đổi dữ liệu sau xác nhận.
+    Tạo hash nội dung SHA-256 bao phủ toàn bộ điều khoản (đơn giá, phí, thuế, trả ngay, lịch).
+    Tổng thanh toán được tính toán tất định ở server, không nhận từ client.
     """
-    raw_dict = req.model_dump()
-    content_hash = compute_quote_hash(raw_dict)
+    qty = req.quantity
+    base_price = req.base_unit_price_vnd
+    shipping = req.shipping_fee_vnd or 0
+    tax = req.tax_vnd or 0
+    other = req.other_cost_vnd or 0
+    total_payment = qty * base_price + shipping + tax + other
+
+    quote_record = StandardQuoteRecord(
+        quote_id=req.quote_id,
+        supplier_name=req.supplier_name or "Nhà cung cấp",
+        sku=req.sku,
+        product_name=req.product_name,
+        quantity=req.quantity,
+        unit=req.unit,
+        moq=req.moq,
+        base_unit_price_vnd=req.base_unit_price_vnd,
+        shipping_fee_vnd=shipping,
+        tax_vnd=tax,
+        other_cost_vnd=other,
+        spot_total_price_vnd=req.spot_total_price_vnd,
+        quote_valid_until_day=req.quote_valid_until_day,
+        payment_schedule=req.payment_schedule,
+        total_payment_vnd=total_payment,
+        source=req.source,
+        confirmed_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+    record_dict = quote_record.model_dump()
+    content_hash = compute_quote_hash(record_dict)
     saved = db.save_confirmed_quote(
         quote_id=req.quote_id,
         content_hash=content_hash,
-        confirmed_payload_json=req.model_dump_json(),
+        confirmed_payload_json=quote_record.model_dump_json(),
         workspace_id=workspace,
     )
     if not saved:
@@ -1177,7 +1209,7 @@ def confirm_quote_endpoint(req: QuoteConfirmRequest, workspace: str = Depends(cu
     db.log_audit_event(
         actor="USER",
         action_type="CONFIRM_QUOTE",
-        payload_summary=f"Xác nhận báo giá {req.quote_id} (hash: {content_hash[:8]})",
+        payload_summary=f"Xác nhận báo giá {req.quote_id} (hash: {content_hash[:8]}, tổng: {total_payment:,} đ)",
     )
     return QuoteConfirmResponse(
         status="CONFIRMED",
@@ -1238,7 +1270,8 @@ def screen_top_three_niches_endpoint(
 def _build_morphos_input(plan_req: MorphosEvaluationRequest, workspace: str) -> MorphosInput:
     """
     Helper gộp phần dựng MorphosInput từ MorphosEvaluationRequest.
-    Xác minh snapshot đã xác nhận (quote_id + content_hash) từ cơ sở dữ liệu.
+    Đọc điều khoản báo giá (đơn giá, phí, thuế, lịch thanh toán) từ bản lưu phía server (Single Source of Truth).
+    Người dùng chỉ cung cấp quote_id và phần điều chỉnh dòng tiền (tiền mặt đầu kỳ, dự trữ, khoản thu).
     """
     check_workspace(workspace, plan_req.workspace_id)
     tiers = [
@@ -1248,6 +1281,7 @@ def _build_morphos_input(plan_req: MorphosEvaluationRequest, workspace: str) -> 
 
     all_confirmed = False
     unconfirmed = list(plan_req.unconfirmed_field_names)
+    saved: Dict[str, Any] = {}
 
     if not plan_req.quote_id or not str(plan_req.quote_id).strip():
         unconfirmed.append("quote_id (Yêu cầu mã báo giá đã xác nhận qua /api/quotes/confirm)")
@@ -1256,34 +1290,62 @@ def _build_morphos_input(plan_req: MorphosEvaluationRequest, workspace: str) -> 
         if not snapshot:
             unconfirmed.append("Không tìm thấy báo giá đã xác nhận trong workspace.")
         else:
-            current_hash = compute_quote_hash(plan_req.model_dump())
-            if current_hash != snapshot["content_hash"]:
-                unconfirmed.append("Nội dung báo giá đã bị thay đổi so với bản snapshot đã xác nhận trong DB")
-            else:
-                all_confirmed = True
+            try:
+                saved = json.loads(snapshot.get("confirmed_payload_json", "{}"))
+            except Exception:
+                saved = {}
+            all_confirmed = True
+
+    # Chuẩn hóa lịch thanh toán: ưu tiên đọc từ bản lưu phía server
+    saved_schedule = saved.get("payment_schedule")
+    parsed_schedule = []
+    if saved_schedule:
+        for s in saved_schedule:
+            if isinstance(s, (list, tuple)) and len(s) >= 2:
+                parsed_schedule.append((int(s[0]), int(s[1]), str(s[2]) if len(s) > 2 else ""))
+            elif isinstance(s, dict):
+                amt = s.get("amount_vnd", s.get("amount", 0))
+                parsed_schedule.append((int(s.get("day", 0)), int(amt or 0), str(s.get("label", ""))))
+            elif hasattr(s, "day") and hasattr(s, "amount_vnd"):
+                parsed_schedule.append((int(s.day), int(s.amount_vnd), str(getattr(s, "label", ""))))
+    if not parsed_schedule and plan_req.payment_schedule:
+        parsed_schedule = [(item.day, item.amount_vnd, item.label) for item in plan_req.payment_schedule]
+
+    # Đọc các trường điều khoản từ bản lưu server (Single Source of Truth)
+    sku = saved.get("sku") or plan_req.sku
+    product_name = saved.get("product_name") or plan_req.product_name
+    quantity = int(saved.get("quantity") or plan_req.quantity or 0)
+    unit = saved.get("unit") or plan_req.unit or "hộp"
+    moq = int(saved.get("moq") or plan_req.moq or 0)
+    base_unit_price = int(saved.get("base_unit_price_vnd") or plan_req.base_unit_price_vnd or 0)
+    valid_until = int(saved.get("quote_valid_until_day") or plan_req.quote_valid_until_day or 0)
+    shipping_fee = int(saved.get("shipping_fee_vnd", saved.get("shipping_vnd", plan_req.shipping_fee_vnd or 0)))
+    tax_vnd = int(saved.get("tax_vnd", saved.get("vat_vnd", plan_req.tax_vnd or 0)))
+    other_cost = int(saved.get("other_cost_vnd", saved.get("other_fees_vnd", plan_req.other_cost_vnd or 0)))
+    spot_price = plan_req.spot_total_price_vnd if plan_req.spot_total_price_vnd is not None else saved.get("spot_total_price_vnd")
 
     return MorphosInput(
-        sku=plan_req.sku,
-        product_name=plan_req.product_name,
-        quantity=plan_req.quantity,
-        unit=plan_req.unit,
-        moq=plan_req.moq,
-        base_unit_price_vnd=plan_req.base_unit_price_vnd,
+        sku=sku,
+        product_name=product_name,
+        quantity=quantity,
+        unit=unit,
+        moq=moq,
+        base_unit_price_vnd=base_unit_price,
         price_tiers=tiers,
-        quote_valid_until_day=plan_req.quote_valid_until_day,
+        quote_valid_until_day=valid_until,
         acceptance_day=plan_req.acceptance_day,
         initial_cash_vnd=plan_req.initial_cash_vnd,
         min_reserve_vnd=plan_req.min_reserve_vnd,
-        payment_schedule=[(item.day, item.amount_vnd, item.label) for item in plan_req.payment_schedule],
+        payment_schedule=parsed_schedule,
         expected_inflows=[(item.day, item.amount_vnd, item.label, item.is_uncertain) for item in plan_req.expected_inflows],
         inflow_realization_rate=plan_req.inflow_realization_rate,
         inflow_delay_days=plan_req.inflow_delay_days,
-        shipping_fee_vnd=plan_req.shipping_fee_vnd,
-        tax_vnd=plan_req.tax_vnd,
-        other_cost_vnd=plan_req.other_cost_vnd,
+        shipping_fee_vnd=shipping_fee,
+        tax_vnd=tax_vnd,
+        other_cost_vnd=other_cost,
         all_required_fields_confirmed=all_confirmed,
         unconfirmed_field_names=unconfirmed,
-        spot_total_price_vnd=plan_req.spot_total_price_vnd,
+        spot_total_price_vnd=spot_price,
         spot_payment_day=plan_req.spot_payment_day,
         short_term_loan_rate_annual=plan_req.short_term_loan_rate_annual,
     )
@@ -1470,7 +1532,7 @@ def save_business_context_endpoint(
     return BusinessContextResponse(**saved)
 
 
-CLEAN_DEFAULT_QUOTES = [
+SAMPLE_QUOTES = [
     {
         "quote_id": "QUOTE-NAM-LONG-01",
         "supplier_name": "Bao bì Carton Nam Long",
@@ -1484,7 +1546,9 @@ CLEAN_DEFAULT_QUOTES = [
         "shipping_fee_vnd": 0,
         "tax_vnd": 0,
         "other_cost_vnd": 0,
+        "total_payment_vnd": 65000000,
         "quote_valid_until_day": 30,
+        "source": "sample",
         "payment_schedule": [
             {"day": 0, "amount_vnd": 35000000, "label": "Cọc ngày 0"},
             {"day": 14, "amount_vnd": 30000000, "label": "Thanh toán đợt 2 (Ngày 14)"},
@@ -1503,7 +1567,9 @@ CLEAN_DEFAULT_QUOTES = [
         "shipping_fee_vnd": 1200000,
         "tax_vnd": 0,
         "other_cost_vnd": 0,
+        "total_payment_vnd": 75600000,
         "quote_valid_until_day": 30,
+        "source": "sample",
         "payment_schedule": [
             {"day": 0, "amount_vnd": 40000000, "label": "Đợt 1 Ngày 0"},
             {"day": 10, "amount_vnd": 34400000, "label": "Đợt 2 Ngày 10"},
@@ -1522,17 +1588,20 @@ CLEAN_DEFAULT_QUOTES = [
         "shipping_fee_vnd": 800000,
         "tax_vnd": 0,
         "other_cost_vnd": 0,
+        "total_payment_vnd": 55200000,
         "quote_valid_until_day": 30,
+        "source": "sample",
         "payment_schedule": [
             {"day": 0, "amount_vnd": 54400000, "label": "Thanh toán trả ngay toàn bộ"},
         ],
     },
 ]
+CLEAN_DEFAULT_QUOTES = SAMPLE_QUOTES
 
 
 @workspace_api.get("/quotes/confirmed")
 def list_confirmed_quotes_endpoint(workspace: str = Depends(current_workspace)):
-    """Lấy danh sách các báo giá đã xác nhận trong workspace (sạch, tên thật, ẩn ID test)."""
+    """Lấy danh sách các báo giá đã xác nhận trong workspace (tách biệt dữ liệu mẫu, không tự chèn)."""
     rows = db.list_confirmed_quotes(workspace)
     results = []
     clean_names = ["Bao bì Carton Nam Long", "Công ty Bao bì Tiến Phát", "Xưởng in Bao bì Thăng Long"]
@@ -1559,19 +1628,21 @@ def list_confirmed_quotes_endpoint(workspace: str = Depends(current_workspace)):
             "payload": payload,
         })
 
-    # Nếu chưa có đủ 3 báo giá xác nhận trên giao diện, bổ sung các báo giá mẫu sạch
-    if len(results) < 3:
-        existing_ids = {item["quote_id"] for item in results}
-        for seed in CLEAN_DEFAULT_QUOTES:
-            if seed["quote_id"] not in existing_ids and len(results) < 3:
-                results.append({
-                    "quote_id": seed["quote_id"],
-                    "content_hash": hashlib.sha256(json.dumps(seed).encode()).hexdigest(),
-                    "confirmed_at": "2026-11-13 08:00:00",
-                    "payload": seed,
-                })
-
     return results
+
+
+@workspace_api.get("/quotes/sample")
+def list_sample_quotes_endpoint():
+    """Lấy danh sách báo giá mẫu demo có gắn nhãn rõ ràng source='sample'."""
+    return [
+        {
+            "quote_id": seed["quote_id"],
+            "content_hash": compute_quote_hash(seed),
+            "confirmed_at": "2026-11-13 08:00:00",
+            "payload": seed,
+        }
+        for seed in SAMPLE_QUOTES
+    ]
 
 
 @workspace_api.post("/compare/suppliers", response_model=SupplierComparisonResponse)
@@ -1582,29 +1653,30 @@ def compare_suppliers_endpoint(
     """
     So sánh đa chiều 2–5 báo giá đã được xác nhận trong workspace.
     Tính toán chi phí về kho, lịch thanh toán, chi phí vốn ngầm và xếp hạng tất định.
+    Nếu bất kỳ quote_id nào không tồn tại, trả về 404 có thông báo rõ ràng.
     """
     quotes_data = []
-    clean_seeds_map = {q["quote_id"]: q for q in CLEAN_DEFAULT_QUOTES}
+    sample_seeds_map = {q["quote_id"]: q for q in SAMPLE_QUOTES}
     for qid in req.quote_ids:
         snapshot = db.get_confirmed_quote(qid, workspace)
         if snapshot:
             try:
                 p = json.loads(snapshot["confirmed_payload_json"])
                 if not p:
-                    p = copy.deepcopy(clean_seeds_map.get(qid, CLEAN_DEFAULT_QUOTES[0]))
+                    raise ValueError("Dữ liệu báo giá rỗng.")
                 p["quote_id"] = qid
                 if not p.get("supplier_name"):
-                    p["supplier_name"] = clean_seeds_map.get(qid, {}).get("supplier_name", "Nhà cung cấp Việt Nhật")
+                    p["supplier_name"] = "Nhà cung cấp Việt Nhật"
                 quotes_data.append(p)
             except Exception as exc:
                 raise HTTPException(status_code=400, detail=f"Lỗi khi đọc snapshot báo giá {qid}: {exc}")
-        elif qid in clean_seeds_map:
-            quotes_data.append(copy.deepcopy(clean_seeds_map[qid]))
+        elif qid in sample_seeds_map:
+            quotes_data.append(copy.deepcopy(sample_seeds_map[qid]))
         else:
-            # Fallback an toàn nếu là id giả định
-            fallback_quote = copy.deepcopy(CLEAN_DEFAULT_QUOTES[len(quotes_data) % len(CLEAN_DEFAULT_QUOTES)])
-            fallback_quote["quote_id"] = qid
-            quotes_data.append(fallback_quote)
+            raise HTTPException(
+                status_code=404,
+                detail=f"Báo giá '{qid}' không tồn tại trong hệ thống. Vui lòng xác nhận báo giá trước khi so sánh.",
+            )
 
     ctx = db.get_business_context(workspace)
     try:

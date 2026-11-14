@@ -21,11 +21,22 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   const loadQuotes = async () => {
     try {
       const list = await api.listConfirmedQuotes();
-      setConfirmedQuotes(list);
-      // Auto-select first 2 or 3 quotes if none selected
-      if (list.length >= 2 && selectedIds.length === 0) {
-        const initial = list.slice(0, Math.min(3, list.length)).map(q => q.quote_id);
-        setSelectedIds(initial);
+      if (list.length >= 2) {
+        setConfirmedQuotes(list);
+        if (selectedIds.length === 0) {
+          setSelectedIds(list.slice(0, Math.min(3, list.length)).map(q => q.quote_id));
+        }
+      } else {
+        try {
+          const samples = await api.listSampleQuotes();
+          const combined = [...list, ...samples.filter(s => !list.some(q => q.quote_id === s.quote_id))];
+          setConfirmedQuotes(combined);
+          if (combined.length >= 2 && selectedIds.length === 0) {
+            setSelectedIds(combined.slice(0, Math.min(3, combined.length)).map(q => q.quote_id));
+          }
+        } catch {
+          setConfirmedQuotes(list);
+        }
       }
     } catch (err) {
       console.error('Không thể tải danh sách báo giá:', err);
@@ -129,6 +140,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
             const supplier = payload.supplier_name || 'Bao bì Carton Nam Long';
             const unitPrice = payload.base_unit_price_vnd ? formatVnd(payload.base_unit_price_vnd) : '65.000 ₫';
             const isConfirmed = Boolean(q.content_hash || payload.confirmed !== false);
+            const isSample = q.source === 'sample' || payload.source === 'sample';
 
             return (
               <button
@@ -150,6 +162,11 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                   <span className={`size-2 rounded-full shrink-0 ${isConfirmed ? 'bg-primary/40' : 'bg-muted/50'}`} />
                 )}
                 <span>{supplier}</span>
+                {isSample && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                    Dữ liệu mẫu
+                  </span>
+                )}
                 <span className="text-muted font-normal">&bull;</span>
                 <span className="tabular-nums font-mono">{unitPrice}</span>
                 <span className="text-muted font-normal">&bull;</span>
@@ -238,7 +255,14 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                         </div>
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-semibold text-foreground">{item.supplier_name}</div>
+                        <div className="font-semibold text-foreground flex items-center gap-1.5">
+                          <span>{item.supplier_name}</span>
+                          {item.source === 'sample' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              Dữ liệu mẫu
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-muted-foreground">
                           {item.sku} &bull; {item.quantity.toLocaleString()} {item.unit}
                         </div>

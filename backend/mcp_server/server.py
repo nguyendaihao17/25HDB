@@ -80,6 +80,9 @@ def evaluate_confirmed_morphos_plan(
     payment_schedule: List[Dict[str, Any]],
     expected_inflows: List[Dict[str, Any]] = [],
     spot_total_price_vnd: int = 0,
+    shipping_fee_vnd: int = 0,
+    tax_vnd: int = 0,
+    other_cost_vnd: int = 0,
 ) -> Dict[str, Any]:
     """
     Chạy động cơ tính toán dòng tiền xác định MORPHOS trên đơn vị VND nguyên đồng và giải bài toán ngược (Counterfactual Solver).
@@ -100,11 +103,26 @@ def evaluate_confirmed_morphos_plan(
             "missing_fields": ["quote_id hợp lệ đã lưu snapshot"],
         }
 
+    saved_payload = {}
+    try:
+        saved_payload = json.loads(snapshot.get("confirmed_payload_json", "{}"))
+    except Exception:
+        pass
+
+    ship_vnd = int(saved_payload.get("shipping_fee_vnd", shipping_fee_vnd))
+    t_vnd = int(saved_payload.get("tax_vnd", tax_vnd))
+    oth_vnd = int(saved_payload.get("other_cost_vnd", other_cost_vnd))
+    saved_spot_vnd = int(saved_payload.get("spot_total_price_vnd", 0))
+
     current_hash = compute_quote_hash({
         "sku": sku,
         "quantity": quantity,
         "moq": moq,
         "base_unit_price_vnd": unit_price_vnd,
+        "shipping_fee_vnd": ship_vnd,
+        "tax_vnd": t_vnd,
+        "other_cost_vnd": oth_vnd,
+        "spot_total_price_vnd": saved_spot_vnd,
         "quote_valid_until_day": quote_valid_until_day,
         "payment_schedule": payment_schedule,
     })
@@ -145,6 +163,9 @@ def evaluate_confirmed_morphos_plan(
         payment_schedule=parsed_schedule,
         expected_inflows=parsed_inflows,
         all_required_fields_confirmed=True,
+        shipping_fee_vnd=ship_vnd,
+        tax_vnd=t_vnd,
+        other_cost_vnd=oth_vnd,
         spot_total_price_vnd=spot_total_price_vnd if spot_total_price_vnd > 0 else None,
     )
 
@@ -216,6 +237,9 @@ def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any
         payment_schedule=plan_data.get("payment_schedule", []),
         expected_inflows=plan_data.get("expected_inflows", []),
         spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
+        shipping_fee_vnd=plan_data.get("shipping_fee_vnd", plan_data.get("shipping_vnd", 0)),
+        tax_vnd=plan_data.get("tax_vnd", plan_data.get("vat_vnd", 0)),
+        other_cost_vnd=plan_data.get("other_cost_vnd", plan_data.get("other_fees_vnd", 0)),
     )
 
 
@@ -253,6 +277,9 @@ def compute_counterfactual_adjustments_tool(
         payment_schedule=plan_data.get("payment_schedule", []),
         expected_inflows=plan_data.get("expected_inflows", []),
         spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
+        shipping_fee_vnd=plan_data.get("shipping_fee_vnd", plan_data.get("shipping_vnd", 0)),
+        tax_vnd=plan_data.get("tax_vnd", plan_data.get("vat_vnd", 0)),
+        other_cost_vnd=plan_data.get("other_cost_vnd", plan_data.get("other_fees_vnd", 0)),
     )
     return res.get("counterfactual_adjustments", {})
 

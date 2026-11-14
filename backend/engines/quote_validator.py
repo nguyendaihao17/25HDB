@@ -25,14 +25,18 @@ logger = logging.getLogger(__name__)
 def compute_quote_hash(data: Dict[str, Any]) -> str:
     """
     Tính hash ổn định (SHA256) từ các trường cốt lõi của báo giá để xác thực tính toàn vẹn (HITL Snapshot).
+    Bao phủ cả đơn giá, số lượng, MOQ, lịch thanh toán, cước vận chuyển, thuế VAT, chi phí khác và giá trả ngay.
     """
     norm_schedule = []
     raw_schedule = data.get("payment_schedule") or []
     for item in raw_schedule:
         if isinstance(item, (list, tuple)):
+            if len(item) < 2:
+                raise ValueError("Mỗi đợt thanh toán dạng danh sách phải có ít nhất 2 phần tử: [ngày, số tiền].")
             norm_schedule.append({"day": int(item[0]), "amount_vnd": int(item[1])})
         elif isinstance(item, dict):
-            norm_schedule.append({"day": int(item.get("day", 0)), "amount_vnd": int(item.get("amount_vnd", 0))})
+            amt = item.get("amount_vnd", item.get("amount", 0))
+            norm_schedule.append({"day": int(item.get("day", 0)), "amount_vnd": int(amt or 0)})
         elif hasattr(item, "day") and hasattr(item, "amount_vnd"):
             norm_schedule.append({"day": int(item.day), "amount_vnd": int(item.amount_vnd)})
     norm_schedule.sort(key=lambda x: (x["day"], x["amount_vnd"]))
@@ -42,6 +46,10 @@ def compute_quote_hash(data: Dict[str, Any]) -> str:
         "quantity": int(data.get("quantity") or 0),
         "moq": int(data.get("moq") or 0),
         "base_unit_price_vnd": int(data.get("base_unit_price_vnd") or 0),
+        "shipping_fee_vnd": int(data.get("shipping_fee_vnd") or data.get("shipping_vnd") or 0),
+        "tax_vnd": int(data.get("tax_vnd") or data.get("vat_vnd") or 0),
+        "other_cost_vnd": int(data.get("other_cost_vnd") or data.get("other_fees_vnd") or 0),
+        "spot_total_price_vnd": int(data.get("spot_total_price_vnd") or 0),
         "quote_valid_until_day": int(data.get("quote_valid_until_day") or 0),
         "payment_schedule": norm_schedule,
     }

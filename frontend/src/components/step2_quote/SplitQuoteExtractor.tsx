@@ -68,6 +68,10 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     unit: { label: 'Đơn vị tính', value: '', confirmed: false, confidence: 0, snippet: '' },
     moq: { label: 'Số lượng tối thiểu (MOQ)', value: '', confirmed: false, confidence: 0, snippet: '' },
     base_unit_price_vnd: { label: 'Đơn giá (VND)', value: '', confirmed: false, confidence: 0, snippet: '' },
+    shipping_fee_vnd: { label: 'Cước vận chuyển (VND)', value: '0', confirmed: false, confidence: 0, snippet: '' },
+    tax_vnd: { label: 'Thuế VAT (VND)', value: '0', confirmed: false, confidence: 0, snippet: '' },
+    other_cost_vnd: { label: 'Chi phí khác (VND)', value: '0', confirmed: false, confidence: 0, snippet: '' },
+    spot_total_price_vnd: { label: 'Giá trả ngay (VND)', value: '', confirmed: false, confidence: 0, snippet: '' },
     quote_valid_until_day: { label: 'Hạn báo giá (Số ngày)', value: '', confirmed: false, confidence: 0, snippet: '' },
   });
 
@@ -146,6 +150,34 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         confirmed: false,
         confidence: res.fields?.base_unit_price_vnd?.confidence_score ?? 0,
         snippet: res.fields?.base_unit_price_vnd?.source_snippet ?? '',
+      },
+      shipping_fee_vnd: {
+        label: 'Cước vận chuyển (VND)',
+        value: res.fields?.shipping_fee_vnd?.value ?? 0,
+        confirmed: false,
+        confidence: res.fields?.shipping_fee_vnd?.confidence_score ?? 0,
+        snippet: res.fields?.shipping_fee_vnd?.source_snippet ?? '',
+      },
+      tax_vnd: {
+        label: 'Thuế VAT (VND)',
+        value: res.fields?.tax_vnd?.value ?? 0,
+        confirmed: false,
+        confidence: res.fields?.tax_vnd?.confidence_score ?? 0,
+        snippet: res.fields?.tax_vnd?.source_snippet ?? '',
+      },
+      other_cost_vnd: {
+        label: 'Chi phí khác (VND)',
+        value: res.fields?.other_cost_vnd?.value ?? 0,
+        confirmed: false,
+        confidence: res.fields?.other_cost_vnd?.confidence_score ?? 0,
+        snippet: res.fields?.other_cost_vnd?.source_snippet ?? '',
+      },
+      spot_total_price_vnd: {
+        label: 'Giá trả ngay (VND)',
+        value: res.fields?.spot_total_price_vnd?.value ?? '',
+        confirmed: false,
+        confidence: res.fields?.spot_total_price_vnd?.confidence_score ?? 0,
+        snippet: res.fields?.spot_total_price_vnd?.source_snippet ?? '',
       },
       quote_valid_until_day: {
         label: 'Hạn báo giá (Số ngày)',
@@ -271,11 +303,14 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   };
 
   // Field stats
-  const numericFields = ['quantity', 'moq', 'base_unit_price_vnd', 'quote_valid_until_day'];
+  const numericFields = ['quantity', 'moq', 'base_unit_price_vnd', 'quote_valid_until_day', 'shipping_fee_vnd', 'tax_vnd', 'other_cost_vnd', 'spot_total_price_vnd'];
+  const optionalFields = ['shipping_fee_vnd', 'tax_vnd', 'other_cost_vnd', 'spot_total_price_vnd', 'unit'];
   const isValidField = (key: string, value: unknown) => {
-    if (value == null || !String(value).trim()) return false;
+    if (value == null || !String(value).trim()) {
+      return optionalFields.includes(key);
+    }
     if (!numericFields.includes(key)) return true;
-    const minimum = key === 'quote_valid_until_day' ? 0 : 1;
+    const minimum = (key === 'quote_valid_until_day' || ['shipping_fee_vnd', 'tax_vnd', 'other_cost_vnd', 'spot_total_price_vnd'].includes(key)) ? 0 : 1;
     return Number.isSafeInteger(Number(value)) && Number(value) >= minimum;
   };
   const fieldList = Object.entries(fields);
@@ -325,12 +360,17 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         unit: String(fields.unit.value).trim(),
         moq: Number(fields.moq.value),
         base_unit_price_vnd: Number(fields.base_unit_price_vnd.value),
+        shipping_fee_vnd: Number(fields.shipping_fee_vnd?.value || 0),
+        tax_vnd: Number(fields.tax_vnd?.value || 0),
+        other_cost_vnd: Number(fields.other_cost_vnd?.value || 0),
+        spot_total_price_vnd: fields.spot_total_price_vnd?.value ? Number(fields.spot_total_price_vnd.value) : undefined,
         quote_valid_until_day: Number(fields.quote_valid_until_day.value),
         payment_schedule: paymentSchedule.map((p) => ({
           day: Number(p.day),
           amount_vnd: Number(p.amount_vnd),
           label: p.label,
         })),
+        source: 'extracted' as const,
       };
 
       const serverConfirmRes = await api.confirmQuote(confirmPayload);

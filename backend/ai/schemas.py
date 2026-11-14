@@ -3,8 +3,8 @@ backend/ai/schemas.py — Pydantic v2 Models cho toàn bộ giao diện API củ
 """
 
 from enum import Enum
-from typing import Dict, List, Optional, Any
-from pydantic import BaseModel, Field
+from typing import Dict, List, Optional, Any, Literal
+from pydantic import BaseModel, Field, model_validator
 
 
 # ============================================================================
@@ -112,6 +112,63 @@ class QuoteCrossCheckResult(BaseModel):
     detail: str
 
 
+class QuoteSource(str, Enum):
+    EXTRACTED = "extracted"
+    USER_ENTERED = "user_entered"
+    SAMPLE = "sample"
+
+
+class PaymentScheduleItem(BaseModel):
+    day: int = Field(..., ge=0)
+    amount_vnd: int = Field(..., ge=0)
+    label: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_installment(cls, data: Any) -> Any:
+        if isinstance(data, (list, tuple)):
+            if len(data) < 2:
+                raise ValueError("Mỗi đợt thanh toán dạng danh sách phải có ít nhất 2 phần tử: [ngày, số tiền].")
+            return {
+                "day": data[0],
+                "amount_vnd": data[1],
+                "label": str(data[2]) if len(data) > 2 else f"Đợt (Ngày {data[0]})",
+            }
+        elif isinstance(data, dict):
+            amt = data.get("amount_vnd", data.get("amount"))
+            if amt is None:
+                raise ValueError("Thiếu trường số tiền thanh toán (amount_vnd).")
+            d = data.get("day")
+            if d is None:
+                raise ValueError("Thiếu trường ngày thanh toán (day).")
+            return {
+                "day": d,
+                "amount_vnd": amt,
+                "label": str(data.get("label", "")),
+            }
+        return data
+
+
+class StandardQuoteRecord(BaseModel):
+    quote_id: str
+    supplier_name: Optional[str] = "Nhà cung cấp"
+    sku: str
+    product_name: str = ""
+    quantity: int = Field(..., gt=0)
+    unit: str = "hộp"
+    moq: int = Field(..., gt=0)
+    base_unit_price_vnd: int = Field(..., ge=0)
+    shipping_fee_vnd: int = Field(default=0, ge=0)
+    tax_vnd: int = Field(default=0, ge=0)
+    other_cost_vnd: int = Field(default=0, ge=0)
+    spot_total_price_vnd: Optional[int] = Field(default=None, ge=0)
+    quote_valid_until_day: int = Field(default=30, ge=0)
+    payment_schedule: List[PaymentScheduleItem] = Field(..., min_length=1, max_length=100)
+    total_payment_vnd: int = Field(default=0, ge=0)
+    source: Literal["extracted", "user_entered", "sample"] = "extracted"
+    confirmed_at: Optional[str] = None
+
+
 class QuoteConfirmRequest(BaseModel):
     quote_id: str
     sku: str
@@ -120,12 +177,26 @@ class QuoteConfirmRequest(BaseModel):
     unit: str = "hộp"
     moq: int = Field(..., gt=0)
     base_unit_price_vnd: int = Field(..., ge=0)
-    quote_valid_until_day: int = Field(..., ge=0)
-    payment_schedule: List[Any] = Field(..., min_length=1, max_length=100)
+    quote_valid_until_day: int = Field(default=30, ge=0)
+    payment_schedule: List[PaymentScheduleItem] = Field(..., min_length=1, max_length=100)
     spot_total_price_vnd: Optional[int] = Field(None, ge=0)
-    shipping_fee_vnd: Optional[int] = Field(None, ge=0)
-    tax_vnd: Optional[int] = Field(None, ge=0)
-    other_cost_vnd: Optional[int] = Field(None, ge=0)
+    shipping_fee_vnd: Optional[int] = Field(default=0, ge=0)
+    tax_vnd: Optional[int] = Field(default=0, ge=0)
+    other_cost_vnd: Optional[int] = Field(default=0, ge=0)
+    supplier_name: Optional[str] = None
+    source: Literal["extracted", "user_entered", "sample"] = "extracted"
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_aliases(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "vat_vnd" in data and "tax_vnd" not in data:
+                data["tax_vnd"] = data["vat_vnd"]
+            if "shipping_vnd" in data and "shipping_fee_vnd" not in data:
+                data["shipping_fee_vnd"] = data["shipping_vnd"]
+            if "other_fees_vnd" in data and "other_cost_vnd" not in data:
+                data["other_cost_vnd"] = data["other_fees_vnd"]
+        return data
 
 
 class QuoteConfirmResponse(BaseModel):
@@ -264,12 +335,6 @@ class PriceTier(BaseModel):
     min_qty: int = Field(..., gt=0)
     max_qty: Optional[int] = Field(None, gt=0)
     unit_price_vnd: int = Field(..., ge=0)
-
-
-class PaymentScheduleItem(BaseModel):
-    day: int = Field(..., ge=0)
-    amount_vnd: int = Field(..., ge=0)
-    label: str = ""
 
 
 class ExpectedInflowItem(BaseModel):
@@ -560,6 +625,7 @@ class SupplierComparisonItem(BaseModel):
     rank: int = 1
     rank_reason: str = ""
     is_recommended: bool = False
+    source: Literal["extracted", "user_entered", "sample"] = "extracted"
 
 
 class SupplierComparisonResponse(BaseModel):
