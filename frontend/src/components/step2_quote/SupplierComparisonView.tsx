@@ -100,11 +100,11 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   ] as const;
 
   return (
-    <Card className="space-y-5 sm:space-y-6">
+    <Card id="supplier-comparison" className="space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
-          <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-primary" />
+          <div className="flex items-center gap-2.5">
+            <span className="section-icon" aria-hidden="true"><Layers className="size-5" /></span>
             <h2>So sánh nhà cung cấp</h2>
           </div>
           <p className="text-xs text-muted mt-1">
@@ -188,9 +188,9 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
 
           {highlights.some(({ item }) => item) && <dl className="grid gap-3 sm:grid-cols-2">
             {highlights.map(({ label, item, metric }) => item && (
-              <div key={metric} className="rounded-card border border-border bg-surface-2 p-4">
+              <div key={metric} className="rounded-card border border-primary/15 bg-primary/5 p-4 sm:p-5">
                 <dt className="text-caption text-muted">{label}</dt>
-                <dd className={`my-1 font-display text-h3 tabular-nums ${item[metric] < 0 ? 'text-danger' : 'text-fg'}`}>{formatVnd(item[metric])}</dd>
+                <dd className={`my-1 break-words font-display text-h2 tabular-nums ${item[metric] < 0 ? 'text-danger' : 'text-fg'}`}>{formatVnd(item[metric])}</dd>
                 <dd className="break-words text-caption text-muted">{item.supplier_name} · {item.sku}</dd>
               </div>
             ))}

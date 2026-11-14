@@ -17,15 +17,15 @@ interface SidebarProps {
 export function Sidebar({ activeStep, onSelectStep, morphosLocked }: SidebarProps) {
   return (
     <aside className="workspace-sidebar z-10 flex flex-col lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
-      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4 lg:px-5 lg:pb-6 lg:pt-5">
+      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4 lg:mx-4 lg:mb-5 lg:border-b lg:border-border lg:px-1 lg:pb-5 lg:pt-5">
         <img src="/vietbiz-mark.png" alt="" width={44} height={44} className="size-11 shrink-0" />
         <div className="min-w-0">
           <p className="font-display text-base font-bold leading-tight tracking-tight text-fg">VietBiz Genesis</p>
-          <p className="mt-0.5 text-caption text-muted">Thẩm định TMĐT</p>
+          <p className="mt-1 text-caption text-muted">Thẩm định TMĐT</p>
         </div>
       </div>
       <nav aria-label="Quy trình thẩm định" className="grid grid-cols-4 gap-1 px-2 pb-3 sm:px-5 lg:grid-cols-1 lg:gap-1.5 lg:px-4">
-        <p className="mb-2 hidden px-2 text-xs font-medium text-muted lg:block">Quy trình thẩm định</p>
+        <p className="mb-1 hidden px-2 text-caption font-semibold text-muted lg:block">Quy trình thẩm định</p>
         {workspaceSteps.map(({ id, icon: Icon, title, short }) => (
           <button
             type="button"

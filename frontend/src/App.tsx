@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowDown, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
+import { ArrowDown, BookOpen, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
+import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { Sidebar, workspaceSteps } from './components/layout/Sidebar';
@@ -28,7 +29,7 @@ const SourcingOptimizationPanel = lazy(() => import('./components/step3_morphos/
 const BenchmarkLab = lazy(() => import('./components/validation_lab/BenchmarkLab').then(m => ({ default: m.BenchmarkLab })));
 
 const stepCopy = {
-  step1: ['Thị trường & ngách', 'Tra cứu thị trường và đánh giá ngách trước khi lấy báo giá từ nhà cung cấp.'],
+  step1: ['Thị trường & ngách', 'Khảo sát nhu cầu, kiểm tra nguồn và chọn ngách trước khi lấy báo giá.'],
   step2: ['Đối chiếu báo giá', 'Kiểm tra điều khoản, so sánh đa chiều nhà cung cấp và xác nhận báo giá.'],
   step3: ['Thẩm định dòng tiền (MORPHOS)', 'Xem số dư thấp nhất, so sánh phương án nhập hàng và tối ưu hiệu quả kinh doanh.'],
   benchmark: ['Bộ kiểm chứng 20 tình huống', 'Chạy 20 tình huống và so sánh kết quả với kỳ vọng.'],
@@ -135,6 +136,7 @@ function MainAppContent() {
   const [title, description] = stepCopy[activeTab];
   const isMarket = activeTab === 'step1';
   const currentStep = workspaceSteps.findIndex(step => step.id === activeTab);
+  const PageIcon = workspaceSteps[currentStep].icon;
   const nextStep = workspaceSteps[(currentStep + 1) % workspaceSteps.length].id;
   const result = simulation?.result;
   const balance = result?.cashflow_timeline.length && simulation
@@ -148,23 +150,27 @@ function MainAppContent() {
       <div className="flex min-w-0 flex-col">
         <Header health={health} onVerify={handleVerify} isVerifying={isVerifying} step={title} />
         <main id="workspace-main" className="workspace-width flex-1 pb-12 pt-4 sm:pt-6" tabIndex={-1}>
-          <section className={`workspace-hero mb-5 ${isMarket ? 'workspace-hero-market' : ''}`}>
-            <div className="min-w-0">
-              <h1 ref={pageHeading} tabIndex={-1} className="workspace-title">{title}</h1>
-              <p className="workspace-hero-description mt-2 text-body">{description}</p>
-              {activeTab === 'step3' && quote && (
-                <p className="mt-4 inline-flex flex-wrap items-center gap-2 text-sm text-primary"><ShieldCheck className="size-4" /> {quote.product_name} <span className="font-mono text-xs text-muted">{quote.sku}</span></p>
-              )}
+          <section className={`workspace-hero mb-5 sm:mb-6 ${isMarket ? 'workspace-hero-market' : 'workspace-hero-tool'}`}>
+            <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+              {!isMarket && <span className="section-icon mt-1" aria-hidden="true"><PageIcon className="size-5" /></span>}
+              <div className="min-w-0">
+                <h1 ref={pageHeading} tabIndex={-1} className="workspace-title">{title}</h1>
+                <p className="workspace-hero-description mt-2 text-body">{description}</p>
+                {activeTab === 'step3' && quote && (
+                  <p className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-control border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-sm text-primary"><ShieldCheck className="size-4" aria-hidden="true" /> {quote.product_name} <span className="font-mono text-xs text-muted">{quote.sku}</span></p>
+                )}
+              </div>
             </div>
             <div className="workspace-hero-actions flex flex-wrap gap-2">
               {isMarket && (
-                <a href="#niche-screening" className="workspace-hero-primary btn-press inline-flex min-h-10 items-center gap-2 rounded-control px-3.5 text-sm font-semibold">
-                  Đánh giá ngách <ArrowDown className="size-4" aria-hidden="true" />
-                </a>
+                <>
+                  <AstryxButton href="#market-research" label="Tra cứu thị trường" variant="primary" icon={<BookOpen className="hidden size-4 sm:block" />} className="workspace-hero-primary" />
+                  <AstryxButton href="#niche-screening" label="Đánh giá ngách" variant="secondary" endContent={<ArrowDown className="size-4" />} className="workspace-hero-secondary" />
+                </>
               )}
-              <Button variant="secondary" onClick={() => setIsContextDrawerOpen(true)} leftIcon={<Wallet className="size-4" />}>
+              {!isMarket && <Button variant="secondary" onClick={() => setIsContextDrawerOpen(true)} leftIcon={<Wallet className="size-4" />}>
                 Bối cảnh tài chính{businessContext && <span className="tabular-nums"> · {formatVnd(businessContext.initial_cash_vnd)}</span>}
-              </Button>
+              </Button>}
             </div>
           </section>
           <AnimatePresence mode="wait" initial={false}>
@@ -172,7 +178,7 @@ function MainAppContent() {
               <Suspense fallback={<div role="status" aria-label="Đang tải nội dung" className="space-y-4"><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full" /></div>}>
                 {activeTab === 'step1' && (
                   <>
-                    <MarketHubView />
+                    <MarketHubView initialCashVnd={businessContext?.initial_cash_vnd} onOpenFinance={() => setIsContextDrawerOpen(true)} />
                     <NicheSensitivityChart
                       onSelectOpportunity={(sku, name) => { setOpportunity({ sku, name }); selectStep('step2'); }}
                       initialCashVnd={businessContext?.initial_cash_vnd}

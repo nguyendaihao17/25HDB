@@ -167,19 +167,19 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
               }}
             >
               {turns.length === 0 && (
-                <div className="advisor-reveal space-y-5 py-3 sm:py-6">
-                  <div className="advisor-welcome rounded-card border border-primary/20 p-4 sm:p-5">
-                    <span className="advisor-mark mb-3 grid size-11 place-items-center rounded-control"><Sparkles className="size-5" aria-hidden="true" /></span>
+                <div className="advisor-reveal mx-auto max-w-md space-y-3 pt-3 sm:pt-6">
+                  <div className="advisor-welcome rounded-card px-3 py-5 text-center sm:px-7 sm:py-8">
+                    <span className="advisor-mark mx-auto mb-4 grid size-14 place-items-center rounded-2xl border border-primary/20"><Sparkles className="size-6" aria-hidden="true" /></span>
                     <h3 className="text-h2">Bạn muốn tìm hiểu điều gì?</h3>
-                    <p className="mt-1.5 text-sm text-muted">Tra cứu thị trường, đọc báo giá hoặc tìm nguyên nhân thiếu hụt dòng tiền.</p>
+                    <p className="mx-auto mt-2 max-w-xs text-sm text-muted">Tra cứu thị trường, rà báo giá hoặc tìm mốc có thể hụt tiền.</p>
                   </div>
-                  <ul className="divide-y divide-border rounded-card border border-border bg-surface">
+                  <ul className="grid gap-2">
                     {prompts.map(({ icon: Icon, label, prompt }) => (
                       <li key={label}>
-                        <button type="button" onClick={() => void send(prompt)} className="focus-ring flex min-h-12 w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm font-semibold transition-colors hover:bg-surface-2">
-                          <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                        <button type="button" onClick={() => void send(prompt)} className="focus-ring group flex min-h-12 w-full items-center gap-3 rounded-card border border-border bg-surface px-3 py-2 text-left text-sm font-semibold transition-colors hover:border-primary/40 hover:bg-surface-2">
+                          <span className="grid size-8 shrink-0 place-items-center rounded-control bg-primary/10 text-primary" aria-hidden="true"><Icon className="size-4" /></span>
                           {label}
-                          <ArrowUpRight className="ml-auto size-4 shrink-0 text-muted" aria-hidden="true" />
+                          <ArrowUpRight className="ml-auto size-4 shrink-0 text-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
                         </button>
                       </li>
                     ))}
@@ -194,8 +194,8 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
                       <p className="whitespace-pre-wrap break-words text-sm"><span className="sr-only">Bạn: </span>{turn.question}</p>
                     </div>
                     {turn.reply && (
-                      <div className="advisor-reveal space-y-2 border-l-2 border-primary/20 pl-3 sm:pl-4">
-                        <div className="flex items-center gap-2 text-caption font-semibold text-primary"><Sparkles className="size-4" aria-hidden="true" /> Cố vấn VietBiz</div>
+                      <div className="advisor-reveal space-y-3 rounded-card border border-border bg-surface-2 p-3 sm:p-4">
+                        <div className="flex items-center gap-2 text-caption font-semibold text-primary"><span className="advisor-mark grid size-7 place-items-center rounded-control"><Sparkles className="size-4" aria-hidden="true" /></span> Cố vấn VietBiz</div>
                         {turn.reply.status === 'FALLBACK_EXPERT_ENGINE' && <StatusPill tone="warning" showIcon={false}>Phản hồi dự phòng</StatusPill>}
                         <AdvisorReply reply={turn.reply} copied={copyFeedback?.index === index && copyFeedback.copied} onCopy={() => void copy(turn.reply?.reply ?? '', index)} />
                         {copyFeedback?.index === index && !copyFeedback.copied && <p role="status" className="text-caption text-danger">Không thể sao chép. Bạn có thể chọn văn bản và sao chép thủ công.</p>}

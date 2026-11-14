@@ -7,9 +7,9 @@
 @layer base {
   :root, .design-light {
     color-scheme: light;
-    --bg: 244 247 246;
+    --bg: 241 245 243;
     --surface: 255 255 255;
-    --surface-2: 247 249 248;
+    --surface-2: 246 249 247;
     --border: 219 228 224;
     --fg: 19 35 31;
     --muted: 65 86 79;
@@ -36,9 +36,9 @@
   }
   .dark, .design-dark {
     color-scheme: dark;
-    --bg: 15 22 21;
-    --surface: 22 32 30;
-    --surface-2: 28 41 38;
+    --bg: 13 21 19;
+    --surface: 21 31 28;
+    --surface-2: 27 40 36;
     --border: 48 64 60;
     --fg: 238 245 242;
     --muted: 181 200 192;
@@ -94,52 +94,52 @@
     }
   }
   .workspace-topbar { @apply border-b border-border bg-surface/95 backdrop-blur-md; }
-  .workspace-actionbar { @apply border-border bg-surface; }
+  .workspace-actionbar { @apply border-border bg-surface/95 backdrop-blur-md; }
   .workspace-hero { @apply flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-4 border-b border-border pb-5; }
   .workspace-hero-description { @apply max-w-[52ch] text-muted; }
   .workspace-title { @apply text-h1; text-wrap: balance; }
   .workspace-title:focus { outline: none; }
+  .workspace-hero-tool { @apply items-center rounded-card border border-border bg-surface p-4 sm:p-6; }
+  .workspace-hero-tool .section-icon { @apply size-10 sm:size-12; }
   .workspace-hero-market {
-    --hero-bg: #102c24;
-    --hero-accent: #b9f3d6;
-    @apply relative isolate flex-col items-start justify-center gap-y-5 overflow-hidden rounded-card border px-5 pt-5 pb-28 md:min-h-[14rem] md:px-8 md:py-6;
-    background: var(--hero-bg);
-    border-color: rgb(152 212 185 / .25);
+    --hero-bg: #0d2c24;
+    --hero-accent: #c0f4d8;
+    @apply relative isolate flex-col items-start justify-center gap-y-5 overflow-hidden rounded-card border px-5 pt-6 pb-32 md:min-h-[17rem] md:px-9 md:py-8;
+    background: radial-gradient(ellipse at 12% 0%, #194a3a, transparent 63%), var(--hero-bg);
+    border-color: #386556;
     color: #f6fbf8;
   }
   .workspace-hero-market::before {
-    @apply absolute inset-x-0 bottom-0 -z-10 h-28 bg-cover bg-center content-[''];
+    @apply absolute inset-x-0 bottom-0 -z-10 h-32 bg-cover bg-center content-[''];
     background-image: url('./assets/market-workspace.webp');
     mask-image: linear-gradient(180deg, transparent 2%, black 58%);
   }
-  .workspace-hero-market .workspace-title { font-size: clamp(1.75rem, 4vw, 2.625rem); }
-  .workspace-hero-market .workspace-hero-description { max-width: 43ch; color: #e0eee7; }
-  .workspace-hero-market .workspace-hero-actions > button {
-    background: var(--hero-bg);
-    border-color: #638a7b;
-    color: #f6fbf8;
-  }
-  .workspace-hero-market .workspace-hero-actions > button:hover { background: #214437; }
-  .workspace-hero-primary { background: var(--hero-accent); color: var(--hero-bg); }
-  .workspace-hero-primary:hover { background: #ddf9eb; }
+  .workspace-hero-market .workspace-title { font-size: clamp(2rem, 4vw, 3.125rem); line-height: 1.15; }
+  .workspace-hero-market .workspace-hero-description { max-width: 39ch; color: #e0eee7; }
   .workspace-hero-market :is(button, a):focus-visible { outline-color: var(--hero-accent); }
   @media (min-width: 768px) {
     .workspace-hero-market::before {
-      @apply inset-y-0 left-auto right-0 h-auto w-[55%] bg-right;
-      mask-image: linear-gradient(90deg, transparent 2%, black 60%);
+      @apply inset-y-0 left-auto right-0 h-auto w-[53%] bg-right;
+      mask-image: linear-gradient(90deg, transparent 0%, black 44%);
     }
   }
   .workspace-panel { @apply min-w-0 rounded-card border border-border bg-surface shadow-sm; }
-  .market-search-panel { @apply border-t-2 border-t-primary/40; }
+  .market-search-panel { background: linear-gradient(140deg, rgb(var(--primary) / .045), transparent 52%), rgb(var(--surface)); }
+  .market-section-title { font-size: clamp(1.25rem, 2.2vw, 1.625rem); }
+  .market-query { @apply shadow-sm transition-colors focus-within:border-primary/70; }
+  .market-tools .section-icon { @apply size-8; }
+  .market-finance { @apply bg-surface-2 transition-colors hover:bg-primary/10; }
+  .market-answer { @apply grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]; }
+  .market-answer > section { @apply xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0; }
   .section-icon { @apply grid size-9 shrink-0 place-items-center rounded-control bg-primary/10 text-primary; }
-  .advisor-launcher { box-shadow: 0 8px 22px rgb(var(--primary) / .24); }
+  .advisor-launcher { box-shadow: 0 10px 28px rgb(var(--primary) / .23); }
   .advisor-mark {
     background: linear-gradient(145deg, rgb(var(--primary) / .22), rgb(var(--primary) / .07));
     color: rgb(var(--brand-text));
   }
   .advisor-icon-button { @apply focus-ring grid size-10 shrink-0 place-items-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-40; }
   .advisor-composer { @apply transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15; }
-  .advisor-welcome { background: linear-gradient(135deg, var(--brand-tint), rgb(var(--surface)) 85%); }
+  .advisor-welcome { background: radial-gradient(ellipse at 50% 0%, rgb(var(--primary) / .13), transparent 66%); }
   .hero-metric { background: linear-gradient(135deg, var(--brand-tint), rgb(var(--surface)) 85%); border-color: rgb(var(--primary) / .24); }
   .workspace-input { @apply min-h-10 w-full min-w-0 rounded-control border border-border bg-surface-2 px-3 py-2 text-sm text-fg placeholder:text-subtle; }
   .button-primary { background: rgb(var(--primary)); color: var(--on-primary); }
@@ -180,6 +180,29 @@
 .status-neutral { --status-color: var(--muted); --status-tint: var(--neutral-tint); }
 
 .text-primary { color: rgb(var(--brand-text)); }
+.workspace-hero-primary.astryx-button, .workspace-hero-secondary.astryx-button {
+  min-height: 42px;
+  padding-inline: .85rem;
+}
+.workspace-hero-primary.astryx-button { background: var(--hero-accent); color: var(--hero-bg); }
+.workspace-hero-primary.astryx-button:hover { background: #ddf9eb; }
+.workspace-hero-secondary.astryx-button { background: rgb(14 45 36 / .82); color: #f6fbf8; border: 1px solid #678c7d; }
+.workspace-hero-secondary.astryx-button:hover { background: #214437; }
+.market-query-submit.astryx-button { min-height: 42px; padding-inline: .75rem; }
+.market-query-submit.astryx-button:not(:disabled) { background: rgb(var(--primary)); color: var(--on-primary); }
+.market-query-submit.astryx-button:not(:disabled):hover { background: rgb(var(--primary-hover)); }
+.market-suggestion.astryx-button {
+  height: auto;
+  min-height: 34px;
+  max-width: 100%;
+  white-space: normal;
+  border: 1px solid rgb(var(--border));
+  border-radius: 9999px;
+  background-color: rgb(var(--surface-2));
+  color: rgb(var(--muted));
+  padding-block: .3rem;
+}
+.market-suggestion.astryx-button:hover:not(:disabled) { background-color: var(--brand-tint); color: rgb(var(--brand-text)); }
 .workspace-progress .astryx-progress-bar-track { background-color: rgb(var(--primary) / .13); }
 .workspace-progress .astryx-progress-bar-fill { background-color: rgb(var(--primary)); }
 .workspace-segments.astryx-segmented-control { min-height: 42px; }
@@ -201,7 +224,7 @@
   color: rgb(var(--brand-text));
   border-color: rgb(var(--primary) / .55);
 }
-#niche-screening { scroll-margin-top: 5rem; }
+#niche-screening, #market-research, #supplier-comparison { scroll-margin-top: 5rem; }
 input[type="range"] { accent-color: rgb(var(--primary)); min-height: 24px; }
 .range-control {
   appearance: none;
@@ -261,9 +284,9 @@ input[type="range"] { accent-color: rgb(var(--primary)); min-height: 24px; }
   .advisor-sheet {
     inset: 0 1rem 0 auto;
     margin-block: auto;
-    width: min(31rem, calc(100% - 2rem));
+    width: min(34rem, calc(100% - 2rem));
     height: calc(100dvh - 2rem);
-    border-radius: 1rem;
+    border-radius: 1.25rem;
     box-shadow: 0 16px 50px rgb(8 19 16 / .24);
   }
 }
