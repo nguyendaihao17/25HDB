@@ -1,3 +1,6 @@
+import './layers.css';
+import '@astryxdesign/core/reset.css';
+import '@astryxdesign/core/astryx.css';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import '@fontsource-variable/inter';

@@ -18,6 +18,13 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-charts': ['recharts'],
+          'vendor-astryx': [
+            '@astryxdesign/core/theme',
+            '@astryxdesign/core/Breadcrumbs',
+            '@astryxdesign/core/IconButton',
+            '@astryxdesign/core/StatusDot',
+            '@astryxdesign/theme-neutral/built',
+          ],
           'vendor-motion': ['framer-motion'],
           'vendor-icons': ['lucide-react'],
         },

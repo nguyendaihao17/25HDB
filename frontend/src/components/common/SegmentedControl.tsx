@@ -10,6 +10,7 @@ interface SegmentedControlProps<T extends string> {
   options: SegmentOption<T>[];
   value: T;
   onChange: (val: T) => void;
+  label: string;
   className?: string;
   size?: 'sm' | 'md';
 }
@@ -18,6 +19,7 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
+  label,
   className = '',
   size = 'md',
 }: SegmentedControlProps<T>) {
@@ -26,7 +28,8 @@ export function SegmentedControl<T extends string>({
 
   return (
     <div
-      role="tablist"
+      role="group"
+      aria-label={label}
       className={`inline-flex flex-wrap items-center gap-1 bg-bg rounded-control border border-border ${sizeStyles} ${className}`}
     >
       {options.map((opt) => {
@@ -34,13 +37,13 @@ export function SegmentedControl<T extends string>({
         return (
           <button
             key={opt.id}
-            role="tab"
-            aria-selected={isActive}
+            type="button"
+            aria-pressed={isActive}
             onClick={() => onChange(opt.id)}
-            className={`flex items-center space-x-1.5 rounded-[6px] font-medium transition-all cursor-pointer focus-ring ${itemPadding} ${
+            className={`flex min-h-9 items-center space-x-1.5 rounded-[6px] border font-medium transition-colors cursor-pointer focus-ring ${itemPadding} ${
               isActive
-                ? 'bg-surface text-fg font-semibold shadow-sm border border-border/50'
-                : 'text-muted hover:text-fg'
+                ? 'border-border/50 bg-surface font-semibold text-fg shadow-sm'
+                : 'border-transparent text-muted hover:bg-surface-2 hover:text-fg'
             }`}
           >
             {opt.icon && <span className="shrink-0">{opt.icon}</span>}

@@ -55,83 +55,83 @@ export function SourcingOptimizationPanel({ quoteId }: SourcingOptimizationPanel
       <SectionHeader title="Hiệu quả kinh doanh và lượng nhập" description="Ước tính biên lợi nhuận và thời gian thu hồi vốn khi giá bán hoặc tốc độ bán thay đổi." icon={<TrendingUp className="size-4" />} action={<StatusPill tone="warning" showIcon={false}>Giả định đầu ra</StatusPill>} />
       <form className="space-y-3 rounded-card border border-border bg-surface-2 p-3 sm:p-4" onChange={() => setHasEdits(true)} onSubmit={event => { event.preventDefault(); void calculate(); }}>
         <fieldset disabled={loading} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <div className="space-y-1">
-          <label htmlFor="sourcing-retail" className="text-sm font-medium">
-            Giá bán lẻ (VND)
-          </label>
-          <input
-            type="number"
-            id="sourcing-retail"
-            min={1}
-            max={Number.MAX_SAFE_INTEGER}
-            required
-            value={retailPrice}
-            onChange={e => setRetailPrice(Math.max(0, parseInt(e.target.value) || 0))}
-            className="workspace-input bg-surface"
-          />
-        </div>
+          <div className="space-y-1">
+            <label htmlFor="sourcing-retail" className="text-sm font-medium">
+              Giá bán lẻ (VND)
+            </label>
+            <input
+              type="number"
+              id="sourcing-retail"
+              min={1}
+              max={Number.MAX_SAFE_INTEGER}
+              required
+              value={retailPrice}
+              onChange={e => setRetailPrice(Math.max(0, parseInt(e.target.value) || 0))}
+              className="workspace-input bg-surface"
+            />
+          </div>
 
-        <div className="space-y-1">
-          <label htmlFor="sourcing-platform" className="text-sm font-medium">
-            Phí sàn (%)
-          </label>
-          <input
-            type="number"
-            id="sourcing-platform"
-            min={0}
-            max={50}
-            step="any"
-            value={platformFeePct}
-            onChange={e => setPlatformFeePct(Math.max(0, parseFloat(e.target.value) || 0))}
-            className="workspace-input bg-surface"
-          />
-        </div>
+          <div className="space-y-1">
+            <label htmlFor="sourcing-platform" className="text-sm font-medium">
+              Phí sàn (%)
+            </label>
+            <input
+              type="number"
+              id="sourcing-platform"
+              min={0}
+              max={50}
+              step="any"
+              value={platformFeePct}
+              onChange={e => setPlatformFeePct(Math.max(0, parseFloat(e.target.value) || 0))}
+              className="workspace-input bg-surface"
+            />
+          </div>
 
-        <div className="space-y-1">
-          <label htmlFor="sourcing-operating" className="text-sm font-medium">
-            Vận hành (VND/sp)
-          </label>
-          <input
-            type="number"
-            id="sourcing-operating"
-            min={0}
-            max={Number.MAX_SAFE_INTEGER}
-            value={operatingCost}
-            onChange={e => setOperatingCost(Math.max(0, parseInt(e.target.value) || 0))}
-            className="workspace-input bg-surface"
-          />
-        </div>
+          <div className="space-y-1">
+            <label htmlFor="sourcing-operating" className="text-sm font-medium">
+              Vận hành (VND/sp)
+            </label>
+            <input
+              type="number"
+              id="sourcing-operating"
+              min={0}
+              max={Number.MAX_SAFE_INTEGER}
+              value={operatingCost}
+              onChange={e => setOperatingCost(Math.max(0, parseInt(e.target.value) || 0))}
+              className="workspace-input bg-surface"
+            />
+          </div>
 
-        <div className="space-y-1">
-          <label htmlFor="sourcing-velocity" className="text-sm font-medium">
-            Tốc độ bán (sp/ngày)
-          </label>
-          <input
-            type="number"
-            id="sourcing-velocity"
-            min={0.1}
-            step="any"
-            required
-            value={salesVelocity}
-            onChange={e => setSalesVelocity(Math.max(0.1, parseFloat(e.target.value) || 1))}
-            className="workspace-input bg-surface"
-          />
-        </div>
+          <div className="space-y-1">
+            <label htmlFor="sourcing-velocity" className="text-sm font-medium">
+              Tốc độ bán (sp/ngày)
+            </label>
+            <input
+              type="number"
+              id="sourcing-velocity"
+              min={0.1}
+              step="any"
+              required
+              value={salesVelocity}
+              onChange={e => setSalesVelocity(Math.max(0.1, parseFloat(e.target.value) || 1))}
+              className="workspace-input bg-surface"
+            />
+          </div>
 
-        <div className="space-y-1">
-          <label htmlFor="sourcing-storage" className="text-sm font-medium">
-            Phí lưu kho (đ/sp/ngày)
-          </label>
-          <input
-            type="number"
-            id="sourcing-storage"
-            min={0}
-            max={Number.MAX_SAFE_INTEGER}
-            value={holdingCostDay}
-            onChange={e => setHoldingCostDay(Math.max(0, parseInt(e.target.value) || 0))}
-            className="workspace-input bg-surface"
-          />
-        </div>
+          <div className="space-y-1">
+            <label htmlFor="sourcing-storage" className="text-sm font-medium">
+              Phí lưu kho (đ/sp/ngày)
+            </label>
+            <input
+              type="number"
+              id="sourcing-storage"
+              min={0}
+              max={Number.MAX_SAFE_INTEGER}
+              value={holdingCostDay}
+              onChange={e => setHoldingCostDay(Math.max(0, parseInt(e.target.value) || 0))}
+              className="workspace-input bg-surface"
+            />
+          </div>
         </fieldset>
         <div className="flex flex-wrap items-center justify-end gap-3">
           {hasEdits && data && <p role="status" className="mr-auto text-sm text-muted">Cập nhật để áp dụng dữ liệu vừa sửa.</p>}

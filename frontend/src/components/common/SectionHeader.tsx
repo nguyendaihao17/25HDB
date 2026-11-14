@@ -20,7 +20,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
       <div className="min-w-0 space-y-1">
         <div className="flex items-center space-x-2.5">
           {icon && (
-            <span className="p-1.5 rounded-control bg-primary/10 text-primary border border-primary/20 shrink-0 flex items-center justify-center">
+            <span className="p-1.5 rounded-control bg-primary/10 text-primary border border-primary/20 shrink-0 flex items-center justify-center" aria-hidden="true">
               {icon}
             </span>
           )}

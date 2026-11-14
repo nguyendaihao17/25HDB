@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, Compass, FileCheck2, FlaskConical, Layers3, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { ChartNoAxesCombined, Compass, FileCheck2, FlaskConical, LockKeyhole, ShieldCheck } from 'lucide-react';
 import type { StepId } from '../common/Stepper';
 
 export const workspaceSteps = [
@@ -17,30 +17,28 @@ interface SidebarProps {
 export function Sidebar({ activeStep, onSelectStep, morphosLocked }: SidebarProps) {
   return (
     <aside className="workspace-sidebar z-10 flex flex-col lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
-      <div className="flex items-center gap-3 px-5 pb-4 pt-5 lg:px-5 lg:pb-9 lg:pt-8">
-        <span className="brand-mark grid size-10 shrink-0 place-items-center rounded-[12px]" aria-hidden="true">
-          <Layers3 className="size-5" strokeWidth={2.2} />
-        </span>
-        <div className="leading-tight">
-          <div className="text-[15px] font-bold tracking-tight text-fg">VIETBIZ <span className="text-primary">GENESIS</span></div>
-          <div className="mt-1 text-xs text-muted">Thẩm định TMĐT</div>
+      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4 lg:px-5 lg:pb-6 lg:pt-5">
+        <img src="/vietbiz-mark.png" alt="" width={44} height={44} className="size-11 shrink-0" />
+        <div className="min-w-0">
+          <p className="font-display text-sm font-bold leading-tight tracking-tight text-fg">VietBiz Genesis</p>
+          <p className="mt-0.5 text-caption text-muted">Thẩm định TMĐT</p>
         </div>
       </div>
       <nav aria-label="Quy trình thẩm định" className="grid grid-cols-4 gap-1 px-2 pb-3 sm:px-5 lg:grid-cols-1 lg:gap-1.5 lg:px-4">
         <p className="mb-2 hidden px-2 text-xs font-medium text-muted lg:block">Quy trình thẩm định</p>
-        {workspaceSteps.map(({ id, icon: Icon, title, short, number }) => (
+        {workspaceSteps.map(({ id, icon: Icon, title, short }) => (
           <button
             type="button"
             key={id}
             onClick={() => onSelectStep(id)}
             aria-current={id === activeStep ? 'step' : undefined}
             aria-label={id === 'step3' && morphosLocked ? title + ' (cần xác nhận báo giá)' : title}
-            className="workspace-nav-item focus-ring group flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-1 py-2 text-center text-caption font-medium sm:text-xs lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-left"
+            className="workspace-nav-item focus-ring flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-1 py-2 text-center text-caption font-medium lg:flex-row lg:justify-start lg:gap-2 lg:px-3 lg:text-left lg:text-sm"
           >
             <Icon className="size-[17px] shrink-0" aria-hidden="true" />
             <span className="lg:hidden">{short}</span>
             <span className="hidden lg:inline">{title}</span>
-            <span className="ml-auto hidden tabular-nums text-caption opacity-70 lg:inline">{id === 'step3' && morphosLocked ? <LockKeyhole className="size-3" aria-hidden="true" /> : number}</span>
+            {id === 'step3' && morphosLocked && <LockKeyhole className="ml-auto hidden size-3 shrink-0 lg:block" aria-hidden="true" />}
           </button>
         ))}
       </nav>

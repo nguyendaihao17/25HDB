@@ -82,6 +82,8 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
                       ? defaultContext?.initial_cash_vnd
                       : field.key === 'min_reserve_vnd'
                       ? defaultContext?.min_reserve_vnd
+                      : field.key === 'spot_total_price_vnd'
+                      ? quote.spot_total_price_vnd
                       : undefined
                   );
               return <label key={field.key} className="grid content-start gap-1.5 text-sm text-fg">
@@ -93,7 +95,7 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
           <p className="text-xs text-muted">Nhập cả tổng giá trả ngay và lãi vay để so sánh chi phí vốn.</p>
           <div className="border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h4 className="text-sm font-semibold">Các khoản thu dự kiến</h4>
+              <h3 className="text-h3">Các khoản thu dự kiến</h3>
               <Button type="button" variant="secondary" size="sm" disabled={inflows.length >= 100} leftIcon={<Plus className="size-4" />} onClick={() => { setInflows(rows => [...rows, { id: nextId, day: NaN, amount_vnd: NaN, label: '', is_uncertain: true }]); setNextId(id => id + 1); }}>Thêm khoản thu</Button>
             </div>
             {inflows.map((inflow, index) => (

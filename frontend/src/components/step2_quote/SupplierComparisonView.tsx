@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Layers, CheckCircle2, AlertTriangle, ArrowUpDown, Award, RefreshCw, BarChart2 } from 'lucide-react';
-import { Card, Button, StatusBadge } from '../common';
+import { Card, Button, EmptyState, StatusBadge } from '../common';
 import { api } from '../../services/api';
-import type { ConfirmedQuoteItem, SupplierComparisonResponse, SupplierComparisonItem } from '../../types';
+import type { ConfirmedQuoteItem, SupplierComparisonResponse } from '../../types';
 import { formatVnd } from '../../utils/formatters';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { useReducedMotion } from 'framer-motion';
+import { chartAxis, chartGrid, ChartTooltip } from '../common/ChartTooltip';
 
 interface SupplierComparisonViewProps {
   currentQuoteId?: string;
@@ -17,6 +19,8 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   const [comparison, setComparison] = useState<SupplierComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const comparisonRequest = useRef(0);
+  const reduceMotion = useReducedMotion();
 
   const loadQuotes = async () => {
     try {
@@ -63,15 +67,16 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
 
   const runComparison = async () => {
     if (selectedIds.length < 2) return;
+    const request = ++comparisonRequest.current;
     setLoading(true);
     setError(null);
     try {
       const res = await api.compareSuppliers(selectedIds);
-      setComparison(res);
+      if (request === comparisonRequest.current) setComparison(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi khi so sánh báo giá');
+      if (request === comparisonRequest.current) setError(err instanceof Error ? err.message : 'Lỗi khi so sánh báo giá');
     } finally {
-      setLoading(false);
+      if (request === comparisonRequest.current) setLoading(false);
     }
   };
 
@@ -82,26 +87,11 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   }, [selectedIds]);
 
   if (confirmedQuotes.length < 2) {
-    return (
-      <Card className="p-6 border-dashed border-border bg-card/50">
-        <div className="flex flex-col items-center justify-center text-center py-6">
-          <Layers className="w-10 h-10 text-muted-foreground/60 mb-3" />
-          <h4 className="text-sm font-semibold text-foreground">Chưa đủ dữ liệu để so sánh nhiều nhà cung cấp</h4>
-          <p className="text-xs text-muted-foreground mt-1 max-w-md">
-            Cần ít nhất 2 báo giá đã được xác nhận (Human-in-the-loop) để kích hoạt thuật toán so sánh chi phí về kho và an toàn dòng tiền.
-          </p>
-        </div>
-      </Card>
-    );
+    return <EmptyState icon={<Layers className="size-5" />} title="Chưa đủ báo giá để so sánh" description="Cần ít nhất hai báo giá để đối chiếu chi phí về kho và dòng tiền." />;
   }
 
-  const chartData = comparison?.items.map(item => ({
-    name: item.supplier_name.length > 15 ? item.supplier_name.substring(0, 15) + '...' : item.supplier_name,
-    'Giá về kho/đv': item.landed_cost_per_unit_vnd,
-    'Chi phí vốn ngầm': item.implicit_capital_cost_vnd,
-    rank: item.rank,
-    status: item.morphos_status,
-  })) || [];
+  const chartColor = 'rgb(var(--primary))';
+  const chartData = comparison?.items ?? [];
 
   return (
     <Card className="p-6 space-y-6">
@@ -109,13 +99,10 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
         <div>
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-primary" />
-            <h3 className="text-base font-semibold text-foreground">So Sánh Đa Chiều Nhà Cung Cấp</h3>
-            <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-primary/10 text-primary border border-primary/20">
-              2 – 5 Báo giá
-            </span>
+            <h2>So sánh nhà cung cấp</h2>
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Xếp hạng tất định theo Giá về kho (Landed Cost), Số dư khả dụng và Chi phí vốn ngầm.
+          <p className="text-xs text-muted mt-1">
+            Đối chiếu giá về kho, số dư tiền mặt và chi phí vốn của từng báo giá.
           </p>
         </div>
 
@@ -132,13 +119,13 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
 
       {/* Quote selector pills */}
       <div className="space-y-2">
-        <div className="text-caption font-medium text-muted">Chọn báo giá để đưa vào phiên so sánh:</div>
+        <div className="text-sm font-medium text-muted">Chọn 2–5 báo giá ({selectedIds.length} đã chọn)</div>
         <div className="flex flex-wrap gap-2.5">
           {confirmedQuotes.map(q => {
             const isSelected = selectedIds.includes(q.quote_id);
             const payload = (q.payload || {}) as any;
-            const supplier = payload.supplier_name || 'Bao bì Carton Nam Long';
-            const unitPrice = payload.base_unit_price_vnd ? formatVnd(payload.base_unit_price_vnd) : '65.000 ₫';
+            const supplier = payload.supplier_name || q.quote_id;
+            const unitPrice = formatVnd(payload.base_unit_price_vnd);
             const isConfirmed = Boolean(q.content_hash || payload.confirmed !== false);
             const isSample = q.source === 'sample' || payload.source === 'sample';
 
@@ -146,14 +133,15 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
               <button
                 key={q.quote_id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => toggleSelect(q.quote_id)}
                 title={!isConfirmed ? 'Chưa xác nhận trường trích xuất' : undefined}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-medium border transition-all cursor-pointer ${
+                className={`focus-ring flex max-w-full flex-wrap items-center gap-2 rounded-control border px-3 py-2 text-caption font-medium transition-colors ${
                   isSelected
                     ? 'bg-primary/10 border-primary text-primary shadow-sm font-semibold'
                     : isConfirmed
-                    ? 'bg-surface border-border text-fg hover:border-border-strong hover:bg-surface-2'
-                    : 'bg-surface-2/60 border-dashed border-border text-muted hover:border-border-strong opacity-80'
+                    ? 'bg-surface border-border text-fg hover:border-primary/40 hover:bg-surface-2'
+                    : 'bg-surface-2/60 border-dashed border-border text-muted hover:border-primary/40 opacity-80'
                 }`}
               >
                 {isSelected ? (
@@ -163,12 +151,12 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                 )}
                 <span>{supplier}</span>
                 {isSample && (
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                  <span className="px-1.5 py-0.5 rounded text-caption font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                     Dữ liệu mẫu
                   </span>
                 )}
                 <span className="text-muted font-normal">&bull;</span>
-                <span className="tabular-nums font-mono">{unitPrice}</span>
+                <span className="tabular-nums">{unitPrice}</span>
                 <span className="text-muted font-normal">&bull;</span>
                 <span className={isConfirmed ? 'text-primary' : 'text-muted'}>
                   {isConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}
@@ -180,9 +168,9 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
       </div>
 
       {error && (
-        <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3" role="alert">
+        <div className="rounded-xl border border-danger/20 bg-danger/5 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3" role="alert">
           <div className="flex items-start gap-3">
-            <div className="size-8 rounded-lg bg-destructive/10 grid place-items-center text-destructive shrink-0">
+            <div className="size-8 rounded-lg bg-danger/10 grid place-items-center text-danger shrink-0">
               <AlertTriangle className="size-4" />
             </div>
             <div>
@@ -199,100 +187,81 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
       {comparison && (
         <div className="space-y-6">
           {/* Summary Banner */}
-          <div className="p-4 rounded-xl bg-card border border-border shadow-sm flex items-start gap-3">
+          <div className="p-4 rounded-xl bg-surface-2 border border-border shadow-sm flex items-start gap-3">
             <Award className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <div className="text-xs font-semibold text-foreground">Kết luận so sánh tất định</div>
-              <p className="text-xs text-muted-foreground leading-relaxed">{comparison.comparison_summary}</p>
+              <div className="text-sm font-semibold text-fg">Kết quả so sánh</div>
+              <p className="text-sm text-muted leading-relaxed">{comparison.comparison_summary}</p>
             </div>
           </div>
 
           {/* Comparison Table */}
-          <div className="overflow-x-auto rounded-lg border border-border">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-muted/50 text-muted-foreground border-b border-border">
+          <div className="focus-ring overflow-x-auto rounded-control border border-border" tabIndex={0} role="region" aria-label="Bảng so sánh báo giá">
+            <table className="finance-table min-w-[780px] text-left">
+              <thead>
                 <tr>
                   <th className="py-2.5 px-3 font-semibold">Hạng</th>
                   <th className="py-2.5 px-3 font-semibold">Nhà cung cấp</th>
-                  <th className="py-2.5 px-3 font-semibold">Giá về kho / đv</th>
-                  <th className="py-2.5 px-3 font-semibold">Tổng chi phí</th>
+                  <th className="numeric font-semibold">Giá về kho / đv</th>
+                  <th className="numeric font-semibold">Tổng chi phí</th>
                   <th className="py-2.5 px-3 font-semibold">Trạng thái MORPHOS</th>
-                  <th className="py-2.5 px-3 font-semibold">Số dư tối thiểu</th>
-                  <th className="py-2.5 px-3 font-semibold">Chi phí vốn ngầm</th>
+                  <th className="numeric font-semibold">Số dư tối thiểu</th>
+                  <th className="numeric font-semibold">Chi phí vốn ngầm</th>
                   <th className="py-2.5 px-3 font-semibold">Rủi ro điều khoản</th>
-                  <th className="py-2.5 px-3 font-semibold text-right">Thao tác</th>
+                  {onSelectQuote && <th className="text-right font-semibold">Thao tác</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {comparison.items.map(item => {
                   const isTop = item.is_recommended;
-                  const isRejected = item.morphos_status === 'REJECTED';
                   return (
                     <tr
                       key={item.quote_id}
-                      className={`hover:bg-muted/30 transition-colors ${
-                        isTop ? 'bg-primary/5 font-medium' : isRejected ? 'opacity-80 bg-destructive/5' : ''
-                      }`}
+                      className={isTop ? 'bg-primary/5' : ''}
                     >
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-1.5">
                           <span
-                            className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold ${
-                              item.rank === 1
-                                ? 'bg-amber-500 text-white'
-                                : item.rank === 2
-                                ? 'bg-slate-400 text-white'
-                                : 'bg-muted text-muted-foreground'
-                            }`}
+                            className={`inline-flex size-6 items-center justify-center rounded-full text-caption font-semibold ${isTop ? 'bg-primary/10 text-primary' : 'bg-surface-2 text-muted'}`}
                           >
                             {item.rank}
                           </span>
                           {isTop && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                            <span className="text-caption font-bold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                               Khuyến nghị
                             </span>
                           )}
                         </div>
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <div className="font-semibold text-fg flex items-center gap-1.5">
                           <span>{item.supplier_name}</span>
                           {item.source === 'sample' && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                            <span className="px-1.5 py-0.5 rounded text-caption font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                               Dữ liệu mẫu
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-muted-foreground">
-                          {item.sku} &bull; {item.quantity.toLocaleString()} {item.unit}
+                        <div className="text-caption text-muted">
+                          {item.sku} &bull; {item.quantity.toLocaleString('vi-VN')} {item.unit}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 font-semibold text-foreground">
+                      <td className="numeric whitespace-nowrap font-semibold">
                         {formatVnd(item.landed_cost_per_unit_vnd)}
                       </td>
-                      <td className="py-2.5 px-3 text-muted-foreground">
+                      <td className="numeric whitespace-nowrap text-muted">
                         {formatVnd(item.total_landed_cost_vnd)}
                       </td>
                       <td className="py-2.5 px-3">
-                        <StatusBadge
-                          status={
-                            item.morphos_status === 'CONDITIONAL'
-                              ? 'CONDITIONAL'
-                              : item.morphos_status === 'REJECTED'
-                              ? 'REJECTED'
-                              : 'DATA_INCOMPLETE'
-                          }
-                        />
+                        <StatusBadge status={item.morphos_status} />
                       </td>
                       <td
-                        className={`py-2.5 px-3 font-mono font-medium ${
-                          item.min_balance_vnd < 0 ? 'text-destructive font-bold' : 'text-foreground'
-                        }`}
+                        className={`numeric whitespace-nowrap font-medium ${item.min_balance_vnd < 0 ? 'text-danger' : ''}`}
                       >
                         {formatVnd(item.min_balance_vnd)}
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-muted-foreground">
-                        {item.implicit_capital_cost_vnd > 0 ? formatVnd(item.implicit_capital_cost_vnd) : '0 đ'}
+                      <td className="numeric whitespace-nowrap text-muted">
+                        {formatVnd(item.implicit_capital_cost_vnd)}
                       </td>
                       <td className="py-2.5 px-3">
                         {item.clause_risks_count > 0 ? (
@@ -307,8 +276,8 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-right">
-                        {onSelectQuote && (
+                      {onSelectQuote && (
+                        <td className="text-right">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -317,8 +286,8 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                           >
                             Chọn
                           </Button>
-                        )}
-                      </td>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -326,29 +295,25 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
             </table>
           </div>
 
-          {/* Bar Chart Visualization */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-              <BarChart2 className="w-4 h-4 text-primary" />
-              <span>Biểu đồ so sánh giá về kho đơn vị giữa các nhà cung cấp (VND)</span>
-            </div>
-            <div className="h-56 w-full pt-2">
+          <figure className="finance-chart min-w-0 rounded-card border border-border bg-surface-2 p-3 sm:p-4">
+            <figcaption className="flex items-center gap-2 text-sm font-semibold">
+              <BarChart2 className="size-4 text-primary" aria-hidden="true" /> Giá về kho mỗi đơn vị (VND)
+            </figcaption>
+            <div className="mt-3 h-56 min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 10, right: 20, left: 20, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
-                  <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                  <YAxis tickFormatter={v => `${(v / 1000).toLocaleString()}k`} tick={{ fontSize: 11 }} />
-                  <Tooltip
-                    formatter={(val: any) => [`${Number(val).toLocaleString()} đ`, '']}
-                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)', borderRadius: '8px', fontSize: '12px' }}
-                  />
-                  <Legend />
-                  <Bar dataKey="Giá về kho/đv" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="Chi phí vốn ngầm" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 2 }}>
+                  <CartesianGrid {...chartGrid} />
+                  <XAxis dataKey="rank" {...chartAxis} tickFormatter={rank => `Hạng ${rank}`} />
+                  <YAxis {...chartAxis} width={64} tickFormatter={value => Number(value).toLocaleString('vi-VN')} />
+                  <Tooltip cursor={{ fill: 'rgb(var(--primary) / .08)' }} content={({ active, payload }) => {
+                    const item = payload?.[0]?.payload;
+                    return <ChartTooltip active={active} title={item && `${item.supplier_name} · ${item.sku}`} rows={item ? [{ label: 'Giá về kho / đơn vị', color: chartColor, value: formatVnd(item.landed_cost_per_unit_vnd) }] : []} />;
+                  }} />
+                  <Bar dataKey="landed_cost_per_unit_vnd" name="Giá về kho / đơn vị" fill={chartColor} maxBarSize={72} radius={[5, 5, 0, 0]} isAnimationActive={!reduceMotion} animationDuration={350} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </figure>
         </div>
       )}
     </Card>

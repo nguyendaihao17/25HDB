@@ -1,4 +1,15 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Theme as AstryxTheme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
+import '@astryxdesign/theme-neutral/theme.css';
+import '@fontsource/figtree/latin-400.css';
+import '@fontsource/figtree/latin-500.css';
+import '@fontsource/figtree/latin-600.css';
+import '@fontsource/figtree/latin-700.css';
+import '@fontsource/figtree/latin-ext-400.css';
+import '@fontsource/figtree/latin-ext-500.css';
+import '@fontsource/figtree/latin-ext-600.css';
+import '@fontsource/figtree/latin-ext-700.css';
 
 type Theme = 'dark' | 'light';
 
@@ -35,7 +46,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>
-      {children}
+      <AstryxTheme theme={neutralTheme} mode={theme}>{children}</AstryxTheme>
     </ThemeContext.Provider>
   );
 };

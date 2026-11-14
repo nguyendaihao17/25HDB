@@ -28,7 +28,7 @@ function Specimens() {
       </div>
       <label className="grid gap-2 text-sm">Mã sản phẩm<input className="workspace-input font-mono" placeholder="SKU-01" /></label>
       <RangeControl label="Tỷ lệ thu" min={0} max={100} value={range} onChange={event => setRange(event.target.valueAsNumber)} />
-      <SegmentedControl value={segment} onChange={setSegment} options={[{id:'all', label:'Tất cả'}, {id:'passed', label:'Đạt'}]} />
+      <SegmentedControl label="Lọc theo kết quả" value={segment} onChange={setSegment} options={[{id:'all', label:'Tất cả'}, {id:'passed', label:'Đạt'}]} />
     </Card>
     <Card className="space-y-4">
       <h3>Trạng thái và bảng</h3>

@@ -23,7 +23,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const showToast = useCallback((message: string, type: ToastType = 'info') => {
     const id = Math.random().toString(36).substring(2, 9);
-    setToasts((prev) => [...prev, { id, message, type }]);
+    setToasts((prev) => [...prev.filter(toast => toast.message !== message || toast.type !== type).slice(-1), { id, message, type }]);
 
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -42,11 +42,11 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           {toasts.map((toast) => (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, y: -20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.95 }}
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
-              className={`pointer-events-auto p-3.5 rounded-xl shadow-xl flex items-start space-x-3 bg-surface text-sm text-fg border ${
+              className={`pointer-events-auto flex items-start gap-2.5 rounded-card border bg-surface p-3 text-sm text-fg shadow-lg ${
                 toast.type === 'success'
                   ? 'border-success/30'
                   : toast.type === 'error'
@@ -69,7 +69,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 onClick={() => removeToast(toast.id)}
                 type="button"
                 aria-label="Đóng thông báo"
-                className="focus-ring rounded p-1 text-muted transition-colors hover:text-fg"
+                className="focus-ring grid size-7 shrink-0 place-items-center rounded-control text-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

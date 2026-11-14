@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FlaskConical, Play } from 'lucide-react';
+import { ChevronDown, FlaskConical, Play } from 'lucide-react';
 import { Button, Card, EmptyState, SectionHeader, SegmentedControl, Skeleton, StatusBadge, StatusPill } from '../common';
 import { api } from '../../services/api';
 import type { MorphosBenchmarkCase } from '../../types';
@@ -83,12 +83,12 @@ export function BenchmarkLab() {
         <EmptyState title="Chưa tải được danh sách kiểm chứng" description="Chọn Chạy 20 tình huống để thử lại." />
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-3 border-b border-border pb-5 sm:grid-cols-4" aria-live="polite">
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border bg-border sm:grid-cols-4" aria-live="polite">
             {[['Tổng số ca', cases.length], ['Đạt', passed], ['Không đạt', failed], ['Chưa chạy', pending]].map(([label, count]) => (
-              <div key={label} className="border-l border-border pl-3 sm:pl-5"><dt className="text-xs text-muted">{label}</dt><dd className={'mt-1 font-display text-h2 tabular-nums ' + (label === 'Đạt' ? 'text-success' : label === 'Không đạt' && failed > 0 ? 'text-danger' : '')}>{count}</dd></div>
+              <div key={label} className="bg-surface-2 p-3 sm:p-4"><dt className="text-caption text-muted">{label}</dt><dd className={'mt-1 font-display text-h1 tabular-nums ' + (label === 'Đạt' ? 'text-success' : label === 'Không đạt' && failed > 0 ? 'text-danger' : '')}>{count}</dd></div>
             ))}
           </dl>
-          <SegmentedControl value={filter} onChange={setFilter} options={[{ id: 'all', label: 'Tất cả' }, { id: 'passed', label: 'Đạt' }, { id: 'failed', label: 'Không đạt' }, { id: 'pending', label: 'Chưa chạy' }]} />
+          <SegmentedControl label="Lọc tình huống kiểm chứng" value={filter} onChange={setFilter} options={[{ id: 'all', label: 'Tất cả' }, { id: 'passed', label: 'Đạt' }, { id: 'failed', label: 'Không đạt' }, { id: 'pending', label: 'Chưa chạy' }]} />
           {visible.length === 0 && <EmptyState title="Không có tình huống phù hợp" description="Chọn một bộ lọc khác để xem kết quả." />}
           <div className="divide-y divide-border">
             {visible.map(item => (
@@ -97,7 +97,7 @@ export function BenchmarkLab() {
                   <span className="font-mono text-xs font-semibold text-primary">{item.case_id}</span>
                   <span className="min-w-[min(100%,12rem)] flex-1 leading-relaxed">{item.title}</span>
                   <CaseResult item={item} />
-                  <span className="ml-1 text-muted transition-transform group-open:rotate-45" aria-hidden="true">+</span>
+                  <ChevronDown className="ml-1 size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden="true" />
                 </summary>
                 <div className="grid gap-4 rounded-control bg-surface-2 p-4 sm:grid-cols-2">
                   {[

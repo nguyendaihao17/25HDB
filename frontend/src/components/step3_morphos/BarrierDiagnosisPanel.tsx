@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { api } from '../../services/api';
-import { MorphosEvaluationResponse, CounterfactualResult, NegotiationMessagesResponse } from '../../types';
+import type { MorphosEvaluationResponse, MorphosPlan, CounterfactualResult, NegotiationMessagesResponse } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import {
   Wrench,
@@ -11,18 +11,16 @@ import {
   Sparkles,
   X,
   FileText,
-  ArrowRight,
   CheckCircle2,
   XCircle,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { Card } from '../common/Card';
 import { Button } from '../common/Button';
 import { formatVnd } from '../../utils/formatters';
 
 interface BarrierDiagnosisPanelProps {
   morphosResponse: MorphosEvaluationResponse | null;
-  rawPlanRequest: any;
+  rawPlanRequest: MorphosPlan;
 }
 
 export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
@@ -32,22 +30,12 @@ export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
   const { showToast } = useToast();
   const [counterfactual, setCounterfactual] = useState<CounterfactualResult | null>(null);
   const [isSolving, setIsSolving] = useState<boolean>(false);
-  const [showNegotiationModal, setShowNegotiationModal] = useState<boolean>(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [negotiationData, setNegotiationData] = useState<NegotiationMessagesResponse | null>(null);
   const [isLoadingNegotiation, setIsLoadingNegotiation] = useState<boolean>(false);
   const [selectedStrategyIdx, setSelectedStrategyIdx] = useState<number>(0);
-
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowNegotiationModal(false);
-      }
-    };
-    if (showNegotiationModal) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showNegotiationModal]);
+  const [negotiationError, setNegotiationError] = useState(false);
+  const [copyResult, setCopyResult] = useState('');
 
   if (!morphosResponse) return null;
 
@@ -65,14 +53,16 @@ export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
   };
 
   const handleOpenNegotiationModal = async () => {
-    setShowNegotiationModal(true);
-    if (!negotiationData) {
+    setCopyResult('');
+    if (!dialog.current?.open) dialog.current?.showModal();
+    if (!negotiationData && !isLoadingNegotiation) {
       setIsLoadingNegotiation(true);
+      setNegotiationError(false);
       try {
         const res = await api.getNegotiationMessages(rawPlanRequest);
         setNegotiationData(res);
-      } catch (err: any) {
-        showToast(`Không thể tải chiến thuật đàm phán: ${err.message}`, 'error');
+      } catch {
+        setNegotiationError(true);
       } finally {
         setIsLoadingNegotiation(false);
       }
@@ -84,10 +74,14 @@ export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
 
   const currentStrategy = negotiationData?.strategies?.[selectedStrategyIdx];
 
-  const handleCopyNegotiation = () => {
+  const handleCopyNegotiation = async () => {
     if (currentStrategy?.message_body) {
-      navigator.clipboard.writeText(currentStrategy.message_body);
-      showToast(`Đã sao chép tin nhắn chiến thuật "${currentStrategy.title}"!`, 'success');
+      try {
+        await navigator.clipboard.writeText(currentStrategy.message_body);
+        setCopyResult('Đã sao chép bản nháp.');
+      } catch {
+        setCopyResult('Không sao chép được. Bạn có thể chọn văn bản để sao chép thủ công.');
+      }
     }
   };
 
@@ -232,136 +226,133 @@ ${currentStrategy?.message_body || 'Chưa tải bản thảo đàm phán từ se
       </div>
 
       {/* Modal Soạn Thư Đàm Phán 3 Chiến Thuật */}
-      <AnimatePresence>
-        {showNegotiationModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 ">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="modal-negotiation-title"
-              className="w-full max-w-3xl bg-surface rounded-card border border-border shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
-            >
-              {/* Modal Header */}
-              <div className="p-4 border-b border-border flex items-center justify-between">
-                <div className="flex items-center space-x-2">
-                  <FileText className="w-4 h-4 text-primary" />
-                  <div>
-                    <span id="modal-negotiation-title" className="font-semibold text-body text-fg">
-                      Cố vấn đàm phán nhà cung cấp
-                    </span>
-                    <p className="text-caption text-muted">
-                      Được kiểm chứng khả thi bởi MORPHOS • Không để lộ thông tin tài chính nội bộ
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowNegotiationModal(false)}
-                  aria-label="Đóng cửa sổ"
-                  className="focus-ring p-2 rounded-lg text-muted hover:text-fg hover:bg-bg cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+    <dialog
+      ref={dialog}
+      aria-labelledby="modal-negotiation-title"
+      className="workspace-dialog surface-raised fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-3xl overflow-hidden p-0 text-fg"
+    >
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+      {/* Modal Header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <div className="flex items-center space-x-2">
+          <FileText className="w-4 h-4 text-primary" />
+          <div>
+            <h2 id="modal-negotiation-title" className="text-h3">
+              Cố vấn đàm phán nhà cung cấp
+            </h2>
+            <p className="text-caption text-muted">
+              Chọn phương án và xem kết quả kiểm tra dòng tiền trước khi sao chép.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => dialog.current?.close()}
+          aria-label="Đóng cửa sổ"
+          className="advisor-icon-button"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-              {/* Strategy Selector Tabs */}
-              {negotiationData?.strategies && negotiationData.strategies.length > 0 && (
-                <div className="px-4 pt-3 pb-1 border-b border-border/50 bg-bg flex items-center space-x-2 overflow-x-auto">
-                  {negotiationData.strategies.map((strat, idx) => {
-                    const isSelected = selectedStrategyIdx === idx;
-                    return (
-                      <button
-                        key={strat.strategy_id}
-                        onClick={() => setSelectedStrategyIdx(idx)}
-                        className={`px-3 py-2 rounded-button text-caption font-medium border flex items-center space-x-2 transition-all whitespace-nowrap cursor-pointer ${
-                          isSelected
-                            ? 'bg-surface border-primary text-primary font-semibold shadow-xs'
-                            : 'border-transparent text-muted hover:text-fg hover:bg-surface/50'
-                        }`}
-                      >
-                        {strat.feasible ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
-                        ) : (
-                          <XCircle className="w-3.5 h-3.5 text-danger shrink-0" />
-                        )}
-                        <span>{strat.title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Modal Body */}
-              <div className="p-4 overflow-y-auto flex-1 space-y-3.5">
-                {isLoadingNegotiation ? (
-                  <div className="py-12 text-center text-caption text-muted flex flex-col items-center space-y-2">
-                    <Sparkles className="w-6 h-6 text-primary loading-indicator" />
-                    <span>Đang chạy mô phỏng MORPHOS và tính toán 3 chiến thuật đàm phán...</span>
-                  </div>
-                ) : currentStrategy ? (
-                  <div className="space-y-3">
-                    {/* Strategy Status & Verification Pill */}
-                    <div className="p-3 rounded-card bg-bg border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-caption">
-                      <div className="flex items-center space-x-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-caption font-semibold ${
-                            currentStrategy.feasible
-                              ? 'bg-success/15 text-success border border-success/30'
-                              : 'bg-danger/15 text-danger border border-danger/30'
-                          }`}
-                        >
-                          {currentStrategy.feasible ? '✓ Khả thi & Tối ưu dòng tiền' : '✗ Không khả thi'}
-                        </span>
-                        <span className="text-fg font-medium">{currentStrategy.target_metric}</span>
-                      </div>
-                      <div className="text-caption tabular-nums text-muted">
-                        Số dư thấp nhất sau điều chỉnh:{' '}
-                        <strong className="text-fg">
-                          {formatVnd(currentStrategy.verification.min_balance_after_vnd)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {currentStrategy.infeasible_reason && (
-                      <div className="p-2.5 rounded-button bg-danger/10 border border-danger/30 text-danger text-caption flex items-center space-x-2">
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                        <span>{currentStrategy.infeasible_reason}</span>
-                      </div>
-                    )}
-
-                    {/* Pre-formatted message */}
-                    <div className="p-4 rounded-card bg-bg border border-border tabular-nums text-caption text-fg whitespace-pre-wrap leading-relaxed select-text shadow-inner">
-                      {currentStrategy.message_body}
-                    </div>
-                  </div>
+      {/* Strategy Selector Tabs */}
+      {negotiationData?.strategies && negotiationData.strategies.length > 0 && (
+        <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-surface-2 px-4 py-2" role="group" aria-label="Chọn phương án đàm phán">
+          {negotiationData.strategies.map((strat, idx) => {
+            const isSelected = selectedStrategyIdx === idx;
+            return (
+              <button
+                key={strat.strategy_id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => { setSelectedStrategyIdx(idx); setCopyResult(''); }}
+                className={`focus-ring flex min-h-9 items-center gap-2 whitespace-nowrap rounded-control border px-3 py-2 text-caption font-medium transition-colors ${
+                  isSelected
+                    ? 'bg-surface border-primary text-primary font-semibold shadow-xs'
+                    : 'border-transparent text-muted hover:text-fg hover:bg-surface/50'
+                }`}
+              >
+                {strat.feasible ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
                 ) : (
-                  <div className="py-8 text-center text-caption text-muted">
-                    Bấm "Cố vấn đàm phán" để nhận đề xuất.
-                  </div>
+                  <XCircle className="w-3.5 h-3.5 text-danger shrink-0" />
                 )}
-              </div>
+                <span>{strat.title}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-              {/* Modal Footer */}
-              <div className="p-4 border-t border-border flex justify-end space-x-2.5">
-                <Button variant="secondary" size="sm" onClick={() => setShowNegotiationModal(false)}>
-                  Đóng
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={!currentStrategy}
-                  onClick={handleCopyNegotiation}
-                  leftIcon={<Copy className="w-3.5 h-3.5" />}
+      {/* Modal Body */}
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain p-4">
+        {isLoadingNegotiation ? (
+          <div role="status" className="flex items-center justify-center gap-2 py-10 text-center text-sm text-muted">
+            <span className="advisor-dots flex gap-1 text-primary" aria-hidden="true"><i /><i /><i /></span>
+            Đang kiểm tra các phương án…
+          </div>
+        ) : currentStrategy ? (
+          <div className="space-y-3">
+            {/* Strategy Status & Verification Pill */}
+            <div className="p-3 rounded-card bg-bg border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-caption">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded text-caption font-semibold ${
+                    currentStrategy.feasible
+                      ? 'bg-success/15 text-success border border-success/30'
+                      : 'bg-danger/15 text-danger border border-danger/30'
+                  }`}
                 >
-                  Sao chép tin nhắn
-                </Button>
+                  {currentStrategy.feasible ? '✓ Khả thi & Tối ưu dòng tiền' : '✗ Không khả thi'}
+                </span>
+                <span className="text-fg font-medium">{currentStrategy.target_metric}</span>
               </div>
-            </motion.div>
+              <div className="text-caption tabular-nums text-muted">
+                Số dư thấp nhất sau điều chỉnh:{' '}
+                <strong className="text-fg">
+                  {formatVnd(currentStrategy.verification.min_balance_after_vnd)}
+                </strong>
+              </div>
+            </div>
+
+            {currentStrategy.infeasible_reason && (
+              <div className="p-2.5 rounded-button bg-danger/10 border border-danger/30 text-danger text-caption flex items-center space-x-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{currentStrategy.infeasible_reason}</span>
+              </div>
+            )}
+
+            {/* Pre-formatted message */}
+            <div className="select-text whitespace-pre-wrap break-words rounded-card border border-border bg-surface-2 p-4 text-body">
+              {currentStrategy.message_body}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3 py-6 text-center text-sm text-muted">
+            <p role={negotiationError ? 'alert' : 'status'}>{negotiationError ? 'Chưa tải được phương án đàm phán.' : 'Chưa có phương án cho báo giá này.'}</p>
+            {negotiationError && <Button variant="secondary" size="sm" onClick={handleOpenNegotiationModal}>Thử lại</Button>}
           </div>
         )}
-      </AnimatePresence>
+      </div>
+
+      {/* Modal Footer */}
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-2 p-3">
+        <p role="status" className="mr-auto text-caption text-muted">{copyResult}</p>
+        <Button variant="secondary" size="sm" onClick={() => dialog.current?.close()}>
+          Đóng
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!currentStrategy}
+          onClick={handleCopyNegotiation}
+          leftIcon={<Copy className="w-3.5 h-3.5" />}
+        >
+          Sao chép tin nhắn
+        </Button>
+      </div>
+      </div>
+    </dialog>
     </Card>
   );
 };

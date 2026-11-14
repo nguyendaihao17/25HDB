@@ -143,21 +143,21 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
   };
 
   return (
-    <section id="niche-screening" className="grid items-start gap-4 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]" aria-label="Đánh giá và so sánh ngách">
+    <section id="niche-screening" tabIndex={-1} className="grid items-start gap-4 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]" aria-label="Đánh giá và so sánh ngách">
       <Card className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <SectionHeader title="Đánh giá một ngách" description="Nhập dữ liệu hoặc dùng AI gợi ý từ Data Hub để chấm điểm." icon={<Compass className="size-4" />} />
+        <SectionHeader title="Đánh giá một ngách" description="Điền dữ liệu để chấm điểm tiềm năng của ngách." icon={<Compass className="size-4" />} action={
           <Button
             type="button"
             variant="secondary"
             size="sm"
             isLoading={suggesting}
+            disabled={busy}
             onClick={() => void handleAiSuggest()}
             leftIcon={<Sparkles className="size-3.5 text-primary" />}
           >
-            AI Gợi ý từ Data Hub
+            Gợi ý từ Data Hub
           </Button>
-        </div>
+        } />
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <span className="text-xs text-muted">Mẫu nhanh:</span>
@@ -167,7 +167,7 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
               type="button"
               disabled={suggesting || busy}
               onClick={() => void handleAiSuggest(p.query)}
-              className="rounded-full bg-surface-raised px-2.5 py-1 text-xs text-muted hover:bg-primary/10 hover:text-primary transition-colors disabled:opacity-50"
+              className="focus-ring inline-flex min-h-9 items-center rounded-control border border-border px-2.5 py-1 text-caption text-muted transition-colors hover:bg-primary/10 hover:text-primary disabled:opacity-50"
             >
               {p.label}
             </button>
@@ -272,7 +272,7 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
           <EmptyState
             icon={<Compass className="size-5" />}
             title="Chưa có ngách được đánh giá"
-            description="Nhập dữ liệu hoặc bấm 'AI Gợi ý từ Data Hub' để nhận điểm và giải thích từ hệ thống."
+            description="Chấm điểm một ngách để xem điểm và căn cứ tại đây."
           />
         ) : (
           <>
