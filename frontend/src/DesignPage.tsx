@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import { Theme as AstryxTheme } from '@astryxdesign/core/theme';
+import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import { Button, Card, EmptyState, KpiCard, SectionHeader, SegmentedControl, Skeleton, StatusBadge } from './components/common';
 import { RangeControl } from './components/common/RangeControl';
 import { ChartTooltip } from './components/common/ChartTooltip';
@@ -51,11 +53,11 @@ export default function DesignPage() {
     <div className="grid gap-4 md:grid-cols-2">
       <section className="design-light rounded-2xl bg-bg p-4 text-fg sm:p-6">
         <h2 className="mb-4 flex items-center gap-2"><Sun className="size-5" /> Sáng</h2>
-        <ToastProvider><Specimens /></ToastProvider>
+        <AstryxTheme theme={neutralTheme} mode="light"><ToastProvider><Specimens /></ToastProvider></AstryxTheme>
       </section>
       <section className="design-dark rounded-2xl bg-bg p-4 text-fg sm:p-6">
         <h2 className="mb-4 flex items-center gap-2"><Moon className="size-5" /> Tối</h2>
-        <ToastProvider><Specimens /></ToastProvider>
+        <AstryxTheme theme={neutralTheme} mode="dark"><ToastProvider><Specimens /></ToastProvider></AstryxTheme>
       </section>
     </div>
   </main>;

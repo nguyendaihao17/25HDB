@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import { ClauseRisk, ConfirmedQuote, QuoteCrossCheckResult, QuoteExtractionResponse } from '../../types';
@@ -555,6 +556,16 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                   </div>
                 )}
               </div>
+              {hasExtracted && (
+                <ProgressBar
+                  label="Tiến độ đối chiếu trường báo giá"
+                  value={confirmedCount}
+                  max={totalFields}
+                  formatValueLabel={(count, total) => `${count} trên ${total} trường đã duyệt`}
+                  isLabelHidden
+                  className="workspace-progress mb-3"
+                />
+              )}
 
               {/* Khi chưa trích xuất: Neutral Empty State */}
               {!hasExtracted ? (

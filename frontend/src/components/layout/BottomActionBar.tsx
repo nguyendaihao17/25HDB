@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Button } from '../common/Button';
 
 interface BottomActionBarProps {
@@ -37,6 +38,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   };
 
   const label = nextLabel || getDefaultNextLabel();
+  const stepNumber = { step1: 1, step2: 2, step3: 3, benchmark: 4 }[currentStep];
 
   return (
     <aside
@@ -44,8 +46,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
       className="workspace-actionbar sticky bottom-0 z-20 border-t py-2.5 transition-colors"
     >
       <div className="workspace-width flex flex-wrap items-center justify-between gap-2">
-        {/* Nút Quay lại */}
-        <div>
+        <div className="flex min-w-0 items-center gap-4">
           {onBack && currentStep !== 'step1' ? (
             <Button
               variant="secondary"
@@ -55,14 +56,13 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
             >
               Quay lại
             </Button>
-          ) : (
-            <span className="tabular-nums text-caption text-muted">
-              Bước {currentStep === 'step1' ? '1/4' : currentStep === 'step2' ? '2/4' : currentStep === 'step3' ? '3/4' : '4/4'}
-            </span>
-          )}
+          ) : null}
+          <div className={onBack ? 'hidden w-28 sm:block' : 'w-[4.5rem] sm:w-28'}>
+            <span className="mb-1 block tabular-nums text-caption text-muted">Bước {stepNumber}/4</span>
+            <ProgressBar label="Vị trí trong quy trình" value={stepNumber} max={4} formatValueLabel={(step, total) => `Bước ${step} trên ${total}`} isLabelHidden className="workspace-progress" />
+          </div>
         </div>
 
-        {/* Nút Tiếp tục */}
         {onNext && (
           <div>
             <Button

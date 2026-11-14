@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Layers, CheckCircle2, AlertTriangle, ArrowUpDown, Award, RefreshCw, BarChart2 } from 'lucide-react';
+import { Layers, CheckCircle2, AlertTriangle, Award, RefreshCw, BarChart2 } from 'lucide-react';
+import { ToggleButton } from '@astryxdesign/core/ToggleButton';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Card, Button, EmptyState, StatusBadge } from '../common';
 import { api } from '../../services/api';
 import type { ConfirmedQuoteItem, SupplierComparisonResponse } from '../../types';
-import { formatVnd } from '../../utils/formatters';
+import { formatCompactVnd, formatVnd } from '../../utils/formatters';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { useReducedMotion } from 'framer-motion';
 import { chartAxis, chartGrid, ChartTooltip } from '../common/ChartTooltip';
@@ -92,9 +94,13 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
 
   const chartColor = 'rgb(var(--primary))';
   const chartData = comparison?.items ?? [];
+  const highlights = [
+    { label: 'Giá về kho thấp nhất', item: chartData.find(item => item.quote_id === comparison?.best_unit_cost_quote_id), metric: 'landed_cost_per_unit_vnd' },
+    { label: 'Số dư tối thiểu cao nhất', item: chartData.find(item => item.quote_id === comparison?.safest_cashflow_quote_id), metric: 'min_balance_vnd' },
+  ] as const;
 
   return (
-    <Card className="p-6 space-y-6">
+    <Card className="space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
           <div className="flex items-center gap-2">
@@ -117,51 +123,36 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
         </Button>
       </div>
 
-      {/* Quote selector pills */}
-      <div className="space-y-2">
+      <div role="group" aria-label="Báo giá dùng để so sánh" className="space-y-2">
         <div className="text-sm font-medium text-muted">Chọn 2–5 báo giá ({selectedIds.length} đã chọn)</div>
         <div className="flex flex-wrap gap-2.5">
           {confirmedQuotes.map(q => {
             const isSelected = selectedIds.includes(q.quote_id);
-            const payload = (q.payload || {}) as any;
+            const payload = q.payload || {};
             const supplier = payload.supplier_name || q.quote_id;
             const unitPrice = formatVnd(payload.base_unit_price_vnd);
             const isConfirmed = Boolean(q.content_hash || payload.confirmed !== false);
             const isSample = q.source === 'sample' || payload.source === 'sample';
+            const canToggle = isSelected ? selectedIds.length > 2 : selectedIds.length < 5;
 
             return (
-              <button
+              <ToggleButton
                 key={q.quote_id}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => toggleSelect(q.quote_id)}
-                title={!isConfirmed ? 'Chưa xác nhận trường trích xuất' : undefined}
-                className={`focus-ring flex max-w-full flex-wrap items-center gap-2 rounded-control border px-3 py-2 text-caption font-medium transition-colors ${
-                  isSelected
-                    ? 'bg-primary/10 border-primary text-primary shadow-sm font-semibold'
-                    : isConfirmed
-                    ? 'bg-surface border-border text-fg hover:border-primary/40 hover:bg-surface-2'
-                    : 'bg-surface-2/60 border-dashed border-border text-muted hover:border-primary/40 opacity-80'
-                }`}
+                label={`${supplier}, ${unitPrice}${isSample ? ', dữ liệu mẫu' : ''}${!isConfirmed ? ', chưa xác nhận' : ''}`}
+                isPressed={isSelected}
+                onPressedChange={() => toggleSelect(q.quote_id)}
+                aria-disabled={!canToggle}
+                tooltip={canToggle ? undefined : isSelected ? 'Giữ ít nhất 2 báo giá' : 'Chọn tối đa 5 báo giá'}
+                className="quote-toggle"
               >
-                {isSelected ? (
-                  <CheckCircle2 className="size-3.5 text-primary shrink-0" />
-                ) : (
-                  <span className={`size-2 rounded-full shrink-0 ${isConfirmed ? 'bg-primary/40' : 'bg-muted/50'}`} />
-                )}
-                <span>{supplier}</span>
-                {isSample && (
-                  <span className="px-1.5 py-0.5 rounded text-caption font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                    Dữ liệu mẫu
-                  </span>
-                )}
-                <span className="text-muted font-normal">&bull;</span>
-                <span className="tabular-nums">{unitPrice}</span>
-                <span className="text-muted font-normal">&bull;</span>
-                <span className={isConfirmed ? 'text-primary' : 'text-muted'}>
-                  {isConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {isSelected && <CheckCircle2 className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
+                  <span>{supplier}</span>
+                  <span className="tabular-nums text-muted">{unitPrice}</span>
+                  {isSample && <span className="rounded border border-warning/20 bg-warning/10 px-1.5 py-0.5 text-caption text-warning">Dữ liệu mẫu</span>}
+                  {!isConfirmed && <span className="text-caption text-warning">Chưa xác nhận</span>}
                 </span>
-              </button>
+              </ToggleButton>
             );
           })}
         </div>
@@ -175,7 +166,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
             </div>
             <div>
               <h4 className="text-sm font-semibold text-fg">Chưa thể so sánh báo giá</h4>
-              <p className="text-xs text-muted mt-0.5">Vui lòng kiểm tra lại hoặc chọn tối thiểu 2 báo giá hợp lệ để tiến hành so sánh đa chiều.</p>
+              <p className="mt-0.5 text-xs text-muted">{error}</p>
             </div>
           </div>
           <Button variant="secondary" size="sm" onClick={() => void runComparison()} leftIcon={<RefreshCw className="size-3.5" />}>
@@ -184,9 +175,9 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
         </div>
       )}
 
-      {comparison && (
-        <div className="space-y-6">
-          {/* Summary Banner */}
+      {loading && <ProgressBar isIndeterminate label="Đang cập nhật kết quả so sánh…" className="workspace-progress" />}
+      {comparison && !loading && !error && (
+        <div className="advisor-reveal space-y-5">
           <div className="p-4 rounded-xl bg-surface-2 border border-border shadow-sm flex items-start gap-3">
             <Award className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
             <div className="space-y-1">
@@ -195,7 +186,15 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
             </div>
           </div>
 
-          {/* Comparison Table */}
+          {highlights.some(({ item }) => item) && <dl className="grid gap-3 sm:grid-cols-2">
+            {highlights.map(({ label, item, metric }) => item && (
+              <div key={metric} className="rounded-card border border-border bg-surface-2 p-4">
+                <dt className="text-caption text-muted">{label}</dt>
+                <dd className={`my-1 font-display text-h3 tabular-nums ${item[metric] < 0 ? 'text-danger' : 'text-fg'}`}>{formatVnd(item[metric])}</dd>
+                <dd className="break-words text-caption text-muted">{item.supplier_name} · {item.sku}</dd>
+              </div>
+            ))}
+          </dl>}
           <div className="focus-ring overflow-x-auto rounded-control border border-border" tabIndex={0} role="region" aria-label="Bảng so sánh báo giá">
             <table className="finance-table min-w-[780px] text-left">
               <thead>
@@ -272,7 +271,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                         ) : (
                           <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            An toàn
+                            Không có cảnh báo
                           </span>
                         )}
                       </td>
@@ -304,7 +303,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
                 <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 2 }}>
                   <CartesianGrid {...chartGrid} />
                   <XAxis dataKey="rank" {...chartAxis} tickFormatter={rank => `Hạng ${rank}`} />
-                  <YAxis {...chartAxis} width={64} tickFormatter={value => Number(value).toLocaleString('vi-VN')} />
+                  <YAxis {...chartAxis} width={72} tickFormatter={formatCompactVnd} />
                   <Tooltip cursor={{ fill: 'rgb(var(--primary) / .08)' }} content={({ active, payload }) => {
                     const item = payload?.[0]?.payload;
                     return <ChartTooltip active={active} title={item && `${item.supplier_name} · ${item.sku}`} rows={item ? [{ label: 'Giá về kho / đơn vị', color: chartColor, value: formatVnd(item.landed_cost_per_unit_vnd) }] : []} />;

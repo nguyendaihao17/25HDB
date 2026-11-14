@@ -1,12 +1,16 @@
 import type { ReactNode } from 'react';
-import { AlertCircle, CheckCircle, CircleHelp, XCircle } from 'lucide-react';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 
 export type MorphosStatus = string;
 type Tone = 'success' | 'warning' | 'danger' | 'neutral';
 
 export function StatusPill({ tone, children, showIcon = true, className = '' }: { tone: Tone; children: ReactNode; showIcon?: boolean; className?: string }) {
-  const Icon = { success: CheckCircle, warning: AlertCircle, danger: XCircle, neutral: CircleHelp }[tone];
-  return <span className={'status-pill status-' + tone + ' ' + className}>{showIcon && <Icon aria-hidden="true" className="size-4 shrink-0" />}<span>{children}</span></span>;
+  return (
+    <span className={'status-pill status-' + tone + ' ' + className}>
+      {showIcon && <span aria-hidden="true" className="inline-flex shrink-0"><StatusDot variant={tone === 'danger' ? 'error' : tone} label={tone} /></span>}
+      <span>{children}</span>
+    </span>
+  );
 }
 
 export function StatusBadge({ status, showIcon = true, className = '', size = 'md' }: { status: MorphosStatus; showIcon?: boolean; className?: string; size?: 'sm' | 'md' }) {

@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpRight, ChartNoAxesCombined, ChevronRight, CircleAlert, FileCheck2, Plus, Search, Sparkles, X } from 'lucide-react';
+import { IconButton } from '@astryxdesign/core/IconButton';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { api } from '../../services/api';
 import type { ChatMessage, ChatResponse, SystemHealth } from '../../types';
 import { Button, StatusBadge, StatusPill } from '../common';
@@ -50,6 +53,7 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
   const lastStatus = [...turns].reverse().find(turn => turn.reply && turn.reply.status !== 'BLOCKED_BY_GUARDRAIL')?.reply?.status;
   const live = lastStatus ? lastStatus === 'SUCCESS_GEMINI_LIVE' : health?.state === 'CONNECTION_VERIFIED';
   const fallback = lastStatus === 'FALLBACK_EXPERT_ENGINE';
+  const connectionLabel = live ? 'Gemini trực tuyến' : fallback ? 'Chế độ dự phòng' : 'Gemini chưa kết nối';
 
   function showLatest() {
     const log = transcript.current;
@@ -133,17 +137,15 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
             <span className="advisor-mark grid size-10 shrink-0 place-items-center rounded-control"><Sparkles className="size-5" aria-hidden="true" /></span>
             <div className="min-w-0 flex-1">
               <h2 id="advisor-heading" className="text-h3">Cố vấn VietBiz</h2>
-              <span role="status" className="flex items-center gap-1.5 text-caption text-muted">
-                <span className={`size-1.5 rounded-full ${live ? 'bg-success' : fallback ? 'bg-warning' : 'bg-subtle'}`} aria-hidden="true" />
-                {live ? 'Gemini trực tuyến' : fallback ? 'Chế độ dự phòng' : 'Chế độ ngoại tuyến'}
+              <span role="status" className="inline-flex items-center gap-1.5 text-caption text-muted">
+                <span aria-hidden="true" className="inline-flex"><StatusDot variant={live ? 'success' : fallback ? 'warning' : 'neutral'} label={connectionLabel} /></span>
+                {connectionLabel}
               </span>
             </div>
             {turns.length > 0 && (
-              <button type="button" disabled={isLoading} onClick={() => { setTurns([]); setCopyFeedback(undefined); setHasNewReply(false); composer.current?.focus(); }} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" className="advisor-icon-button">
-                <Plus className="size-5" aria-hidden="true" />
-              </button>
+              <IconButton variant="ghost" label="Cuộc trò chuyện mới" icon={<Plus className="size-5" />} isDisabled={isLoading} className="advisor-tool" onClick={() => { setTurns([]); setCopyFeedback(undefined); setHasNewReply(false); composer.current?.focus(); }} />
             )}
-            <button type="button" onClick={() => dialog.current?.close()} aria-label="Đóng Cố vấn VietBiz" className="advisor-icon-button"><X className="size-5" aria-hidden="true" /></button>
+            <IconButton variant="ghost" label="Đóng Cố vấn VietBiz" icon={<X className="size-5" />} className="advisor-tool" onClick={() => dialog.current?.close()} />
           </header>
 
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2 px-4 py-2 text-caption text-muted sm:px-5">
@@ -166,7 +168,8 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
             >
               {turns.length === 0 && (
                 <div className="advisor-reveal space-y-5 py-3 sm:py-6">
-                  <div>
+                  <div className="advisor-welcome rounded-card border border-primary/20 p-4 sm:p-5">
+                    <span className="advisor-mark mb-3 grid size-11 place-items-center rounded-control"><Sparkles className="size-5" aria-hidden="true" /></span>
                     <h3 className="text-h2">Bạn muốn tìm hiểu điều gì?</h3>
                     <p className="mt-1.5 text-sm text-muted">Tra cứu thị trường, đọc báo giá hoặc tìm nguyên nhân thiếu hụt dòng tiền.</p>
                   </div>
@@ -191,7 +194,7 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
                       <p className="whitespace-pre-wrap break-words text-sm"><span className="sr-only">Bạn: </span>{turn.question}</p>
                     </div>
                     {turn.reply && (
-                      <div className="advisor-reveal space-y-2">
+                      <div className="advisor-reveal space-y-2 border-l-2 border-primary/20 pl-3 sm:pl-4">
                         <div className="flex items-center gap-2 text-caption font-semibold text-primary"><Sparkles className="size-4" aria-hidden="true" /> Cố vấn VietBiz</div>
                         {turn.reply.status === 'FALLBACK_EXPERT_ENGINE' && <StatusPill tone="warning" showIcon={false}>Phản hồi dự phòng</StatusPill>}
                         <AdvisorReply reply={turn.reply} copied={copyFeedback?.index === index && copyFeedback.copied} onCopy={() => void copy(turn.reply?.reply ?? '', index)} />
@@ -210,9 +213,8 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
 
               <div role="status">
                 {isLoading && (
-                  <div className="advisor-reveal mt-4 inline-flex items-center gap-2 rounded-control bg-surface-2 px-3 py-2 text-sm text-muted">
-                    <span className="advisor-dots flex gap-1 text-primary" aria-hidden="true"><i /><i /><i /></span>
-                    Đang chờ phản hồi…
+                  <div className="advisor-reveal mt-4 rounded-control border border-border bg-surface-2 px-3 py-2">
+                    <ProgressBar isIndeterminate label="Đang chờ phản hồi…" className="workspace-progress" />
                   </div>
                 )}
               </div>
@@ -242,9 +244,7 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
                 placeholder="Hỏi về thị trường, báo giá hoặc dòng tiền…"
                 className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-base text-fg outline-none placeholder:text-subtle sm:text-sm"
               />
-              <button type="submit" disabled={isLoading || !input.trim()} aria-label="Gửi câu hỏi" className="button-primary btn-press focus-ring grid size-10 shrink-0 place-items-center rounded-control disabled:cursor-not-allowed disabled:bg-surface disabled:text-subtle">
-                <ArrowUp className="size-5" aria-hidden="true" />
-              </button>
+              <IconButton type="submit" variant="primary" isDisabled={isLoading || !input.trim()} label="Gửi câu hỏi" icon={<ArrowUp className="size-5" />} className="advisor-send advisor-tool" />
             </form>
           </div>
         </div>

@@ -15,6 +15,7 @@ import { Card } from '../common/Card';
 import { Button } from '../common/Button';
 import { DataLabelBadge } from '../common/DataLabelBadge';
 import { AnalysisText } from '../common/AnalysisText';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 
 export const MarketHubView: React.FC = () => {
   const { showToast } = useToast();
@@ -70,12 +71,12 @@ export const MarketHubView: React.FC = () => {
   return (
     <div className="space-y-5">
       <div className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Card className="space-y-4">
+        <Card className="market-search-panel space-y-4">
           <div className="flex items-start gap-3">
             <span className="section-icon" aria-hidden="true"><Search className="size-5" /></span>
             <div>
               <h2>Hỏi đáp có dẫn nguồn</h2>
-              <p className="text-sm text-muted">Tra cứu thông tin từ tài liệu thị trường.</p>
+              <p className="text-sm text-muted">Đặt câu hỏi và kiểm tra câu trả lời ngay trong tài liệu gốc.</p>
             </div>
           </div>
           <form className="flex flex-wrap items-stretch gap-2" onSubmit={event => { event.preventDefault(); void handleSearch(); }}>
@@ -86,7 +87,7 @@ export const MarketHubView: React.FC = () => {
             </div>
             <Button type="submit" disabled={!query.trim()} disabledTooltip="Nhập câu hỏi để tra cứu." isLoading={isSearching} rightIcon={<ArrowRight className="size-4" />}>Tra cứu</Button>
           </form>
-          <div className="flex flex-wrap gap-2">
+          <div role="group" aria-label="Câu hỏi gợi ý" className="flex flex-wrap gap-2">
             {samplePrompts.map(prompt => (
               <Button key={prompt} variant="secondary" size="sm" disabled={isSearching} onClick={() => { setQuery(prompt); void handleSearch(prompt); }}>{prompt}</Button>
             ))}
@@ -110,19 +111,20 @@ export const MarketHubView: React.FC = () => {
         </Card>
       </div>
 
-      <div role="status" className={isSearching ? 'advisor-reveal flex items-center gap-3 rounded-card border border-border bg-surface p-4 text-sm text-muted' : 'sr-only'}>
-        {isSearching ? <><span className="advisor-dots flex gap-1 text-primary" aria-hidden="true"><i /><i /><i /></span> Đang tra cứu tài liệu…</> : ragResult && `Tìm thấy ${ragResult.chunks.length} đoạn liên quan.`}
+      <div role="status" className={isSearching ? 'advisor-reveal rounded-card border border-border bg-surface p-4' : 'sr-only'}>
+        {isSearching ? <ProgressBar isIndeterminate label="Đang tra cứu tài liệu…" className="workspace-progress" /> : ragResult && `Tìm thấy ${ragResult.chunks.length} đoạn liên quan.`}
       </div>
       {searchError && <p role="alert" className="rounded-control border border-danger/20 bg-danger/5 p-3 text-sm text-danger">{searchError}</p>}
       {ragResult && !ragResult.chunks.length && <EmptyState title="Chưa tìm thấy nguồn phù hợp" description="Thử một câu hỏi cụ thể hơn hoặc thêm tài liệu vào thư viện." />}
       {ragResult && ragResult.chunks.length > 0 && (
-        <Card className="space-y-5">
+        <Card className="advisor-reveal space-y-5">
           <div className="flex flex-wrap items-start gap-3 border-b border-border pb-4">
             <span className="advisor-mark grid size-9 shrink-0 place-items-center rounded-control"><Sparkles className="size-4" aria-hidden="true" /></span>
             <div className="min-w-0 flex-1">
               <h2>Kết quả tra cứu</h2>
               <p className="break-words text-sm text-muted">{ragResult.query}</p>
             </div>
+            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-caption text-primary">{ragResult.chunks.length} đoạn tham chiếu</span>
           </div>
           <AnalysisText text={ragResult.synthesis} citationTarget={reference => {
             const index = ragResult.citations.findIndex(citation => citation.source_id === reference);

@@ -142,7 +142,7 @@ function MainAppContent() {
     : null;
 
   return (
-    <div className="workspace min-h-screen text-fg lg:grid lg:grid-cols-[216px_minmax(0,1fr)]">
+    <div className="workspace min-h-screen text-fg lg:grid lg:grid-cols-[230px_minmax(0,1fr)]">
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">Đến nội dung chính</a>
       <Sidebar activeStep={activeTab} onSelectStep={selectStep} morphosLocked={!quote} />
       <div className="flex min-w-0 flex-col">
@@ -168,7 +168,7 @@ function MainAppContent() {
             </div>
           </section>
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={activeTab} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: 'easeOut' }} className="space-y-6">
+            <motion.div key={activeTab} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: 'easeOut' }} className="space-y-6">
               <Suspense fallback={<div role="status" aria-label="Đang tải nội dung" className="space-y-4"><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full" /></div>}>
                 {activeTab === 'step1' && (
                   <>
