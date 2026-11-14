@@ -18,6 +18,10 @@ client = TestClient(app)
 
 
 class TestBusinessContextAndComparison(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        db.execute("DELETE FROM business_context WHERE workspace_id = ?", ("default",))
+
     def setUp(self):
         self.ws = "default"
         self.headers = {"X-Workspace-Id": self.ws}

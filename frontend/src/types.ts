@@ -399,6 +399,7 @@ export interface SensitivityScenario {
 export interface SourcingOptimizationResponse {
   status: string;
   missing_fields: string[];
+  blocking_constraints?: string[];
   quote_id?: string | null;
   quantity: number;
   landed_cost_per_unit_vnd: number;
@@ -410,7 +411,7 @@ export interface SourcingOptimizationResponse {
   breakeven_units: number;
   payback_days: number;
   scenarios: SensitivityScenario[];
-  recommended_order_quantity: number;
+  recommended_order_quantity?: number | null;
   quantity_recommendation_reason: string;
   cod_return_rate?: number;
   return_shipping_cost_vnd?: number;

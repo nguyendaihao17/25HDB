@@ -12,6 +12,7 @@ from typing import Optional, List, Dict, Any
 import numpy as np
 
 from backend.config import DB_PATH
+from backend.ai.schemas import StandardQuoteRecord
 
 logger = logging.getLogger(__name__)
 
@@ -485,3 +486,30 @@ class DBManager:
 
 # Singleton instance
 db = DBManager()
+
+
+def get_confirmed_quote(quote_id: str, workspace_id: str = "default") -> Optional[StandardQuoteRecord]:
+    """
+    Một hàm duy nhất đọc báo giá đã xác nhận từ bản lưu server (Single Source of Truth).
+    Trả về StandardQuoteRecord hoặc None nếu không tồn tại / không hợp lệ.
+    """
+    if not quote_id or not str(quote_id).strip():
+        return None
+    row = db.get_confirmed_quote(quote_id, workspace_id)
+    if row:
+        try:
+            data = json.loads(row.get("confirmed_payload_json", "{}"))
+            data["quote_id"] = row.get("quote_id", quote_id)
+            return StandardQuoteRecord(**data)
+        except Exception as exc:
+            logger.error("Lỗi parse StandardQuoteRecord cho '%s': %s", quote_id, exc)
+            return None
+    if str(quote_id).startswith("SAMPLE-"):
+        try:
+            from backend.main import SAMPLE_QUOTES
+            for s in SAMPLE_QUOTES:
+                if s.get("quote_id") == quote_id:
+                    return StandardQuoteRecord(**s)
+        except Exception:
+            pass
+    return None

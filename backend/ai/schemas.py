@@ -152,21 +152,42 @@ class PaymentScheduleItem(BaseModel):
 class StandardQuoteRecord(BaseModel):
     quote_id: str
     supplier_name: Optional[str] = "Nhà cung cấp"
-    sku: str
+    sku: str = ""
     product_name: str = ""
-    quantity: int = Field(..., gt=0)
+    quantity: int = Field(default=1, ge=1)
     unit: str = "hộp"
-    moq: int = Field(..., gt=0)
-    base_unit_price_vnd: int = Field(..., ge=0)
+    moq: int = Field(default=1, ge=1)
+    base_unit_price_vnd: int = Field(default=0, ge=0)
     shipping_fee_vnd: int = Field(default=0, ge=0)
     tax_vnd: int = Field(default=0, ge=0)
     other_cost_vnd: int = Field(default=0, ge=0)
     spot_total_price_vnd: Optional[int] = Field(default=None, ge=0)
     quote_valid_until_day: int = Field(default=30, ge=0)
-    payment_schedule: List[PaymentScheduleItem] = Field(..., min_length=1, max_length=100)
+    payment_schedule: List[PaymentScheduleItem] = Field(default_factory=list)
     total_payment_vnd: int = Field(default=0, ge=0)
     source: Literal["extracted", "user_entered", "sample"] = "extracted"
     confirmed_at: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "moq" not in data or data["moq"] is None:
+                data["moq"] = 1
+            if "shipping_fee_vnd" not in data and "shipping_vnd" in data:
+                data["shipping_fee_vnd"] = data["shipping_vnd"]
+            if "tax_vnd" not in data and "vat_vnd" in data:
+                data["tax_vnd"] = data["vat_vnd"]
+            if "other_cost_vnd" not in data and "other_fees_vnd" in data:
+                data["other_cost_vnd"] = data["other_fees_vnd"]
+            if "total_payment_vnd" not in data or not data["total_payment_vnd"]:
+                qty = data.get("quantity") or 0
+                price = data.get("base_unit_price_vnd") or 0
+                ship = data.get("shipping_fee_vnd") or 0
+                t = data.get("tax_vnd") or 0
+                oth = data.get("other_cost_vnd") or 0
+                data["total_payment_vnd"] = int(qty) * int(price) + int(ship) + int(t) + int(oth)
+        return data
 
 
 class QuoteConfirmRequest(BaseModel):
@@ -408,6 +429,7 @@ class MorphosEvaluationResponse(BaseModel):
     conditional_notes: List[str] = []
     merchandise_subtotal_vnd: Optional[int] = None
     total_scheduled_payment_vnd: Optional[int] = None
+    ending_cash_balance_vnd: Optional[int] = None
     cashflow_timeline: List[CashflowDaySnapshot] = []
     negative_milestones: List[NegativeMilestone] = []
     implicit_capital_analysis: Optional[ImplicitCapitalAnalysis] = None
@@ -646,6 +668,8 @@ class SourcingOptimizationInput(BaseModel):
     daily_holding_cost_per_unit_vnd: int = Field(default=50, ge=0)
     cod_return_rate: float = Field(default=0.0, ge=0.0, le=0.50)
     return_shipping_cost_vnd: int = Field(default=0, ge=0)
+    initial_cash_vnd: Optional[int] = Field(default=None, ge=0)
+    min_reserve_vnd: Optional[int] = Field(default=None, ge=0)
 
 
 class SensitivityScenario(BaseModel):
@@ -665,6 +689,7 @@ class SensitivityScenario(BaseModel):
 class SourcingOptimizationResponse(BaseModel):
     status: str
     missing_fields: List[str] = []
+    blocking_constraints: List[str] = []
     quote_id: Optional[str] = None
     quantity: int = 0
     landed_cost_per_unit_vnd: int = 0
@@ -676,7 +701,7 @@ class SourcingOptimizationResponse(BaseModel):
     breakeven_units: int = 0
     payback_days: int = 0
     scenarios: List[SensitivityScenario] = []
-    recommended_order_quantity: int = 0
+    recommended_order_quantity: Optional[int] = None
     quantity_recommendation_reason: str = ""
     cod_return_rate: float = 0.0
     return_shipping_cost_vnd: int = 0

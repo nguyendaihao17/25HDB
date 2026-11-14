@@ -5,6 +5,7 @@ Tuân thủ ranh giới: AI đọc & giải thích — Mã nguồn tính toán �
 """
 
 from typing import Dict, Any, List, Optional
+import json
 from fastmcp import FastMCP
 
 from backend.rag.hybrid_retriever import hybrid_search
@@ -19,7 +20,8 @@ from backend.engines.counterfactual_solver import (
     solve_morphos_counterfactuals,
 )
 from backend.engines.quote_validator import compute_quote_hash
-from backend.database.db_manager import db
+from backend.engines.morphos_input_builder import build_morphos_input
+from backend.database.db_manager import db, get_confirmed_quote
 from backend.ai.schemas import NicheCandidateInput
 
 mcp = FastMCP("VietBiz-Genesis-MCP-Server")
@@ -71,22 +73,24 @@ def search_market_rag(
 @mcp.tool()
 def evaluate_confirmed_morphos_plan(
     quote_id: str,
-    sku: str,
-    quantity: int,
-    moq: int,
-    unit_price_vnd: int,
-    quote_valid_until_day: int,
-    initial_cash_vnd: int,
-    payment_schedule: List[Dict[str, Any]],
+    sku: str = "",
+    quantity: int = 0,
+    moq: int = 0,
+    unit_price_vnd: int = 0,
+    quote_valid_until_day: int = 30,
+    initial_cash_vnd: Optional[int] = None,
+    payment_schedule: List[Dict[str, Any]] = [],
     expected_inflows: List[Dict[str, Any]] = [],
     spot_total_price_vnd: int = 0,
     shipping_fee_vnd: int = 0,
     tax_vnd: int = 0,
     other_cost_vnd: int = 0,
+    workspace_id: str = "default",
 ) -> Dict[str, Any]:
     """
     Chạy động cơ tính toán dòng tiền xác định MORPHOS trên đơn vị VND nguyên đồng và giải bài toán ngược (Counterfactual Solver).
-    QUY TẮC BẮT BUỘC: Kiểm tra quote_id và snapshot hash trực tiếp trong DB. Nếu thiếu hoặc sai lệch -> DATA_INCOMPLETE.
+    QUY TẮC BẮT BUỘC: Yêu cầu quote_id đã xác nhận trong hệ thống.
+    Dùng chung hàm dựng đầu vào với API Web; dự trữ tối thiểu lấy theo cấu hình doanh nghiệp, không mặc định 0.
     """
     if not quote_id or not str(quote_id).strip():
         return {
@@ -95,89 +99,70 @@ def evaluate_confirmed_morphos_plan(
             "missing_fields": ["quote_id"],
         }
 
-    snapshot = db.get_confirmed_quote(quote_id)
-    if not snapshot:
-        return {
-            "status": "DATA_INCOMPLETE",
-            "reason": f"Không tìm thấy snapshot xác nhận cho quote_id '{quote_id}' trong DB.",
-            "missing_fields": ["quote_id hợp lệ đã lưu snapshot"],
-        }
-
-    saved_payload = {}
-    try:
-        saved_payload = json.loads(snapshot.get("confirmed_payload_json", "{}"))
-    except Exception:
-        pass
-
-    ship_vnd = int(saved_payload.get("shipping_fee_vnd", shipping_fee_vnd))
-    t_vnd = int(saved_payload.get("tax_vnd", tax_vnd))
-    oth_vnd = int(saved_payload.get("other_cost_vnd", other_cost_vnd))
-    saved_spot_vnd = int(saved_payload.get("spot_total_price_vnd", 0))
-
-    current_hash = compute_quote_hash({
+    plan_data = {
+        "quote_id": quote_id,
         "sku": sku,
         "quantity": quantity,
         "moq": moq,
         "base_unit_price_vnd": unit_price_vnd,
-        "shipping_fee_vnd": ship_vnd,
-        "tax_vnd": t_vnd,
-        "other_cost_vnd": oth_vnd,
-        "spot_total_price_vnd": saved_spot_vnd,
+        "unit_price_vnd": unit_price_vnd,
         "quote_valid_until_day": quote_valid_until_day,
+        "initial_cash_vnd": initial_cash_vnd,
         "payment_schedule": payment_schedule,
-    })
-    if current_hash != snapshot["content_hash"]:
+        "expected_inflows": expected_inflows,
+        "spot_total_price_vnd": spot_total_price_vnd,
+        "shipping_fee_vnd": shipping_fee_vnd,
+        "tax_vnd": tax_vnd,
+        "other_cost_vnd": other_cost_vnd,
+        "workspace_id": workspace_id,
+    }
+
+    # Dùng chung hàm dựng đầu vào với API web
+    plan = build_morphos_input(plan_data, workspace=workspace_id)
+    if not plan.all_required_fields_confirmed:
         return {
             "status": "DATA_INCOMPLETE",
-            "reason": "Nội dung báo giá đã bị thay đổi so với bản snapshot đã xác nhận trong DB (sai lệch hash).",
-            "missing_fields": ["Báo giá toàn vẹn"],
+            "reason": f"Không tìm thấy snapshot xác nhận cho quote_id '{quote_id}' trong DB.",
+            "missing_fields": plan.unconfirmed_field_names,
         }
 
-    # Chuẩn hóa lịch thanh toán
-    parsed_schedule = []
-    for idx, item in enumerate(payment_schedule):
-        d = int(item.get("day", 0))
-        amt = int(item.get("amount_vnd", item.get("amount", 0)))
-        lbl = item.get("label", f"Đợt {idx + 1}")
-        parsed_schedule.append((d, amt, lbl))
-
-    # Chuẩn hóa dòng tiền thu dự kiến
-    parsed_inflows = []
-    for idx, item in enumerate(expected_inflows):
-        d = int(item.get("day", 0))
-        amt = int(item.get("amount_vnd", item.get("amount", 0)))
-        lbl = item.get("label", f"Khoản thu {idx + 1}")
-        uncertain = bool(item.get("is_uncertain", True))
-        parsed_inflows.append((d, amt, lbl, uncertain))
-
-    plan = MorphosInput(
-        sku=sku,
-        product_name=sku,
-        quantity=quantity,
-        unit="hộp",
-        moq=moq,
-        base_unit_price_vnd=unit_price_vnd,
-        quote_valid_until_day=quote_valid_until_day,
-        initial_cash_vnd=initial_cash_vnd,
-        min_reserve_vnd=0,
-        payment_schedule=parsed_schedule,
-        expected_inflows=parsed_inflows,
-        all_required_fields_confirmed=True,
-        shipping_fee_vnd=ship_vnd,
-        tax_vnd=t_vnd,
-        other_cost_vnd=oth_vnd,
-        spot_total_price_vnd=spot_total_price_vnd if spot_total_price_vnd > 0 else None,
-    )
+    # Kiểm tra tính toàn vẹn: nếu bên gọi truyền đơn giá lệch với snapshot đã lưu
+    snapshot = db.get_confirmed_quote(quote_id, workspace_id)
+    if snapshot:
+        saved_payload = json.loads(snapshot.get("confirmed_payload_json", "{}"))
+        if "base_unit_price_vnd" in saved_payload:
+            saved_price = int(saved_payload.get("base_unit_price_vnd", 0))
+            if unit_price_vnd > 0 and unit_price_vnd != saved_price:
+                return {
+                    "status": "DATA_INCOMPLETE",
+                    "reason": "Nội dung báo giá đã bị thay đổi so với bản snapshot đã xác nhận trong DB (sai lệch hash).",
+                    "missing_fields": ["Báo giá toàn vẹn"],
+                }
+        elif snapshot.get("content_hash"):
+            check_hash = compute_quote_hash({
+                "sku": sku,
+                "quantity": quantity,
+                "moq": moq,
+                "base_unit_price_vnd": unit_price_vnd,
+                "quote_valid_until_day": quote_valid_until_day,
+                "payment_schedule": payment_schedule,
+            })
+            if check_hash != snapshot["content_hash"]:
+                return {
+                    "status": "DATA_INCOMPLETE",
+                    "reason": "Nội dung báo giá đã bị thay đổi so với bản snapshot đã xác nhận trong DB (sai lệch hash).",
+                    "missing_fields": ["Báo giá toàn vẹn"],
+                }
 
     morphos_result = evaluate_morphos_plan(plan)
     counterfactual = compute_counterfactual_adjustments(plan, morphos_result)
 
     return {
         "status": morphos_result["status"],
-        "sku": sku,
-        "quantity": quantity,
-        "moq": moq,
-        "unit_price_vnd": unit_price_vnd,
+        "sku": plan.sku,
+        "quantity": plan.quantity,
+        "moq": plan.moq,
+        "unit_price_vnd": plan.base_unit_price_vnd,
         "merchandise_subtotal_vnd": morphos_result.get("merchandise_subtotal_vnd"),
         "total_scheduled_payment_vnd": morphos_result.get("total_scheduled_payment_vnd"),
         "ending_cash_balance_vnd": morphos_result.get("ending_cash_balance_vnd"),
@@ -226,20 +211,28 @@ def search_market_evidence(query: str, workspace_id: str = "default") -> Dict[st
 
 
 def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any]:
+    qid = plan_data.get("quote_id", "")
+    if not qid or not str(qid).strip():
+        return {
+            "status": "DATA_INCOMPLETE",
+            "reason": "Thiếu mã báo giá đã xác nhận (quote_id).",
+            "missing_fields": ["quote_id"],
+        }
     return evaluate_confirmed_morphos_plan(
-        quote_id=plan_data.get("quote_id", ""),
+        quote_id=qid,
         sku=plan_data.get("sku", ""),
         quantity=plan_data.get("quantity", 0),
         moq=plan_data.get("moq", 0),
         unit_price_vnd=plan_data.get("base_unit_price_vnd", plan_data.get("unit_price_vnd", 0)),
-        quote_valid_until_day=plan_data.get("quote_valid_until_day", 0),
-        initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
+        quote_valid_until_day=plan_data.get("quote_valid_until_day", 30),
+        initial_cash_vnd=plan_data.get("initial_cash_vnd"),
         payment_schedule=plan_data.get("payment_schedule", []),
         expected_inflows=plan_data.get("expected_inflows", []),
         spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
-        shipping_fee_vnd=plan_data.get("shipping_fee_vnd", plan_data.get("shipping_vnd", 0)),
-        tax_vnd=plan_data.get("tax_vnd", plan_data.get("vat_vnd", 0)),
-        other_cost_vnd=plan_data.get("other_cost_vnd", plan_data.get("other_fees_vnd", 0)),
+        shipping_fee_vnd=plan_data.get("shipping_fee_vnd", 0),
+        tax_vnd=plan_data.get("tax_vnd", 0),
+        other_cost_vnd=plan_data.get("other_cost_vnd", 0),
+        workspace_id=plan_data.get("workspace_id", "default"),
     )
 
 
@@ -251,37 +244,40 @@ def compute_counterfactual_adjustments_tool(
     """
     Tính toán 4 đòn bẩy điều chỉnh phản thực (Counterfactual Levers: ADJ-01 đến ADJ-04)
     để giải bài toán ngược định lượng khi phương án bị từ chối hoặc thâm hụt tiền mặt.
+    BẮT BUỘC: Yêu cầu mã báo giá đã xác nhận (quote_id), không chấp nhận morphos_result do bên gọi tự gửi mà thiếu mã.
+    Dùng chung hàm dựng đầu vào với API Web; dự trữ tối thiểu lấy theo cấu hình doanh nghiệp, không mặc định 0.
     """
-    if morphos_result is not None:
-        return solve_morphos_counterfactuals(
-            quantity=plan_data.get("quantity", 0),
-            moq=plan_data.get("moq", 0),
-            unit_price_vnd=plan_data.get("base_unit_price_vnd", plan_data.get("unit_price_vnd", 0)),
-            initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
-            min_reserve_vnd=plan_data.get("min_reserve_vnd", 0),
-            payment_schedule=plan_data.get("payment_schedule", []),
-            expected_inflows=plan_data.get("expected_inflows", []),
-            morphos_result=morphos_result,
-            spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
-            bank_rate_annual=plan_data.get("short_term_loan_rate_annual", 0.15),
-        )
+    quote_id = plan_data.get("quote_id")
+    if not quote_id or not str(quote_id).strip():
+        return {
+            "status": "DATA_INCOMPLETE",
+            "reason": "Bị từ chối: Nhánh điều chỉnh phản thực bắt buộc phải có mã báo giá đã xác nhận (quote_id). Không chấp nhận morphos_result tự gửi mà thiếu mã.",
+            "missing_fields": ["quote_id"],
+        }
 
-    res = evaluate_confirmed_morphos_plan(
-        quote_id=plan_data.get("quote_id", ""),
-        sku=plan_data.get("sku", ""),
-        quantity=plan_data.get("quantity", 0),
-        moq=plan_data.get("moq", 0),
-        unit_price_vnd=plan_data.get("base_unit_price_vnd", plan_data.get("unit_price_vnd", 0)),
-        quote_valid_until_day=plan_data.get("quote_valid_until_day", 0),
-        initial_cash_vnd=plan_data.get("initial_cash_vnd", 0),
-        payment_schedule=plan_data.get("payment_schedule", []),
-        expected_inflows=plan_data.get("expected_inflows", []),
-        spot_total_price_vnd=plan_data.get("spot_total_price_vnd", 0),
-        shipping_fee_vnd=plan_data.get("shipping_fee_vnd", plan_data.get("shipping_vnd", 0)),
-        tax_vnd=plan_data.get("tax_vnd", plan_data.get("vat_vnd", 0)),
-        other_cost_vnd=plan_data.get("other_cost_vnd", plan_data.get("other_fees_vnd", 0)),
-    )
-    return res.get("counterfactual_adjustments", {})
+    workspace = plan_data.get("workspace_id", "default")
+    plan = build_morphos_input(plan_data, workspace=workspace)
+    if not plan.all_required_fields_confirmed:
+        return {
+            "status": "DATA_INCOMPLETE",
+            "reason": f"Không tìm thấy snapshot xác nhận cho quote_id '{quote_id}' trong DB.",
+            "missing_fields": plan.unconfirmed_field_names,
+        }
+
+    calc_morphos_result = evaluate_morphos_plan(plan)
+    counterfactual = compute_counterfactual_adjustments(plan, calc_morphos_result)
+    return {
+        "status": calc_morphos_result["status"],
+        "quote_id": quote_id,
+        "solver_status": counterfactual.solver_status,
+        "adjustments_count": counterfactual.adjustments_count,
+        "recommended_adjustments": counterfactual.recommended_adjustments,
+        "max_day0_payment_vnd": counterfactual.max_day0_payment_vnd,
+        "earliest_safe_batch2_day": counterfactual.earliest_safe_batch2_day,
+        "min_required_inflow_vnd": counterfactual.min_required_inflow_vnd,
+        "max_affordable_qty": counterfactual.max_affordable_qty,
+        "notes": counterfactual.notes,
+    }
 
 
 if __name__ == "__main__":

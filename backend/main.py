@@ -31,7 +31,7 @@ from backend.middleware import (
     RateLimitMiddleware,
     RATE_LIMIT_RULES,
 )
-from backend.database.db_manager import db
+from backend.database.db_manager import db, get_confirmed_quote
 from backend.ai.gemini_gateway import gateway
 from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT, VIETBIZ_CHATBOX_SYSTEM_PROMPT
 from backend.ai.schemas import (
@@ -1267,88 +1267,12 @@ def screen_top_three_niches_endpoint(
 # 6. ĐỘNG CƠ MORPHOS: KIỂM TRA DÒNG TIỀN VÀ RÀO CẢN
 # ============================================================================
 
+from backend.engines.morphos_input_builder import build_morphos_input
+
+
 def _build_morphos_input(plan_req: MorphosEvaluationRequest, workspace: str) -> MorphosInput:
-    """
-    Helper gộp phần dựng MorphosInput từ MorphosEvaluationRequest.
-    Đọc điều khoản báo giá (đơn giá, phí, thuế, lịch thanh toán) từ bản lưu phía server (Single Source of Truth).
-    Người dùng chỉ cung cấp quote_id và phần điều chỉnh dòng tiền (tiền mặt đầu kỳ, dự trữ, khoản thu).
-    """
     check_workspace(workspace, plan_req.workspace_id)
-    tiers = [
-        PriceTier(min_qty=t.min_qty, max_qty=t.max_qty, unit_price_vnd=t.unit_price_vnd)
-        for t in plan_req.price_tiers
-    ]
-
-    all_confirmed = False
-    unconfirmed = list(plan_req.unconfirmed_field_names)
-    saved: Dict[str, Any] = {}
-
-    if not plan_req.quote_id or not str(plan_req.quote_id).strip():
-        unconfirmed.append("quote_id (Yêu cầu mã báo giá đã xác nhận qua /api/quotes/confirm)")
-    else:
-        snapshot = db.get_confirmed_quote(plan_req.quote_id, workspace)
-        if not snapshot:
-            unconfirmed.append("Không tìm thấy báo giá đã xác nhận trong workspace.")
-        else:
-            try:
-                saved = json.loads(snapshot.get("confirmed_payload_json", "{}"))
-            except Exception:
-                saved = {}
-            all_confirmed = True
-
-    # Chuẩn hóa lịch thanh toán: ưu tiên đọc từ bản lưu phía server
-    saved_schedule = saved.get("payment_schedule")
-    parsed_schedule = []
-    if saved_schedule:
-        for s in saved_schedule:
-            if isinstance(s, (list, tuple)) and len(s) >= 2:
-                parsed_schedule.append((int(s[0]), int(s[1]), str(s[2]) if len(s) > 2 else ""))
-            elif isinstance(s, dict):
-                amt = s.get("amount_vnd", s.get("amount", 0))
-                parsed_schedule.append((int(s.get("day", 0)), int(amt or 0), str(s.get("label", ""))))
-            elif hasattr(s, "day") and hasattr(s, "amount_vnd"):
-                parsed_schedule.append((int(s.day), int(s.amount_vnd), str(getattr(s, "label", ""))))
-    if not parsed_schedule and plan_req.payment_schedule:
-        parsed_schedule = [(item.day, item.amount_vnd, item.label) for item in plan_req.payment_schedule]
-
-    # Đọc các trường điều khoản từ bản lưu server (Single Source of Truth)
-    sku = saved.get("sku") or plan_req.sku
-    product_name = saved.get("product_name") or plan_req.product_name
-    quantity = int(saved.get("quantity") or plan_req.quantity or 0)
-    unit = saved.get("unit") or plan_req.unit or "hộp"
-    moq = int(saved.get("moq") or plan_req.moq or 0)
-    base_unit_price = int(saved.get("base_unit_price_vnd") or plan_req.base_unit_price_vnd or 0)
-    valid_until = int(saved.get("quote_valid_until_day") or plan_req.quote_valid_until_day or 0)
-    shipping_fee = int(saved.get("shipping_fee_vnd", saved.get("shipping_vnd", plan_req.shipping_fee_vnd or 0)))
-    tax_vnd = int(saved.get("tax_vnd", saved.get("vat_vnd", plan_req.tax_vnd or 0)))
-    other_cost = int(saved.get("other_cost_vnd", saved.get("other_fees_vnd", plan_req.other_cost_vnd or 0)))
-    spot_price = plan_req.spot_total_price_vnd if plan_req.spot_total_price_vnd is not None else saved.get("spot_total_price_vnd")
-
-    return MorphosInput(
-        sku=sku,
-        product_name=product_name,
-        quantity=quantity,
-        unit=unit,
-        moq=moq,
-        base_unit_price_vnd=base_unit_price,
-        price_tiers=tiers,
-        quote_valid_until_day=valid_until,
-        acceptance_day=plan_req.acceptance_day,
-        initial_cash_vnd=plan_req.initial_cash_vnd,
-        min_reserve_vnd=plan_req.min_reserve_vnd,
-        payment_schedule=parsed_schedule,
-        expected_inflows=[(item.day, item.amount_vnd, item.label, item.is_uncertain) for item in plan_req.expected_inflows],
-        inflow_realization_rate=plan_req.inflow_realization_rate,
-        inflow_delay_days=plan_req.inflow_delay_days,
-        shipping_fee_vnd=shipping_fee,
-        tax_vnd=tax_vnd,
-        other_cost_vnd=other_cost,
-        all_required_fields_confirmed=all_confirmed,
-        unconfirmed_field_names=unconfirmed,
-        spot_total_price_vnd=spot_price,
-        spot_payment_day=plan_req.spot_payment_day,
-        short_term_loan_rate_annual=plan_req.short_term_loan_rate_annual,
-    )
+    return build_morphos_input(plan_req, workspace)
 
 
 @workspace_api.get("/morphos/benchmarks", response_model=List[MorphosBenchmarkCase], response_model_exclude_unset=True)
@@ -1421,6 +1345,7 @@ def evaluate_morphos(plan_req: MorphosEvaluationRequest, workspace: str = Depend
         conditional_notes=res_dict.get("conditional_notes", []),
         merchandise_subtotal_vnd=res_dict.get("merchandise_subtotal_vnd"),
         total_scheduled_payment_vnd=res_dict.get("total_scheduled_payment_vnd"),
+        ending_cash_balance_vnd=res_dict.get("ending_cash_balance_vnd"),
         cashflow_timeline=timeline_objects,
         negative_milestones=negative_objects,
         implicit_capital_analysis=implicit_obj,
@@ -1701,27 +1626,17 @@ def optimize_sourcing_endpoint(
     """
     Tính toán hiệu quả kinh doanh, điểm hòa vốn, phân tích độ nhạy và đề xuất số lượng nhập tối ưu.
     """
-    quote_data = None
+    quote_record = None
     if req.quote_id:
-        snapshot = db.get_confirmed_quote(req.quote_id, workspace)
-        if not snapshot:
+        quote_record = get_confirmed_quote(req.quote_id, workspace)
+        if not quote_record:
             raise HTTPException(status_code=404, detail=f"Không tìm thấy báo giá đã xác nhận '{req.quote_id}'.")
-        try:
-            quote_data = json.loads(snapshot["confirmed_payload_json"])
-            quote_data["quote_id"] = req.quote_id
-        except Exception:
-            quote_data = None
-
-    if not quote_data:
+    else:
         latest_quotes = db.list_confirmed_quotes(workspace)
         if latest_quotes:
-            try:
-                quote_data = json.loads(latest_quotes[0]["confirmed_payload_json"])
-                quote_data["quote_id"] = latest_quotes[0]["quote_id"]
-            except Exception:
-                pass
+            quote_record = get_confirmed_quote(latest_quotes[0]["quote_id"], workspace)
 
-    if not quote_data:
+    if not quote_record:
         return SourcingOptimizationResponse(
             status="DATA_INCOMPLETE",
             missing_fields=["quote_id (Chưa có báo giá nào được xác nhận để tính hiệu quả)"],
@@ -1729,7 +1644,7 @@ def optimize_sourcing_endpoint(
         )
 
     ctx = db.get_business_context(workspace)
-    res = calculate_sourcing_economics(quote_data, req, business_context=ctx)
+    res = calculate_sourcing_economics(quote_record, req, business_context=ctx, workspace_id=workspace)
     db.log_audit_event(
         actor="SOURCING_OPTIMIZER",
         action_type="OPTIMIZE_SOURCING",

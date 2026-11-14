@@ -187,26 +187,53 @@ class TestSecurityAndMCP(unittest.TestCase):
         )
         self.assertEqual(sim_res["status"], "DATA_INCOMPLETE")
 
-        # 5. compute_counterfactual_adjustments_tool (với morphos_result trực tiếp)
-        cf_res = mcp_bridge.execute_tool(
+        # 5. compute_counterfactual_adjustments_tool: bắt buộc có quote_id, thiếu mã bị từ chối
+        cf_rejected = mcp_bridge.execute_tool(
             "compute_counterfactual_adjustments_tool",
             {
                 "plan_data": {
                     "quantity": 1000,
                     "moq": 1000,
                     "unit_price_vnd": 65000,
-                    "initial_cash_vnd": 40000000,
-                    "min_reserve_vnd": 0,
-                    "payment_schedule": [
-                        {"day": 0, "amount_vnd": 35000000},
-                        {"day": 14, "amount_vnd": 30000000},
-                    ],
-                    "expected_inflows": [],
                 },
                 "morphos_result": {
                     "status": "REJECTED",
                     "ending_cash_balance_vnd": -25000000,
-                    "min_interim_cash_vnd": -25000000,
+                },
+            },
+        )
+        self.assertEqual(cf_rejected["status"], "DATA_INCOMPLETE")
+        self.assertIn("quote_id", cf_rejected["missing_fields"])
+
+        # Khi có quote_id hợp lệ
+        import json
+        from backend.database.db_manager import db
+        from backend.engines.quote_validator import compute_quote_hash
+        q_data = {
+            "quote_id": "QUOTE-CONFIRMED-MCP-01",
+            "sku": "BOX-01",
+            "quantity": 1000,
+            "moq": 1000,
+            "base_unit_price_vnd": 65000,
+            "quote_valid_until_day": 7,
+            "payment_schedule": [
+                {"day": 0, "amount_vnd": 35000000},
+                {"day": 14, "amount_vnd": 30000000},
+            ],
+        }
+        h = compute_quote_hash(q_data)
+        db.save_confirmed_quote("QUOTE-CONFIRMED-MCP-01", h, json.dumps(q_data))
+
+        cf_res = mcp_bridge.execute_tool(
+            "compute_counterfactual_adjustments_tool",
+            {
+                "plan_data": {
+                    "quote_id": "QUOTE-CONFIRMED-MCP-01",
+                    "quantity": 1000,
+                    "moq": 1000,
+                    "unit_price_vnd": 65000,
+                    "initial_cash_vnd": 40000000,
+                    "min_reserve_vnd": 0,
                     "payment_schedule": [
                         {"day": 0, "amount_vnd": 35000000},
                         {"day": 14, "amount_vnd": 30000000},

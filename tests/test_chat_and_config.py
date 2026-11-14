@@ -246,35 +246,38 @@ class TestChatAndConfig(unittest.TestCase):
             }
         )
 
-        fake_client = MagicMock()
-        with patch.object(gateway, "_client", fake_client), \
-             patch.object(gateway, "api_key", "AIzaTestFakeKeyForChat"), \
-             patch.object(gateway, "generate_chat_text", return_value="Tôi là CFO của bạn. Tôi khuyên bạn nên chia nhỏ lô giao hàng.") as mock_chat:
-            
-            payload = {
-                "messages": [
-                    {"role": "user", "content": "Tôi có nên nhập luôn 1000 cái không?"}
-                ]
-            }
-            res = client.post("/api/chat", json=payload)
-            self.assertEqual(res.status_code, 200)
-            data = res.json()
-            self.assertEqual(data["status"], "SUCCESS_GEMINI_LIVE")
-            self.assertIn("CFO", data["reply"])
+        try:
+            fake_client = MagicMock()
+            with patch.object(gateway, "_client", fake_client), \
+                 patch.object(gateway, "api_key", "AIzaTestFakeKeyForChat"), \
+                 patch.object(gateway, "generate_chat_text", return_value="Tôi là CFO của bạn. Tôi khuyên bạn nên chia nhỏ lô giao hàng.") as mock_chat:
+                
+                payload = {
+                    "messages": [
+                        {"role": "user", "content": "Tôi có nên nhập luôn 1000 cái không?"}
+                    ]
+                }
+                res = client.post("/api/chat", json=payload)
+                self.assertEqual(res.status_code, 200)
+                data = res.json()
+                self.assertEqual(data["status"], "SUCCESS_GEMINI_LIVE")
+                self.assertIn("CFO", data["reply"])
 
-            # Xác minh mock_chat được gọi với prompt cố vấn sắc bén không rập khuôn
-            self.assertTrue(mock_chat.called)
-            call_kwargs = mock_chat.call_args[1]
-            sys_prompt = call_kwargs["system_instruction"]
-            self.assertIn("Cố vấn Chiến lược & Giám đốc Tài chính (CFO)", sys_prompt)
-            self.assertIn("ĐỐI THOẠI LINH HOẠT, TUYỆT ĐỐI KHÔNG RẬP KHUÔN", sys_prompt)
+                # Xác minh mock_chat được gọi với prompt cố vấn sắc bén không rập khuôn
+                self.assertTrue(mock_chat.called)
+                call_kwargs = mock_chat.call_args[1]
+                sys_prompt = call_kwargs["system_instruction"]
+                self.assertIn("Cố vấn Chiến lược & Giám đốc Tài chính (CFO)", sys_prompt)
+                self.assertIn("ĐỐI THOẠI LINH HOẠT, TUYỆT ĐỐI KHÔNG RẬP KHUÔN", sys_prompt)
 
-            # Xác minh ngữ cảnh chứa bối cảnh tài chính thực tế
-            called_messages = call_kwargs["messages"]
-            last_user_msg = called_messages[-1]["content"]
-            self.assertIn("<boi_canh_tai_chinh_doanh_nghiep>", last_user_msg)
-            self.assertIn("50,000,000 VND", last_user_msg)
-            self.assertIn("15,000,000 VND", last_user_msg)
+                # Xác minh ngữ cảnh chứa bối cảnh tài chính thực tế
+                called_messages = call_kwargs["messages"]
+                last_user_msg = called_messages[-1]["content"]
+                self.assertIn("<boi_canh_tai_chinh_doanh_nghiep>", last_user_msg)
+                self.assertIn("50,000,000 VND", last_user_msg)
+                self.assertIn("15,000,000 VND", last_user_msg)
+        finally:
+            db.execute("DELETE FROM business_context WHERE workspace_id = ?", ("default",))
 
     def test_chat_injects_cashflow_timeline_and_rag_chunks(self):
         """Chatbox tự động nhúng cashflow_timeline, negative_milestones, counterfactual_adjustments và RAG chunks vào prompt."""
