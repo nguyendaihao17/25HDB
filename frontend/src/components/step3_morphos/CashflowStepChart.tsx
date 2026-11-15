@@ -27,7 +27,7 @@ export function CashflowStepChart({ timeline, minReserveVnd, initialCashVnd }: C
   ];
   const lowest = data.reduce((min, item) => item.balance < min.balance ? item : min);
   const belowReserve = lowest.balance < minReserveVnd;
-  const brand = 'rgb(var(--primary))';
+  const brand = 'rgb(var(--step-ink))';
 
   return (
     <Card className="space-y-4">
@@ -35,7 +35,7 @@ export function CashflowStepChart({ timeline, minReserveVnd, initialCashVnd }: C
       {timeline.length ? (
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-caption text-muted">
-            <span className="flex items-center gap-2"><i aria-hidden="true" className="size-2 rounded-full bg-primary" /> Số dư tiền mặt</span>
+            <span className="flex items-center gap-2"><i aria-hidden="true" className="size-2 rounded-full" style={{ background: brand }} /> Số dư tiền mặt</span>
             <span className="flex items-center gap-2"><i aria-hidden="true" className="w-4 border-t border-dashed border-warning" /> Dự trữ tối thiểu · <span className="tabular-nums">{formatVnd(minReserveVnd)}</span></span>
           </div>
           <div className="finance-chart h-[300px] w-full sm:h-[360px]" role="img" aria-label="Biểu đồ số dư tiền mặt theo mốc thanh toán">

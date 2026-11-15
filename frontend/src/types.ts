@@ -181,6 +181,7 @@ export interface MorphosEvaluationResponse {
   conditional_notes: string[];
   merchandise_subtotal_vnd?: number;
   total_scheduled_payment_vnd?: number;
+  ending_cash_balance_vnd?: number | null;
   cashflow_timeline: CashflowDaySnapshot[];
   negative_milestones: NegativeMilestone[];
   implicit_capital_analysis?: ImplicitCapitalAnalysis;

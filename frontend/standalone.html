@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VIETBIZ GENESIS — Trợ lý Phân tích Cơ hội Kinh doanh TMĐT (Gemini-First)</title>
+  <title>VIETBIZ GENESIS — Cố vấn kinh doanh TMĐT</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Chart.js CDN -->
@@ -33,7 +33,7 @@
           <div>
             <div class="flex items-center space-x-2">
               <span class="font-bold text-lg text-slate-900 tracking-tight">VIETBIZ GENESIS</span>
-              <span class="px-2 py-0.5 text-xs font-semibold rounded bg-indigo-100 text-indigo-700">v0.2 Gemini-First</span>
+              <span class="px-2 py-0.5 text-xs font-semibold rounded bg-indigo-100 text-indigo-700">v0.2</span>
             </div>
             <p class="text-xs text-slate-500">Trợ lý phân tích cơ hội kinh doanh TMĐT • Nhóm 25HDB (HCMUTE)</p>
           </div>
@@ -43,7 +43,7 @@
         <div class="flex items-center space-x-4">
           <!-- Gemini Status Badge -->
           <div class="flex items-center space-x-2">
-            <span class="text-xs text-slate-500 font-medium">Gemini API:</span>
+            <span class="text-xs text-slate-500 font-medium">Cố vấn VietBiz</span>
             <span id="gemini-status-badge" class="px-2.5 py-1 text-xs font-semibold rounded-full badge-unconfigured flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-slate-400 animate-pulse"></span>
               <span id="gemini-status-text">Đang kiểm tra...</span>
@@ -116,18 +116,13 @@
         <!-- Card 1: Trạng thái Gemini API -->
         <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="font-semibold text-slate-800 text-sm">Cổng AI Gemini (Backend)</h2>
-            <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono" id="card-model-id">gemini-3.8-flash</span>
+            <h2 class="font-semibold text-slate-800 text-sm">Cố vấn VietBiz</h2>
           </div>
           <p class="text-xs text-slate-500">Mọi lượt gọi API đều thực hiện từ server; browser không nắm giữ key.</p>
           <div class="pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-600">
             <div class="flex justify-between">
               <span>Key (Che mờ):</span>
               <span class="font-mono font-medium text-slate-800" id="card-key-masked">Đang đọc...</span>
-            </div>
-            <div class="flex justify-between">
-              <span>Embedding model:</span>
-              <span class="font-mono font-medium text-slate-800" id="card-embedding-model">text-embedding-004</span>
             </div>
           </div>
         </div>
@@ -302,7 +297,7 @@
             <span class="font-bold text-sm text-slate-900">Phản hồi Phân tích VIETBIZ GENESIS</span>
             <span id="response-status-badge" class="px-2.5 py-0.5 rounded text-xs font-bold badge-incomplete">DATA_INCOMPLETE</span>
           </div>
-          <span class="text-xs text-slate-400" id="response-model-used">Model: gemini-3.8-flash</span>
+          <span class="text-xs text-slate-600">Cố vấn VietBiz</span>
         </div>
 
         <!-- Markdown Structured Text -->
@@ -507,9 +502,7 @@
           }
 
           document.getElementById('spending-text').innerText = `$${data.current_spent_usd.toFixed(4)} / $${data.spending_cap_usd.toFixed(2)}`;
-          document.getElementById('card-model-id').innerText = data.model_id;
           document.getElementById('card-key-masked').innerText = data.key_masked;
-          document.getElementById('card-embedding-model').innerText = data.embedding_model_id;
           document.getElementById('card-spent-val').innerText = `$${data.current_spent_usd.toFixed(4)} USD`;
           document.getElementById('card-cap-val').innerText = `$${data.spending_cap_usd.toFixed(2)} USD`;
           document.getElementById('card-mcp-status').innerText = data.mcp_status;
@@ -522,14 +515,12 @@
 
     // Probe Gemini
     async function probeGeminiConnection() {
-      alert('Đang gửi probe kiểm tra kết nối và hạn mức quota tới Google Gemini API...');
       try {
         const resp = await fetch('/api/v1/health/verify-gemini', { method: 'POST' });
-        const res = await resp.json();
-        alert(`Kết quả kiểm tra: ${res.message} (Trạng thái: ${res.status})`);
+        alert(resp.ok ? 'Đã kiểm tra kết nối Cố vấn VietBiz.' : 'Không thể xác minh kết nối Cố vấn VietBiz.');
         checkHealth();
-      } catch (e) {
-        alert('Lỗi kiểm tra: ' + e.message);
+      } catch {
+        alert('Không thể kiểm tra kết nối Cố vấn VietBiz. Hãy thử lại.');
       }
     }
 
@@ -712,7 +703,6 @@
         else if (res.data_status === 'REJECTED') stBadge.classList.add('badge-rejected');
         else stBadge.classList.add('badge-incomplete');
 
-        document.getElementById('response-model-used').innerText = `Engine / Model: ${res.model_id}`;
         contentBox.innerText = res.answer;
 
         // Render Citations

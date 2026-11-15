@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { ArrowRight, Plus, Trash2, Wallet } from 'lucide-react';
 import { Button, Card, SectionHeader } from '../common';
 import type { ConfirmedQuote, MorphosPlan, BusinessContextResponse } from '../../types';
+import { formatVnd } from '../../utils/formatters';
 
 interface MorphosInputsProps {
   quote: ConfirmedQuote;
@@ -67,9 +68,10 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
   return (
     <Card className="space-y-5">
       <SectionHeader title="Thiết lập dòng tiền" description="Các mốc ngày tính từ ngày nhận báo giá. Để trống khoản thu nếu chưa dự kiến." icon={<Wallet className="size-4" />} action={plan && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Thu gọn' : 'Sửa dữ liệu'}</Button>} />
-      <form onSubmit={submit} className={expanded ? 'space-y-5' : 'hidden'}>
+      <form onSubmit={submit} className={expanded ? 'grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]' : 'hidden'}>
         <fieldset disabled={evaluating} className="space-y-5">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 rounded-card border border-border bg-surface-2/65 p-3.5 sm:grid-cols-2">
+            <h3 className="text-sm font-semibold sm:col-span-2">Vốn và điều kiện thanh toán</h3>
             {fields.map(field => {
               const value = field.key === 'loan_rate_pct'
                 ? plan?.short_term_loan_rate_annual != null
@@ -91,9 +93,9 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
                 <input name={field.key} type="number" className="workspace-input tabular-nums" min={0} max={field.key === 'loan_rate_pct' ? 100 : Number.MAX_SAFE_INTEGER} step={field.key === 'loan_rate_pct' ? '0.01' : 1} required={'required' in field} placeholder={'placeholder' in field ? field.placeholder : undefined} defaultValue={value} />
               </label>;
             })}
+            <p className="text-xs text-muted sm:col-span-2">Nhập cả tổng giá trả ngay và lãi vay để so sánh chi phí vốn.</p>
           </div>
-          <p className="text-xs text-muted">Nhập cả tổng giá trả ngay và lãi vay để so sánh chi phí vốn.</p>
-          <div className="border-t border-border pt-4">
+          <div className="rounded-card border border-border bg-surface-2/65 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-h3">Các khoản thu dự kiến</h3>
               <Button type="button" variant="secondary" size="sm" disabled={inflows.length >= 100} leftIcon={<Plus className="size-4" />} onClick={() => { setInflows(rows => [...rows, { id: nextId, day: NaN, amount_vnd: NaN, label: '', is_uncertain: true }]); setNextId(id => id + 1); }}>Thêm khoản thu</Button>
@@ -108,8 +110,19 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
               </div>
             ))}
           </div>
+          <Button type="submit" isLoading={evaluating} rightIcon={<ArrowRight className="size-4" />}>{evaluating ? 'Đang mô phỏng' : 'Chạy mô phỏng'}</Button>
         </fieldset>
-        <Button type="submit" isLoading={evaluating} rightIcon={<ArrowRight className="size-4" />}>{evaluating ? 'Đang mô phỏng' : 'Chạy mô phỏng'}</Button>
+        <aside className="workspace-tinted-panel row-start-1 min-w-0 self-start rounded-card border border-border p-4 xl:col-start-2">
+          <h3 className="text-sm font-semibold">Lịch trả theo báo giá</h3>
+          <ul className="mt-3 divide-y divide-border">
+            {quote.payment_schedule.map((payment, index) => (
+              <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-sm">
+                <span className="text-muted">Ngày {payment.day}</span>
+                <strong className="break-words tabular-nums">{formatVnd(payment.amount_vnd)}</strong>
+              </li>
+            ))}
+          </ul>
+        </aside>
       </form>
     </Card>
   );

@@ -34,7 +34,7 @@ export function KpiCard({ label, value, unit, caption, icon, isNegative = false,
     <Card className={'flex flex-col justify-between gap-3 ' + className}>
       <div className="flex items-center gap-2 text-caption text-muted">{icon}<span>{label}</span></div>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2" aria-label={formatNumber(value) + (unit && value != null ? ' ' + unit : '')}>
-        <span aria-hidden="true" className={'min-w-0 break-words [overflow-wrap:anywhere] font-display text-kpi tabular-nums ' + (isNegative ? 'text-danger' : 'text-fg')}>
+        <span aria-hidden="true" className={'workspace-kpi-value min-w-0 break-words [overflow-wrap:anywhere] font-display leading-tight font-bold tabular-nums ' + (isNegative ? 'text-danger' : 'text-fg')}>
           {formatNumber(!reducedMotion && frame && frame.target === value ? frame.value : value)}
         </span>
         {unit && value != null && <span aria-hidden="true" className="text-caption text-muted">{unit}</span>}

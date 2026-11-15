@@ -92,7 +92,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
     return <EmptyState icon={<Layers className="size-5" />} title="Chưa đủ báo giá để so sánh" description="Cần ít nhất hai báo giá để đối chiếu chi phí về kho và dòng tiền." />;
   }
 
-  const chartColor = 'rgb(var(--primary))';
+  const chartColor = 'rgb(var(--step-accent))';
   const chartData = comparison?.items ?? [];
   const highlights = [
     { label: 'Giá về kho thấp nhất', item: chartData.find(item => item.quote_id === comparison?.best_unit_cost_quote_id), metric: 'landed_cost_per_unit_vnd' },
@@ -123,7 +123,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
         </Button>
       </div>
 
-      <div role="group" aria-label="Báo giá dùng để so sánh" className="space-y-2">
+      <div role="group" aria-label="Báo giá dùng để so sánh" className="workspace-tinted-panel space-y-2 rounded-card border border-border p-3 sm:p-4">
         <div className="text-sm font-medium text-muted">Chọn 2–5 báo giá ({selectedIds.length} đã chọn)</div>
         <div className="flex flex-wrap gap-2.5">
           {confirmedQuotes.map(q => {
@@ -188,14 +188,14 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
 
           {highlights.some(({ item }) => item) && <dl className="grid gap-3 sm:grid-cols-2">
             {highlights.map(({ label, item, metric }) => item && (
-              <div key={metric} className="rounded-card border border-primary/15 bg-primary/5 p-4 sm:p-5">
+              <div key={metric} className="workspace-tinted-panel rounded-card border border-border p-4 sm:p-5">
                 <dt className="text-caption text-muted">{label}</dt>
                 <dd className={`my-1 break-words font-display text-h2 tabular-nums ${item[metric] < 0 ? 'text-danger' : 'text-fg'}`}>{formatVnd(item[metric])}</dd>
                 <dd className="break-words text-caption text-muted">{item.supplier_name} · {item.sku}</dd>
               </div>
             ))}
           </dl>}
-          <div className="focus-ring overflow-x-auto rounded-control border border-border" tabIndex={0} role="region" aria-label="Bảng so sánh báo giá">
+          <div className="focus-ring overflow-x-auto rounded-card border border-border" tabIndex={0} role="region" aria-label="Bảng so sánh báo giá">
             <table className="finance-table min-w-[780px] text-left">
               <thead>
                 <tr>

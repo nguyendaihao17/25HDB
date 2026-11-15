@@ -11,6 +11,7 @@ interface BottomActionBarProps {
   isNextDisabled?: boolean;
   nextTooltip?: string;
   isNextLoading?: boolean;
+  children?: React.ReactNode;
 }
 
 export const BottomActionBar: React.FC<BottomActionBarProps> = ({
@@ -21,6 +22,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   isNextDisabled = false,
   nextTooltip,
   isNextLoading = false,
+  children,
 }) => {
   const getDefaultNextLabel = () => {
     switch (currentStep) {
@@ -79,6 +81,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
           </div>
         )}
       </div>
+      {children}
     </aside>
   );
 };

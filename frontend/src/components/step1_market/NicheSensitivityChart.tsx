@@ -3,7 +3,7 @@ import { useReducedMotion } from 'framer-motion';
 import type { FormEvent } from 'react';
 import { ArrowRight, Compass, Sparkles } from 'lucide-react';
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer } from 'recharts';
-import { Button, Card, EmptyState, SectionHeader } from '../common';
+import { Button, Card, SectionHeader } from '../common';
 import { api } from '../../services/api';
 import type { NicheScoreResponse } from '../../types';
 
@@ -29,9 +29,9 @@ const numbers = [
 ] as const;
 
 const PRESETS = [
-  { label: '📦 Bao bì carton (BOX-CARTON-01)', query: 'Hộp bao bì carton đóng gói TMĐT' },
-  { label: '👕 Thời trang basic (FASHION-01)', query: 'Áo phông basic cotton local brand' },
-  { label: '💄 Mỹ phẩm du lịch (COSMETIC-01)', query: 'Bộ chiết mỹ phẩm du lịch' },
+  { label: 'Bao bì carton', query: 'Hộp bao bì carton đóng gói TMĐT' },
+  { label: 'Thời trang basic', query: 'Áo phông basic cotton local brand' },
+  { label: 'Mỹ phẩm du lịch', query: 'Bộ chiết mỹ phẩm du lịch' },
 ];
 
 interface NicheSensitivityChartProps {
@@ -143,7 +143,7 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
   };
 
   return (
-    <section id="niche-screening" tabIndex={-1} className="grid items-start gap-4 xl:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]" aria-label="Đánh giá và so sánh ngách">
+    <section id="niche-screening" tabIndex={-1} className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(14rem,1fr)]" aria-label="Đánh giá và so sánh ngách">
       <Card className="space-y-4">
         <SectionHeader title="Đánh giá một ngách" description="Điền dữ liệu để chấm điểm tiềm năng của ngách." icon={<Compass className="size-4" />} action={
           <Button
@@ -160,7 +160,7 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
         } />
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-xs text-muted">Mẫu nhanh:</span>
+          <span className="text-xs text-muted">Gợi ý theo ngành</span>
           {PRESETS.map(p => (
             <button
               key={p.query}
@@ -181,7 +181,9 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
         )}
 
         <form className="space-y-4" onSubmit={score}>
-          <fieldset disabled={busy || suggesting} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <fieldset disabled={busy || suggesting} className="space-y-4">
+            <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+            <h3 className="text-sm font-semibold sm:col-span-2">Thông tin ngách</h3>
             <label className="grid gap-1.5 text-sm">
               Tên ngách
               <input
@@ -220,6 +222,9 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
                 className="workspace-input"
               />
             </label>
+            </div>
+            <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+              <h3 className="text-sm font-semibold sm:col-span-2">Tín hiệu thị trường và năng lực bán</h3>
             {signals.map(([key, label]) => (
               <label key={key} className="grid gap-1.5 text-sm">
                 {label}
@@ -235,6 +240,9 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
                 </select>
               </label>
             ))}
+            </div>
+            <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
+              <h3 className="text-sm font-semibold sm:col-span-2">Cạnh tranh, vốn và căn cứ</h3>
             {numbers.map(([key, label, min]) => (
               <label key={key} className="grid gap-1.5 text-sm">
                 {label}
@@ -259,21 +267,24 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
                 className="workspace-input"
               />
             </label>
+            </div>
           </fieldset>
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-          <Button type="submit" isLoading={busy} rightIcon={<ArrowRight className="size-4" />}>
-            Chấm điểm ngách
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" disabled={suggesting} isLoading={busy} rightIcon={<ArrowRight className="size-4" />}>
+              Chấm điểm ngách
+            </Button>
+            {selected && <a href="#niche-results" className="focus-ring inline-flex min-h-11 items-center rounded-control px-2 text-sm font-semibold text-primary underline underline-offset-4">Xem kết quả</a>}
+          </div>
         </form>
       </Card>
-      <Card className="space-y-4">
+      <Card id="niche-results" tabIndex={-1} className="scroll-mt-20 space-y-4">
         <SectionHeader title="So sánh các ngách" />
         {!selected ? (
-          <EmptyState
-            icon={<Compass className="size-5" />}
-            title="Chưa có ngách được đánh giá"
-            description="Chấm điểm một ngách để xem điểm và căn cứ tại đây."
-          />
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold">Chưa có ngách được đánh giá</p>
+            <p className="text-sm text-muted">Chấm điểm một ngách để xem điểm và căn cứ tại đây.</p>
+          </div>
         ) : (
           <>
             <ul className="divide-y divide-border">
@@ -283,7 +294,7 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
                     type="button"
                     aria-pressed={selectedSku === item.sku}
                     onClick={() => setSelectedSku(item.sku)}
-                    className="focus-ring flex w-full items-center justify-between gap-3 rounded-control px-2 py-3 text-left text-sm transition-colors hover:bg-primary/10 aria-pressed:text-primary"
+                    className="focus-ring flex w-full items-center justify-between gap-3 rounded-control px-2 py-3 text-left text-sm transition-colors hover:bg-primary/10 aria-pressed:bg-primary/10 aria-pressed:text-primary"
                   >
                     <span className="min-w-0 break-words font-semibold">{item.name}</span>
                     <span className="shrink-0 tabular-nums text-xs">

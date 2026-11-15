@@ -225,10 +225,10 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     setSecurityWarnings([]);
     setConfirmedSnapshotHash(null);
     try {
-      showToast('Đang gửi ảnh tới Gemini Multimodal để bóc tách báo giá...', 'info');
+      showToast('Cố vấn VietBiz đang đọc ảnh báo giá…', 'info');
       const res = await api.extractQuoteImage(file);
       processExtractedResponse(res);
-      setRawText(`[ẢNH BÁO GIÁ ĐÃ TẢI LÊN: ${file.name} (${(file.size / 1024).toFixed(1)} KB)]\nTrích xuất trực tiếp bằng Gemini Vision API`);
+      setRawText(`[ẢNH BÁO GIÁ ĐÃ TẢI LÊN: ${file.name} (${(file.size / 1024).toFixed(1)} KB)]\nTrích xuất bằng Cố vấn VietBiz`);
       showToast('Đã trích xuất thành công từ ảnh báo giá!', 'success');
     } catch (err: any) {
       showToast(err.message || 'Lỗi trích xuất ảnh', 'error');
@@ -392,16 +392,66 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Top Banner Notice & Actions */}
-      <Card className="flex flex-wrap items-center justify-between gap-4 text-sm">
-        <div className="flex items-center space-x-2.5">
-          <ShieldCheck className="w-5 h-5 text-primary shrink-0" />
-          <span className="text-fg">
-            Bạn xác nhận trước khi tính. Đối chiếu từng trường với báo giá gốc.
-          </span>
+      <div className="workspace-tinted-panel flex flex-wrap items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-sm">
+        <div className="flex items-start gap-2.5">
+          <span className="section-icon" aria-hidden="true"><ShieldCheck className="size-4" /></span>
+          <div className="self-center">
+            <strong className="text-fg">Xác nhận trước khi tính</strong>
+            <p className="text-caption text-muted">Đối chiếu từng trường với báo giá gốc.</p>
+          </div>
         </div>
+        <label className="flex min-h-8 cursor-pointer items-center gap-2 text-caption text-muted hover:text-fg">
+          <input type="checkbox" checked={maskPii} onChange={e => setMaskPii(e.target.checked)} className="accent-primary" />
+          Ẩn SĐT/email trong văn bản dán
+        </label>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+      {securityWarnings.length > 0 && (
+        <div className="flex items-start gap-2.5 rounded-card border border-danger/30 bg-danger/10 p-4 text-caption text-danger" role="alert">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <div className="space-y-1">
+            <span className="font-semibold">Cảnh báo an toàn dữ liệu đầu vào:</span>
+            <ul className="list-inside list-disc space-y-0.5">
+              {securityWarnings.map((warning, idx) => <li key={idx}>{warning}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <Card className="space-y-3 lg:sticky lg:top-[4.75rem]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center gap-2.5">
+              <span className="section-icon" aria-hidden="true"><FileText className="size-4" /></span>
+              <label htmlFor="raw-quote-textarea" className="cursor-pointer text-h3 font-semibold text-fg">Văn bản báo giá gốc</label>
+            </div>
+            <span className="text-caption text-muted">Kéo thả TXT hoặc ảnh</span>
+          </div>
+          <div
+            onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            className={`relative rounded-card transition-colors ${isDragging ? 'ring-2 ring-primary bg-primary/5' : ''}`}
+          >
+            <textarea
+              ref={textareaRef}
+              id="raw-quote-textarea"
+              maxLength={20000}
+              value={rawText}
+              disabled={isExtracting || isProcessingImage || isConfirmingServer}
+              onChange={e => { setRawText(e.target.value); setHasExtracted(false); }}
+              placeholder="Dán báo giá của nhà cung cấp hoặc kéo tệp vào đây…"
+              className="focus-ring block min-h-[12rem] w-full resize-y rounded-control border border-border bg-surface-2 p-3.5 text-sm leading-relaxed text-fg placeholder:text-muted sm:min-h-[15rem]"
+            />
+            {isDragging && (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-card border-2 border-dashed border-primary bg-surface/90">
+                <Upload className="size-8 text-primary" />
+                <span className="font-semibold text-fg">Thả tệp báo giá vào đây</span>
+              </div>
+            )}
+          </div>
+          <div className="text-right text-caption tabular-nums text-muted">{rawText.length.toLocaleString('vi-VN')} / 20.000 ký tự</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           {/* Tải ảnh báo giá */}
           <input
             type="file"
@@ -425,18 +475,6 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
             <span>{isProcessingImage ? 'Đang đọc ảnh...' : 'Tải ảnh báo giá'}</span>
           </Button>
 
-          {/* Ẩn PII */}
-          <label className="flex items-center space-x-1.5 cursor-pointer text-muted hover:text-fg text-caption">
-            <input
-              type="checkbox"
-              checked={maskPii}
-              onChange={(e) => setMaskPii(e.target.checked)}
-              className="accent-primary rounded cursor-pointer"
-            />
-            <span>Ẩn SĐT/email trong văn bản dán</span>
-          </label>
-
-          {/* Trích xuất bằng AI */}
           <Button
             variant="primary"
             size="sm"
@@ -447,95 +485,15 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           >
             {isExtracting ? 'Đang đọc...' : 'Trích xuất báo giá'}
           </Button>
-        </div>
-      </Card>
-
-      <p className="px-1 text-xs text-muted">
-        Ảnh tải lên hoặc kéo thả được gửi đến Gemini sau khi loại metadata.
-        Hãy che thông tin cá nhân xuất hiện trên ảnh trước khi tải.
-      </p>
-
-      {/* Security Warnings if any */}
-      {securityWarnings.length > 0 && (
-        <div className="p-4 rounded-card border border-danger/30 bg-danger/10 text-danger text-caption flex items-start space-x-2.5">
-          <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <span className="font-semibold">Cảnh báo an toàn dữ liệu đầu vào:</span>
-            <ul className="list-disc list-inside space-y-0.5">
-              {securityWarnings.map((w, idx) => (
-                <li key={idx}>{w}</li>
-              ))}
-            </ul>
           </div>
-        </div>
-      )}
-
-      {/* Split Screen 5/7 (Desktop xl:grid-cols-12 gap-6) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* NỬA TRÁI (5 phần): VĂN BẢN BÁO GIÁ NGUỒN */}
-        <div className="xl:col-span-5 flex flex-col space-y-3">
-          <Card className="flex-1 flex flex-col space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <div className="flex items-center space-x-2">
-                <FileText className="w-4 h-4 text-warning" />
-                <label
-                  htmlFor="raw-quote-textarea"
-                  className="text-h3 font-semibold text-fg cursor-pointer"
-                >
-                  Văn bản báo giá gốc
-                </label>
-              </div>
-              <span className="text-caption text-muted tabular-nums">
-                Kéo thả tệp TXT hoặc ảnh
-              </span>
-            </div>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-              className={`relative flex-1 flex flex-col rounded-card transition-colors ${
-                isDragging ? 'ring-2 ring-primary bg-primary/5' : ''
-              }`}
-            >
-              <textarea
-                ref={textareaRef}
-                id="raw-quote-textarea"
-                maxLength={20000}
-                value={rawText}
-                disabled={isExtracting || isProcessingImage || isConfirmingServer}
-                onChange={(e) => { setRawText(e.target.value); setHasExtracted(false); }}
-                placeholder="Dán báo giá của nhà cung cấp hoặc kéo tệp vào đây…"
-                className="w-full flex-1 min-h-[260px] sm:min-h-[340px] max-h-[460px] p-3.5 rounded-card bg-bg text-fg placeholder:text-muted border border-border tabular-nums text-caption leading-relaxed resize-none focus-ring "
-              />
-
-              {isDragging && (
-                <div className="absolute inset-0 bg-surface/90 border-2 border-dashed border-primary rounded-card flex flex-col items-center justify-center space-y-2 pointer-events-none">
-                  <Upload className="w-8 h-8 text-primary " />
-                  <span className="text-body font-semibold text-fg">Thả tệp báo giá vào đây</span>
-                </div>
-              )}
-            </div>
-
-            <div className="text-caption text-muted pt-1 flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Độ dài: <strong className="tabular-nums text-fg">{rawText.length.toLocaleString('vi-VN')}</strong> ký tự
-              </span>
-              <span className="text-muted">Giới hạn <span className="tabular-nums">20.000</span> ký tự</span>
-            </div>
-          </Card>
-        </div>
-
-        {/* NỬA PHẢI (7 phần): BẢNG CÁC TRƯỜNG ĐỐI CHIẾU */}
-        <div className="xl:col-span-7 flex flex-col space-y-4">
+          <p className="text-caption text-muted">Ảnh được gửi đến dịch vụ AI bên ngoài sau khi loại metadata. Hãy che thông tin cá nhân trên ảnh trước khi tải.</p>
+        </Card>
+        <div className="min-w-0 space-y-4">
           <Card className="flex-1 flex flex-col justify-between space-y-4">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 mb-3">
-                <div className="flex items-center space-x-2">
-                  <CheckCircle2 className="w-4 h-4 text-primary" />
+                <div className="flex items-center gap-2.5">
+                  <span className="section-icon" aria-hidden="true"><CheckCircle2 className="size-4" /></span>
                   <h2 className="text-h3 font-semibold text-fg">
                     Đối chiếu từng trường
                   </h2>

@@ -118,6 +118,9 @@ export const api = {
       method: 'POST',
       body: formData,
     });
+    if (res.status === 503) {
+      throw new Error('Cố vấn VietBiz hiện chưa thể đọc ảnh. Bạn có thể dán văn bản báo giá để tiếp tục.');
+    }
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi trích xuất báo giá từ ảnh');
       throw new Error(msg);
@@ -273,7 +276,7 @@ export const api = {
       body: JSON.stringify({ api_key: apiKey, model_id: modelId }),
     });
     if (!res.ok) {
-      const msg = await getErrorMessage(res, 'Lỗi cấu hình khóa Gemini');
+      const msg = await getErrorMessage(res, 'Lỗi cấu hình dịch vụ AI');
       throw new Error(msg);
     }
     return res.json();

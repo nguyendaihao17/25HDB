@@ -53,7 +53,7 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
   const lastStatus = [...turns].reverse().find(turn => turn.reply && turn.reply.status !== 'BLOCKED_BY_GUARDRAIL')?.reply?.status;
   const live = lastStatus ? lastStatus === 'SUCCESS_GEMINI_LIVE' : health?.state === 'CONNECTION_VERIFIED';
   const fallback = lastStatus === 'FALLBACK_EXPERT_ENGINE';
-  const connectionLabel = live ? 'Gemini trực tuyến' : fallback ? 'Chế độ dự phòng' : 'Gemini chưa kết nối';
+  const connectionLabel = live ? 'Trực tuyến' : fallback ? 'Chế độ dự phòng' : 'Chưa kết nối';
 
   function showLatest() {
     const log = transcript.current;
@@ -125,10 +125,10 @@ export function AiAdvisorChatbox({ health, stepLabel, currentContext }: AiAdviso
         onClick={() => { dialog.current?.showModal(); composer.current?.focus({ preventScroll: true }); showLatest(); }}
         aria-haspopup="dialog"
         aria-label="Mở Cố vấn VietBiz"
-        className="advisor-launcher button-primary btn-press focus-ring fixed bottom-[4.5rem] right-3 z-30 inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 text-sm font-semibold sm:right-5"
+        className="button-primary btn-press focus-ring absolute bottom-full right-3 mb-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-3.5 text-sm font-semibold shadow-lg sm:right-5"
       >
         <Sparkles className="size-[18px]" aria-hidden="true" />
-        <span className="hidden sm:inline">Cố vấn AI</span>
+        <span className="hidden sm:inline">Cố vấn VietBiz</span>
       </button>
 
       <dialog ref={dialog} className="advisor-sheet border border-border bg-surface text-fg" aria-labelledby="advisor-heading">

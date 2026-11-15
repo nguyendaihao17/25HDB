@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { ArrowDown, BookOpen, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
+import { ArrowDown, Layers, ShieldCheck, TrendingDown, Wallet } from 'lucide-react';
 import { Button as AstryxButton } from '@astryxdesign/core/Button';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider, useToast } from './context/ToastContext';
@@ -30,9 +30,9 @@ const BenchmarkLab = lazy(() => import('./components/validation_lab/BenchmarkLab
 
 const stepCopy = {
   step1: ['Thị trường & ngách', 'Khảo sát nhu cầu, kiểm tra nguồn và chọn ngách trước khi lấy báo giá.'],
-  step2: ['Đối chiếu báo giá', 'Kiểm tra điều khoản, so sánh đa chiều nhà cung cấp và xác nhận báo giá.'],
-  step3: ['Thẩm định dòng tiền (MORPHOS)', 'Xem số dư thấp nhất, so sánh phương án nhập hàng và tối ưu hiệu quả kinh doanh.'],
-  benchmark: ['Bộ kiểm chứng 20 tình huống', 'Chạy 20 tình huống và so sánh kết quả với kỳ vọng.'],
+  step2: ['Đối chiếu báo giá', 'Đọc báo giá gốc, xác nhận các điều khoản rồi so sánh chi phí và dòng tiền giữa các nhà cung cấp.'],
+  step3: ['Thẩm định dòng tiền (MORPHOS)', 'Kiểm tra số dư sau từng lần thu, chi và thử các phương án nhập hàng.'],
+  benchmark: ['Bộ kiểm chứng 20 tình huống', 'Xem hệ thống xử lý từng ca dòng tiền và đối chiếu kết quả với đáp án.'],
 };
 
 function MainAppContent() {
@@ -100,9 +100,10 @@ function MainAppContent() {
     try {
       const status = await api.getAiHealth(true);
       setHealth(status);
-      showToast(status.message_vi || status.message || 'Đã kiểm tra kết nối Gemini.', status.state === 'CONNECTION_VERIFIED' ? 'success' : 'warning');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Không thể kiểm tra Gemini.', 'error');
+      const ready = status.state === 'CONNECTION_VERIFIED';
+      showToast(ready ? 'Cố vấn VietBiz đã sẵn sàng.' : 'Cố vấn VietBiz chưa sẵn sàng. Hãy kiểm tra lại cấu hình hoặc kết nối.', ready ? 'success' : 'warning');
+    } catch {
+      showToast('Không thể kiểm tra kết nối Cố vấn VietBiz. Hãy thử lại.', 'error');
     } finally {
       setIsVerifying(false);
     }
@@ -144,32 +145,32 @@ function MainAppContent() {
     : null;
 
   return (
-    <div className="workspace min-h-screen text-fg lg:grid lg:grid-cols-[230px_minmax(0,1fr)]">
+    <div data-step={activeTab} className="workspace min-h-screen text-fg lg:grid lg:grid-cols-[224px_minmax(0,1fr)]">
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">Đến nội dung chính</a>
       <Sidebar activeStep={activeTab} onSelectStep={selectStep} morphosLocked={!quote} />
       <div className="flex min-w-0 flex-col">
         <Header health={health} onVerify={handleVerify} isVerifying={isVerifying} step={title} />
         <main id="workspace-main" className="workspace-width flex-1 pb-12 pt-4 sm:pt-6" tabIndex={-1}>
-          <section className={`workspace-hero mb-5 sm:mb-6 ${isMarket ? 'workspace-hero-market' : 'workspace-hero-tool'}`}>
+          <section className={isMarket
+            ? 'market-page-heading mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 sm:mb-6'
+            : 'workspace-hero workspace-hero-tool mb-5 sm:mb-6'}>
             <div className="flex min-w-0 items-start gap-3 sm:gap-4">
-              {!isMarket && <span className="section-icon mt-1" aria-hidden="true"><PageIcon className="size-5" /></span>}
+              {!isMarket && <span className="workspace-hero-icon" aria-hidden="true"><PageIcon className="size-5" /></span>}
               <div className="min-w-0">
                 <h1 ref={pageHeading} tabIndex={-1} className="workspace-title">{title}</h1>
-                <p className="workspace-hero-description mt-2 text-body">{description}</p>
+                <p className={`mt-2 text-body ${isMarket ? 'max-w-[58ch] text-muted' : 'workspace-hero-description'}`}>{description}</p>
                 {activeTab === 'step3' && quote && (
-                  <p className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-control border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-sm text-primary"><ShieldCheck className="size-4" aria-hidden="true" /> {quote.product_name} <span className="font-mono text-xs text-muted">{quote.sku}</span></p>
+                  <p className="workspace-hero-quote mt-3 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-control border px-2.5 py-1.5 text-sm"><ShieldCheck className="size-4 shrink-0" aria-hidden="true" /> {quote.product_name} <span className="font-mono text-xs">{quote.sku}</span></p>
                 )}
               </div>
             </div>
             <div className="workspace-hero-actions flex flex-wrap gap-2">
-              {isMarket && (
-                <>
-                  <AstryxButton href="#market-research" label="Tra cứu thị trường" variant="primary" icon={<BookOpen className="hidden size-4 sm:block" />} className="workspace-hero-primary" />
-                  <AstryxButton href="#niche-screening" label="Đánh giá ngách" variant="secondary" endContent={<ArrowDown className="size-4" />} className="workspace-hero-secondary" />
-                </>
-              )}
-              {!isMarket && <Button variant="secondary" onClick={() => setIsContextDrawerOpen(true)} leftIcon={<Wallet className="size-4" />}>
-                Bối cảnh tài chính{businessContext && <span className="tabular-nums"> · {formatVnd(businessContext.initial_cash_vnd)}</span>}
+              {isMarket && <a href="#niche-screening" className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-3 text-sm font-semibold text-fg transition-colors hover:border-primary/50 hover:bg-surface-2">
+                Đánh giá ngách <ArrowDown className="size-4 text-primary" aria-hidden="true" />
+              </a>}
+              {activeTab === 'step2' && <AstryxButton href="#supplier-comparison" label="So sánh nhà cung cấp" variant="secondary" icon={<Layers className="size-4" />} className="workspace-hero-secondary" />}
+              {!isMarket && <Button variant="secondary" className="workspace-hero-finance" onClick={() => setIsContextDrawerOpen(true)} leftIcon={<Wallet className="size-4" />}>
+                Bối cảnh tài chính{businessContext && <span className="hidden tabular-nums sm:inline"> · {formatVnd(businessContext.initial_cash_vnd)}</span>}
               </Button>}
             </div>
           </section>
@@ -211,14 +212,17 @@ function MainAppContent() {
                     )}
                     {simulation && result && result.status !== 'DATA_INCOMPLETE' && (
                       <>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h2>Kết quả mô phỏng</h2><StatusBadge status={result.status} />
-                        </div>
-                        <div className="grid gap-4 md:grid-cols-[4fr_5fr]">
-                          <KpiCard label="Tổng giá trị nhập hàng" value={result.merchandise_subtotal_vnd ?? null} unit="VND" icon={<Wallet className="size-4" />} caption={<span className="tabular-nums">MOQ {simulation.plan.moq.toLocaleString('vi-VN')}</span>} />
-                          <KpiCard className="hero-metric" label="Số dư tiền mặt thấp nhất" value={balance} unit="VND" isNegative={balance != null && balance < simulation.plan.min_reserve_vnd} icon={<TrendingDown className="size-4" />} caption={<>Mức dự phòng <span className="tabular-nums">{formatVnd(simulation.plan.min_reserve_vnd)}</span></>} />
-                        </div>
-                        <CashflowStepChart timeline={result.cashflow_timeline} minReserveVnd={simulation.plan.min_reserve_vnd} initialCashVnd={simulation.plan.initial_cash_vnd} />
+                        <section aria-labelledby="simulation-heading" className="space-y-4">
+                          <div className="workspace-result-heading flex flex-wrap items-center justify-between gap-2">
+                            <h2 id="simulation-heading">Kết quả mô phỏng</h2><StatusBadge status={result.status} />
+                          </div>
+                          <div className="grid gap-3 md:grid-cols-[1.2fr_1fr_1fr]">
+                            <KpiCard className="hero-metric" label="Số dư tiền mặt thấp nhất" value={balance} unit="VND" isNegative={balance != null && balance < simulation.plan.min_reserve_vnd} icon={<TrendingDown className="size-4" />} caption={<>Mức dự phòng <span className="tabular-nums">{formatVnd(simulation.plan.min_reserve_vnd)}</span></>} />
+                            <KpiCard label="Số dư cuối kỳ" value={result.ending_cash_balance_vnd ?? null} unit="VND" isNegative={(result.ending_cash_balance_vnd ?? 0) < 0} icon={<Wallet className="size-4" />} />
+                            <KpiCard label="Tổng giá trị nhập hàng" value={result.merchandise_subtotal_vnd ?? null} unit="VND" icon={<Layers className="size-4" />} caption={<span className="tabular-nums">MOQ {simulation.plan.moq.toLocaleString('vi-VN')}</span>} />
+                          </div>
+                          <CashflowStepChart timeline={result.cashflow_timeline} minReserveVnd={simulation.plan.min_reserve_vnd} initialCashVnd={simulation.plan.initial_cash_vnd} />
+                        </section>
                         <OrderOptionsComparison baseTotalVnd={result.merchandise_subtotal_vnd} baseQuantity={simulation.plan.quantity} moq={simulation.plan.moq} rawPlanRequest={simulation.plan} />
                         <div className="grid gap-4 xl:grid-cols-[5fr_6fr]">
                           <ImplicitCapitalChart analysis={result.implicit_capital_analysis} />
@@ -235,22 +239,23 @@ function MainAppContent() {
             </motion.div>
           </AnimatePresence>
         </main>
-        <BottomActionBar currentStep={activeTab} onBack={currentStep > 0 ? () => selectStep(workspaceSteps[currentStep - 1].id) : undefined} onNext={() => selectStep(nextStep)} isNextDisabled={activeTab === 'step2' && !quote} />
-        <AiAdvisorChatbox
-          health={health}
-          stepLabel={title}
-          currentContext={{
-            sku: quote?.sku ?? opportunity?.sku,
-            product_name: quote?.product_name ?? opportunity?.name,
-            status: result?.status,
-            quote_id: quote?.quote_id,
-            current_step: activeTab,
-            initial_cash_vnd: businessContext?.initial_cash_vnd,
-            min_reserve_vnd: businessContext?.min_reserve_vnd,
-            cashflow_timeline: result?.cashflow_timeline,
-            negative_milestones: result?.negative_milestones,
-          }}
-        />
+        <BottomActionBar currentStep={activeTab} onBack={currentStep > 0 ? () => selectStep(workspaceSteps[currentStep - 1].id) : undefined} onNext={() => selectStep(nextStep)} isNextDisabled={activeTab === 'step2' && !quote}>
+          <AiAdvisorChatbox
+            health={health}
+            stepLabel={title}
+            currentContext={{
+              sku: quote?.sku ?? opportunity?.sku,
+              product_name: quote?.product_name ?? opportunity?.name,
+              status: result?.status,
+              quote_id: quote?.quote_id,
+              current_step: activeTab,
+              initial_cash_vnd: businessContext?.initial_cash_vnd,
+              min_reserve_vnd: businessContext?.min_reserve_vnd,
+              cashflow_timeline: result?.cashflow_timeline,
+              negative_milestones: result?.negative_milestones,
+            }}
+          />
+        </BottomActionBar>
         <BusinessContextDrawer isOpen={isContextDrawerOpen} onClose={() => setIsContextDrawerOpen(false)} onContextUpdated={ctx => { setBusinessContext(ctx); showToast('Đã lưu bối cảnh tài chính doanh nghiệp!', 'success'); }} />
       </div>
     </div>
