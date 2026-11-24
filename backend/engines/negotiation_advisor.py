@@ -5,7 +5,7 @@ Tuân thủ nguyên tắc bất biến:
 - Server tự tính lại MORPHOS + solver, không tin tưởng kết quả từ client.
 - 3 chiến thuật: CASHFLOW_FIRST, DISCOUNT_TRADE, SPLIT_SHIPMENT.
 - Chỉ đề xuất khi thực sự khả thi (feasible=True khi cải thiện dòng tiền hoặc trạng thái).
-- Bảo vệ quyền riêng tư (Privacy): Tuyệt đối không để lộ số dư tiền mặt, dự trữ tối thiểu, dòng thu dự kiến hay trạng thái nội bộ.
+- Bảo vệ quyền riêng tư (Privacy): Gemini chỉ nhận các số dưới dạng placeholder; thư đầu ra có thể nêu mốc thiếu hụt MORPHOS để người dùng cân nhắc và duyệt.
 - Kiểm tra tính toàn vẹn số học: Mọi số trong tin nhắn phải thuộc tập số cho phép.
 """
 
@@ -39,6 +39,28 @@ def _extract_numbers_from_text(text: str) -> Set[int]:
         if cleaned.isdigit():
             clean_nums.add(int(cleaned))
     return clean_nums
+
+
+def _mask_numeric_facts(text: str) -> Tuple[str, Dict[str, str]]:
+    """Replace every numeric token before Gemini prose polishing."""
+    facts: Dict[str, str] = {}
+    next_index = 0
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal next_index
+        label_num = next_index
+        label = ""
+        while True:
+            label = chr(65 + (label_num % 26)) + label
+            label_num = label_num // 26 - 1
+            if label_num < 0:
+                break
+        token = f"<<FACT_{label}>>"
+        facts[token] = match.group(0)
+        next_index += 1
+        return token
+
+    return re.sub(r"\b\d[\d.,]*\b", replace, text), facts
 
 
 def compute_split_shipment(
@@ -93,6 +115,19 @@ def generate_negotiation_strategies(
     qty = plan.quantity or 0
     unit_price = resolve_unit_price(qty, plan.base_unit_price_vnd, plan.price_tiers) or 0
     total_merchandise = qty * unit_price
+
+    first_cash_gap = next((
+        step for step in orig_timeline if step.get("is_deficit")
+    ), None)
+    cash_gap_note = None
+    if first_cash_gap is not None:
+        gap_day = int(first_cash_gap.get("day", 0))
+        gap_balance = int(first_cash_gap.get("balance_after_vnd", 0))
+        gap_amount = max(0, int(plan.min_reserve_vnd) - gap_balance)
+        cash_gap_note = (
+            f"Rà soát phương án ban đầu ghi nhận tại Ngày {gap_day}, sau khoản chi số dư mô phỏng là "
+            f"{gap_balance:,} VND, thấp hơn mức dự phòng một khoản {gap_amount:,} VND."
+        )
 
     strategies: List[NegotiationStrategyItem] = []
 
@@ -275,11 +310,19 @@ def generate_negotiation_strategies(
         )
     )
 
+    if cash_gap_note:
+        for strategy in strategies:
+            strategy.message_body = strategy.message_body.replace(
+                "Kính gửi Quý Nhà cung cấp,\n\n",
+                f"Kính gửi Quý Nhà cung cấp,\n\n{cash_gap_note}\n\n",
+                1,
+            )
+
     # =========================================================================
     # TRAU CHUỐT VĂN PHONG VÀ XÁC MINH SỐ HỌC / QUYỀN RIÊNG TƯ (NẾU CÓ GEMINI)
     # =========================================================================
     if gateway and getattr(gateway, "client", None) and getattr(gateway, "api_key", None):
-        # Tập hợp tất cả các số được phép xuất hiện
+        # Tập hợp tất cả các số được phép xuất hiện trong bản nháp do máy chủ lập.
         allowed_nums = {
             qty,
             unit_price,
@@ -303,6 +346,8 @@ def generate_negotiation_strategies(
         for item in plan.payment_schedule:
             allowed_nums.add(int(item[0]))
             allowed_nums.add(int(item[1]))
+        for strategy in strategies:
+            allowed_nums.update(_extract_numbers_from_text(strategy.message_body))
 
         # Các chuỗi cấm lộ thông tin riêng tư
         forbidden_patterns = [
@@ -324,14 +369,24 @@ def generate_negotiation_strategies(
 
         def _polish_single_tactic(strat: NegotiationStrategyItem) -> None:
             try:
+                masked_body, fact_map = _mask_numeric_facts(strat.message_body)
                 system_prompt = (
                     "Bạn là chuyên gia đàm phán thương mại B2B cho doanh nghiệp Việt Nam. "
                     "Hãy trau chuốt lại tin nhắn đàm phán gửi nhà cung cấp cho lịch thiệp, đĩnh đạc và chuyên nghiệp. "
                     "RÀNG BUỘC BẮT BUỘC:\n"
-                    "1. Giữ nguyên 100% mọi số tiền, số ngày, tỷ lệ % và mã SKU từ tin nhắn gốc. Tuyệt đối KHÔNG ĐỔI hoặc BỊA bất kỳ số nào.\n"
-                    "2. Tuyệt đối không nhắc đến số dư tiền mặt công ty, khó khăn tài chính hay từ ngữ kỹ thuật nội bộ."
+                    "1. Giữ nguyên chính xác mọi placeholder dạng <<FACT_A>>; không sửa, xóa, lặp hoặc tạo placeholder mới.\n"
+                    "2. Không thêm số liệu, ngày tháng, tên nhà cung cấp hoặc điều khoản chưa có.\n"
+                    "3. Không biến đây thành cam kết hoặc tự gửi tin nhắn."
                 )
-                polished = gateway.generate_text(prompt=strat.message_body, system_instruction=system_prompt, temperature=0.1)
+                polished = gateway.generate_text(prompt=masked_body, system_instruction=system_prompt, temperature=0.1)
+
+                # Gemini chỉ nhận token thay số; thiếu/thừa token thì giữ nguyên bản do máy chủ tạo.
+                if any(polished.count(token) != 1 for token in fact_map):
+                    return
+                for token, original_fact in fact_map.items():
+                    polished = polished.replace(token, original_fact)
+                if re.search(r"<<FACT_[A-Z]+>>", polished):
+                    return
                 
                 # Kiểm tra rò rỉ thông tin riêng tư
                 is_leaked = any(re.search(pat, polished, re.IGNORECASE) for pat in forbidden_patterns)
@@ -342,6 +397,7 @@ def generate_negotiation_strategies(
                 
                 if not is_leaked and not unknown_nums and len(polished.strip()) > 30:
                     strat.message_body = polished.strip()
+                    strat.draft_source = "gemini"
             except Exception:
                 # Nếu có lỗi khi trau chuốt -> Giữ nguyên tin nhắn f-string xác định an toàn
                 pass

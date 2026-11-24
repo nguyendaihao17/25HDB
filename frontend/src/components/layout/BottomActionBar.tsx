@@ -2,9 +2,10 @@ import React from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Button } from '../common/Button';
+import type { StepId } from '../common/Stepper';
 
 interface BottomActionBarProps {
-  currentStep: 'step1' | 'step2' | 'step3' | 'benchmark';
+  currentStep: StepId;
   onBack?: () => void;
   onNext?: () => void;
   nextLabel?: string;
@@ -26,11 +27,17 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
 }) => {
   const getDefaultNextLabel = () => {
     switch (currentStep) {
+      case 'overview':
+        return 'Bắt đầu phân tích';
       case 'step1':
         return 'Đối chiếu báo giá';
       case 'step2':
         return 'Thẩm định dòng tiền';
       case 'step3':
+        return 'Theo dõi thực tế';
+      case 'step4':
+        return 'Radar Sinh tồn';
+      case 'survival':
         return 'Xem bộ kiểm chứng';
       case 'benchmark':
         return 'Về thị trường';
@@ -40,7 +47,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
   };
 
   const label = nextLabel || getDefaultNextLabel();
-  const stepNumber = { step1: 1, step2: 2, step3: 3, benchmark: 4 }[currentStep];
+  const stepNumber = currentStep === 'overview' ? undefined : { step1: 1, step2: 2, step3: 3, step4: 4, survival: 5, benchmark: 6 }[currentStep];
 
   return (
     <aside
@@ -59,10 +66,10 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
               Quay lại
             </Button>
           ) : null}
-          <div className={onBack ? 'hidden w-28 sm:block' : 'w-[4.5rem] sm:w-28'}>
-            <span className="mb-1 block tabular-nums text-caption text-muted">Bước {stepNumber}/4</span>
-            <ProgressBar label="Vị trí trong quy trình" value={stepNumber} max={4} formatValueLabel={(step, total) => `Bước ${step} trên ${total}`} isLabelHidden className="workspace-progress" />
-          </div>
+          {stepNumber != null && <div className={onBack ? 'hidden w-28 sm:block' : 'w-[4.5rem] sm:w-28'}>
+            <span className="mb-1 block tabular-nums text-caption text-muted">Bước {stepNumber}/5</span>
+            <ProgressBar label="Vị trí trong quy trình" value={stepNumber} max={5} formatValueLabel={(step, total) => `Bước ${step} trên ${total}`} isLabelHidden className="workspace-progress" />
+          </div>}
         </div>
 
         {onNext && (
@@ -73,7 +80,7 @@ export const BottomActionBar: React.FC<BottomActionBarProps> = ({
               rightIcon={<ArrowRight className="w-4 h-4" />}
               onClick={onNext}
               disabled={isNextDisabled}
-              disabledTooltip={nextTooltip ?? "Xác nhận báo giá trước khi thẩm định."}
+              disabledTooltip={nextTooltip ?? "Hoàn thành thông tin bắt buộc để tiếp tục."}
               isLoading={isNextLoading}
             >
               {label}

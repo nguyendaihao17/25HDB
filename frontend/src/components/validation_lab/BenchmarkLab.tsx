@@ -28,6 +28,7 @@ export function BenchmarkLab() {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
           setCases(parsed);
+          setFilter('all');
           setLoading(false);
           return;
         }
@@ -41,6 +42,7 @@ export function BenchmarkLab() {
       .then(data => {
         if (active) {
           setCases(data);
+          setFilter('all');
           try {
             localStorage.setItem(CACHE_KEY, JSON.stringify(data));
           } catch {}

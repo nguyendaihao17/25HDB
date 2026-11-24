@@ -42,11 +42,16 @@ export default {
       },
       boxShadow: {
         sm: '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
+        card: '0 1px 3px 0 rgba(0, 0, 0, 0.03), 0 4px 16px -2px rgba(0, 0, 0, 0.04)',
+        'card-hover': '0 2px 8px 0 rgba(0, 0, 0, 0.05), 0 8px 18px -4px rgba(0, 0, 0, 0.07)',
+        glow: '0 0 24px -4px rgb(var(--primary) / 0.28)',
+        modal: '0 20px 48px -12px rgba(0, 0, 0, 0.25)',
       },
       borderRadius: {
         card: '12px',
         control: '8px',
         button: '8px',
+        panel: '12px',
       },
     },
   },

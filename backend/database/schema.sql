@@ -117,3 +117,34 @@ CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_type);
 CREATE INDEX IF NOT EXISTS idx_confirmed_quote_hash ON confirmed_quotes(content_hash);
 CREATE INDEX IF NOT EXISTS idx_business_context_ws ON business_context(workspace_id);
+
+-- 7. BẢNG HỒ SƠ QUYẾT ĐỊNH (DECISION RECORDS)
+CREATE TABLE IF NOT EXISTS decision_records (
+    decision_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    quote_id TEXT NOT NULL,
+    order_date_day INTEGER NOT NULL,  -- relative day offset from quote acceptance
+    planned_payment_schedule_json TEXT NOT NULL DEFAULT '[]',
+    planned_inflows_json TEXT NOT NULL DEFAULT '[]',
+    morphos_result_snapshot_json TEXT,  -- snapshot of MORPHOS result at decision time
+    morphos_status TEXT,  -- CONDITIONAL | REJECTED | DATA_INCOMPLETE
+    notes TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 8. BẢNG SỰ KIỆN THỰC TẾ (ACTUAL EVENTS)
+CREATE TABLE IF NOT EXISTS actual_events (
+    event_id TEXT PRIMARY KEY,
+    decision_id TEXT NOT NULL REFERENCES decision_records(decision_id),
+    event_type TEXT NOT NULL CHECK(event_type IN ('payment','delivery','inflow','other')),
+    planned_day INTEGER,
+    actual_day INTEGER,
+    planned_amount_vnd INTEGER,
+    actual_amount_vnd INTEGER,
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_decision_records_ws ON decision_records(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_decision_records_quote ON decision_records(quote_id);
+CREATE INDEX IF NOT EXISTS idx_actual_events_decision ON actual_events(decision_id);

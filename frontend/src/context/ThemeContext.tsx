@@ -23,6 +23,27 @@ const ThemeContext = createContext<ThemeContextType>({
   toggleTheme: () => {},
 });
 
+// Helper per better-ui to suppress color transition smearing during theme switch
+function disableTransitionsDuringThemeChange(callback: () => void) {
+  const css = document.createElement('style');
+  css.appendChild(
+    document.createTextNode('*, *::before, *::after { transition: none !important; }')
+  );
+  document.head.appendChild(css);
+  
+  callback();
+  
+  // Force style flush
+  window.getComputedStyle(document.body).opacity;
+  
+  // Re-enable after next paint frame
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.head.removeChild(css);
+    });
+  });
+}
+
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('vietbiz_theme');
@@ -41,7 +62,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    disableTransitionsDuringThemeChange(() => {
+      setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    });
   };
 
   return (

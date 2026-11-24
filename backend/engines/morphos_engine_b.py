@@ -57,6 +57,7 @@ class MorphosInput:
     other_cost_vnd: Optional[int] = None
     all_required_fields_confirmed: bool = False
     unconfirmed_field_names: List[str] = field(default_factory=list)
+    manual_scenario: bool = False
     spot_total_price_vnd: Optional[int] = None
     spot_payment_day: int = 0
     short_term_loan_rate_annual: float = 0.15
@@ -83,6 +84,10 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
     missing_fields: List[str] = []
     violations: List[str] = []
     conditional_notes: List[str] = []
+    if plan.manual_scenario:
+        conditional_notes.append(
+            "Kịch bản tự nhập chưa được đối chiếu với báo giá hoặc chứng từ gốc của nhà cung cấp."
+        )
 
     if not plan.sku or not str(plan.sku).strip():
         missing_fields.append("sku (Mã sản phẩm)")
@@ -116,7 +121,7 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
             "product_name": plan.product_name,
             "missing_fields": missing_fields,
             "violations": [],
-            "conditional_notes": [
+            "conditional_notes": conditional_notes + [
                 "Hệ thống yêu cầu bổ sung hoặc xác nhận đầy đủ các trường bắt buộc trước khi tính toán kết luận."
             ],
             "merchandise_subtotal_vnd": None,
@@ -219,12 +224,13 @@ def evaluate_morphos_plan(plan: MorphosInput) -> Dict[str, Any]:
         effective_day = int(day) + int(plan.inflow_delay_days)
         effective_amt = int(round(int(amt) * float(plan.inflow_realization_rate)))
         events_by_day.setdefault(effective_day, {"outflows": [], "inflows": []})
+        display_lbl = f"{lbl} (chưa chắc)" if uncertain else lbl
         events_by_day[effective_day]["inflows"].append(
             CashEvent(
                 day=effective_day,
                 event_type="inflow",
                 amount_vnd=effective_amt,
-                label=f"{lbl} (Tỷ lệ thu: {plan.inflow_realization_rate*100:.0f}%, trễ: {plan.inflow_delay_days} ngày)",
+                label=f"{display_lbl} (Tỷ lệ thu: {plan.inflow_realization_rate*100:.0f}%, trễ: {plan.inflow_delay_days} ngày)",
                 is_uncertain=uncertain,
             )
         )

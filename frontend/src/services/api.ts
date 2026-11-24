@@ -10,6 +10,9 @@ import {
   MorphosEvaluationResponse,
   MorphosBenchmarkCase,
   CounterfactualResult,
+  InflowSensitivityResponse,
+  NextStepResponse,
+  NextStepRunResponse,
   NegotiationMessagesResponse,
   StressMatrixResponse,
   OrderOptionsResponse,
@@ -21,6 +24,32 @@ import {
   SourcingOptimizationResponse,
   ChatMessage,
   ChatResponse,
+  DecisionRecord,
+  DecisionRecordCreate,
+  ActualEvent,
+  ActualEventCreate,
+  VarianceSummaryResponse,
+  SettlementInflow,
+  SettlementParseResponse,
+  CurrencyConvertRequest,
+  CurrencyConvertResponse,
+  RunwayComputeRequest,
+  RunwayResult,
+  ShockMatrixResponse,
+  SurvivalLeversResponse,
+  CccComputeRequest,
+  CccMetrics,
+  ReminderItem,
+  RemindersResponse,
+  SkuMarginInput,
+  TrueMarginResponse,
+  CfoInsightsRequest,
+  CfoInsightsResponse,
+  AgentToolCall,
+  AgentToolResult,
+  RoleplayPersona,
+  RoleplayTurnRequest,
+  RoleplayTurnResponse,
 } from '../types';
 
 const API_BASE = '/api';
@@ -221,6 +250,36 @@ export const api = {
     return res.json();
   },
 
+  async getInflowSensitivity(plan: any): Promise<InflowSensitivityResponse> {
+    const res = await apiFetch(`${API_BASE}/morphos/inflow-sensitivity`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Không thể phân tích độ nhạy khoản thu'));
+    return res.json();
+  },
+
+  async getNextStep(plan: any): Promise<NextStepResponse> {
+    const res = await apiFetch(`${API_BASE}/morphos/next-step`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(plan),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Không thể tạo đề xuất bước tiếp theo'));
+    return res.json();
+  },
+
+  async runNextStep(plan: any, candidateId: string): Promise<NextStepRunResponse> {
+    const res = await apiFetch(`${API_BASE}/morphos/next-step/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ plan, candidate_id: candidateId }),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Không thể chạy kịch bản đề xuất'));
+    return res.json();
+  },
+
   async getNegotiationMessages(plan: any): Promise<NegotiationMessagesResponse> {
     const res = await apiFetch(`${API_BASE}/morphos/negotiation-messages`, {
       method: 'POST',
@@ -375,6 +434,195 @@ export const api = {
       const msg = await getErrorMessage(res, 'Lỗi chấm điểm ngách thị trường');
       throw new Error(msg);
     }
+    return res.json();
+  },
+
+  // 12. Theo dõi thực tế & Hồ sơ quyết định (WF-6)
+  async createDecision(data: DecisionRecordCreate): Promise<DecisionRecord> {
+    const res = await apiFetch(`${API_BASE}/decisions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi tạo hồ sơ quyết định');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async listDecisions(limit: number = 20): Promise<DecisionRecord[]> {
+    const res = await apiFetch(`${API_BASE}/decisions?limit=${limit}`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lấy danh sách hồ sơ quyết định');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async getDecision(decisionId: string): Promise<DecisionRecord> {
+    const res = await apiFetch(`${API_BASE}/decisions/${encodeURIComponent(decisionId)}`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lấy chi tiết hồ sơ quyết định');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async addActualEvent(decisionId: string, data: ActualEventCreate): Promise<ActualEvent> {
+    const res = await apiFetch(`${API_BASE}/decisions/${encodeURIComponent(decisionId)}/actuals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi ghi nhận sự kiện thực tế');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async listActualEvents(decisionId: string): Promise<ActualEvent[]> {
+    const res = await apiFetch(`${API_BASE}/decisions/${encodeURIComponent(decisionId)}/actuals`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi lấy danh sách sự kiện thực tế');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async getVarianceSummary(decisionId: string): Promise<VarianceSummaryResponse> {
+    const res = await apiFetch(`${API_BASE}/decisions/${encodeURIComponent(decisionId)}/variance`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Lỗi phân tích sai lệch thực tế');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  // 13. Radar Sinh tồn & Dòng tiền Startup (WF-7)
+  async uploadSettlement(file: File, cnyRate = 0): Promise<SettlementParseResponse> {
+    const form = new FormData();
+    form.append('file', file);
+    if (cnyRate > 0) form.append('cny_rate', String(cnyRate));
+    const res = await apiFetch(`${API_BASE}/settlement/upload`, {
+      method: 'POST',
+      body: form,
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi xử lý file đối soát'));
+    return res.json();
+  },
+
+  async importSettlementToInflows(inflows: SettlementInflow[]): Promise<{ merged_count: number; total_inflows: number }> {
+    const res = await apiFetch(`${API_BASE}/settlement/import-to-inflows`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inflows }),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi nạp khoản thu vào dòng tiền'));
+    return res.json();
+  },
+
+  async convertCurrency(req: CurrencyConvertRequest): Promise<CurrencyConvertResponse> {
+    const res = await apiFetch(`${API_BASE}/currency/convert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi quy đổi ngoại tệ'));
+    return res.json();
+  },
+
+  async computeRunway(req: RunwayComputeRequest): Promise<RunwayResult> {
+    const res = await apiFetch(`${API_BASE}/runway/compute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi tính toán Runway sinh tồn'));
+    return res.json();
+  },
+
+  async runShockMatrix(req: RunwayComputeRequest): Promise<ShockMatrixResponse> {
+    const res = await apiFetch(`${API_BASE}/runway/shock-matrix`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi chạy ma trận cú sốc'));
+    return res.json();
+  },
+
+  async evaluateSurvivalLevers(req: RunwayComputeRequest): Promise<SurvivalLeversResponse> {
+    const res = await apiFetch(`${API_BASE}/survival/levers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi đánh giá đòn bẩy sinh tồn'));
+    return res.json();
+  },
+
+  async computeCcc(req: CccComputeRequest): Promise<CccMetrics> {
+    const res = await apiFetch(`${API_BASE}/survival/ccc`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi tính chu kỳ tiền mặt (CCC)'));
+    return res.json();
+  },
+
+  async getReminders(): Promise<RemindersResponse> {
+    const res = await apiFetch(`${API_BASE}/survival/reminders`);
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi lấy lịch nhắc hạn'));
+    return res.json();
+  },
+
+  async computeTrueMargin(items: SkuMarginInput[] = []): Promise<TrueMarginResponse> {
+    const res = await apiFetch(`${API_BASE}/survival/true-margin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(items),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi tính biên lợi nhuận thực tế'));
+    return res.json();
+  },
+
+  // 14. Proactive CFO & Negotiation Roleplay (WF-8)
+  async getCfoInsights(req: CfoInsightsRequest): Promise<CfoInsightsResponse> {
+    const res = await apiFetch(`${API_BASE}/cfo/insights`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi lấy phân tích CFO'));
+    return res.json();
+  },
+
+  async executeCopilotTool(toolName: string, args: Record<string, any> = {}): Promise<AgentToolResult> {
+    const res = await apiFetch(`${API_BASE}/copilot/execute-tool`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool_name: toolName, arguments: args }),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi thực thi công cụ Copilot'));
+    return res.json();
+  },
+
+  async getRoleplayPersonas(): Promise<RoleplayPersona[]> {
+    const res = await apiFetch(`${API_BASE}/negotiation/roleplay/personas`);
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi lấy danh sách đối tác đàm phán'));
+    return res.json();
+  },
+
+  async sendRoleplayTurn(req: RoleplayTurnRequest): Promise<RoleplayTurnResponse> {
+    const res = await apiFetch(`${API_BASE}/negotiation/roleplay/turn`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    if (!res.ok) throw new Error(await getErrorMessage(res, 'Lỗi phản hồi đàm phán'));
     return res.json();
   },
 };

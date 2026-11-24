@@ -28,6 +28,17 @@ const numbers = [
   ['working_capital_vnd', 'Vốn lưu động (VND)', 0],
 ] as const;
 
+const evidenceFieldLabels: Record<string, string> = {
+  industry_growth_positive: 'Tăng trưởng ngành',
+  search_trend_non_declining: 'Xu hướng tìm kiếm',
+  competitor_count: 'Số đối thủ',
+  has_supply_source: 'Nguồn cung',
+  has_sales_channel: 'Kênh bán',
+  moq: 'MOQ',
+  unit_price_vnd: 'Đơn giá',
+  working_capital_vnd: 'Vốn lưu động',
+};
+
 const PRESETS = [
   { label: 'Bao bì carton', query: 'Hộp bao bì carton đóng gói TMĐT' },
   { label: 'Thời trang basic', query: 'Áo phông basic cotton local brand' },
@@ -46,6 +57,8 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
   const [busy, setBusy] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [suggestionNote, setSuggestionNote] = useState('');
+  const [suggestionMode, setSuggestionMode] = useState<'gemini_rag' | 'seed_fallback' | null>(null);
+  const [suggestionEvidence, setSuggestionEvidence] = useState<Record<string, string[]> | null>(null);
   const [error, setError] = useState('');
 
   const [formData, setFormData] = useState({
@@ -74,11 +87,19 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
 
   const handleFieldChange = (key: string, value: string) => {
     setFormData(prev => ({ ...prev, [key]: value }));
+    setSuggestionEvidence(prev => {
+      if (!prev || !(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const handleAiSuggest = async (queryText?: string) => {
     setSuggesting(true);
     setError('');
+    setSuggestionMode(null);
+    setSuggestionEvidence(null);
     try {
       const q = queryText || formData.name || 'Hộp bao bì carton đóng gói';
       const res = await api.suggestNicheCandidate(q);
@@ -99,6 +120,8 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
         source: c.evidence_sources?.join('; ') || '',
       });
       setSuggestionNote(res.reasoning);
+      setSuggestionMode(res.suggestion_mode);
+      setSuggestionEvidence(res.evidence_by_field || {});
     } catch (err: any) {
       setError(err.message || 'Không thể lấy gợi ý AI từ Data Hub.');
     } finally {
@@ -175,8 +198,29 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
         </div>
 
         {suggestionNote && (
-          <div className="rounded-control bg-primary/5 p-2.5 text-xs text-primary border border-primary/20">
-            <strong>Gợi ý từ Data Hub:</strong> {suggestionNote}
+          <div className={`rounded-control border p-2.5 text-xs ${suggestionMode === 'gemini_rag' ? 'border-primary/20 bg-primary/5 text-primary' : 'border-warning/30 bg-warning/5 text-fg'}`}>
+            <strong>{suggestionMode === 'gemini_rag' ? 'Gemini phân tích từ Data Hub:' : 'Gợi ý mẫu ngoại tuyến:'}</strong> {suggestionNote}
+            {suggestionMode === 'seed_fallback' && <p className="mt-1">Các giá trị điền sẵn là dữ liệu mẫu/giả định, không phải kết quả do mô hình AI tạo hoặc số liệu đã xác minh.</p>}
+          </div>
+        )}
+        {suggestionEvidence && (
+          <div className="rounded-control border border-border bg-surface-2 p-3" aria-live="polite">
+            <h3 className="text-sm font-semibold">{suggestionMode === 'gemini_rag' ? 'Nguồn AI gợi ý theo từng dữ kiện' : 'Nguồn theo từng dữ kiện'}</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              {suggestionMode === 'gemini_rag'
+                ? 'Mã nguồn đã được đối chiếu với tài liệu truy xuất; bạn vẫn cần mở và kiểm tra nội dung gốc để xác nhận mã đó hỗ trợ đúng dữ kiện.'
+                : 'Chế độ mẫu ngoại tuyến không tạo trích dẫn riêng cho từng dữ kiện. Hãy tự bổ sung căn cứ và xác minh các giá trị trước khi chấm điểm.'}
+            </p>
+            <dl className="mt-2 grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+              {Object.entries(evidenceFieldLabels).map(([key, label]) => (
+                <div key={key} className="flex min-w-0 justify-between gap-3 border-t border-border/70 pt-1.5">
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="break-words text-right font-medium">
+                    {suggestionEvidence[key]?.length ? suggestionEvidence[key].join(', ') : 'Chưa có nguồn gắn trực tiếp'}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
         )}
 

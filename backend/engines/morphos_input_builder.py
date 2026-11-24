@@ -49,8 +49,12 @@ def build_morphos_input(
     raw_saved: Dict[str, Any] = {}
 
     quote_id = req_dict.get("quote_id")
+    manual_scenario = bool(req_dict.get("manual_scenario")) and not (quote_id and str(quote_id).strip())
     if not quote_id or not str(quote_id).strip():
-        unconfirmed.append("quote_id (Yêu cầu mã báo giá đã xác nhận qua /api/quotes/confirm)")
+        if manual_scenario:
+            all_confirmed = True
+        else:
+            unconfirmed.append("quote_id (Yêu cầu mã báo giá đã xác nhận qua /api/quotes/confirm)")
     else:
         snapshot_row = db.get_confirmed_quote(str(quote_id).strip(), req_ws)
         if not snapshot_row:
@@ -171,21 +175,21 @@ def build_morphos_input(
         ship_val = saved.get("shipping_fee_vnd")
     if ship_val is None:
         ship_val = req_dict.get("shipping_fee_vnd")
-    shipping_fee = int(ship_val or 0)
+    shipping_fee = None if manual_scenario and ship_val is None else int(ship_val or 0)
 
     tax_val = raw_saved.get("tax_vnd")
     if tax_val is None:
         tax_val = saved.get("tax_vnd")
     if tax_val is None:
         tax_val = req_dict.get("tax_vnd")
-    tax_vnd = int(tax_val or 0)
+    tax_vnd = None if manual_scenario and tax_val is None else int(tax_val or 0)
 
     other_val = raw_saved.get("other_cost_vnd")
     if other_val is None:
         other_val = saved.get("other_cost_vnd")
     if other_val is None:
         other_val = req_dict.get("other_cost_vnd")
-    other_cost = int(other_val or 0)
+    other_cost = None if manual_scenario and other_val is None else int(other_val or 0)
     spot_price = req_dict.get("spot_total_price_vnd") if req_dict.get("spot_total_price_vnd") is not None else (raw_saved.get("spot_total_price_vnd") or saved.get("spot_total_price_vnd"))
 
     return MorphosInput(
@@ -209,6 +213,7 @@ def build_morphos_input(
         other_cost_vnd=other_cost,
         all_required_fields_confirmed=all_confirmed,
         unconfirmed_field_names=unconfirmed,
+        manual_scenario=manual_scenario,
         spot_total_price_vnd=spot_price,
         spot_payment_day=int(req_dict.get("spot_payment_day", 0)),
         short_term_loan_rate_annual=loan_rate,

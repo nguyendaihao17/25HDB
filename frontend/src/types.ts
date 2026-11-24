@@ -130,8 +130,10 @@ export interface NicheSuggestionResponse {
   candidate: NicheCandidateInput;
   reasoning: string;
   data_label: string;
+  suggestion_mode: 'gemini_rag' | 'seed_fallback';
   grounded_chunks_used: string[];
   available_seed_candidates: string[];
+  evidence_by_field: Record<string, string[]>;
 }
 
 export interface PaymentScheduleItem {
@@ -213,6 +215,69 @@ export interface CounterfactualResult {
   notes: string[];
 }
 
+export interface InflowSensitivityItem {
+  inflow_index: number;
+  label: string;
+  planned_day: number;
+  amount_vnd: number;
+  max_safe_delay_days: number;
+  first_failing_delay_days?: number | null;
+  first_failure_day?: number | null;
+  shortfall_vnd?: number | null;
+  limit_reached: boolean;
+}
+
+export interface InflowSensitivityResponse {
+  can_analyze: boolean;
+  baseline_cash_safe: boolean;
+  max_delay_days_scanned: number;
+  items: InflowSensitivityItem[];
+  message?: string | null;
+}
+
+export interface ScenarioFingerprint {
+  status: string;
+  ending_cash_vnd?: number | null;
+  deficit_days: number[];
+  shortfalls_vnd: number[];
+}
+
+export interface NextStepScenario {
+  candidate_id: string;
+  title: string;
+  action_kind: 'DELAY_INFLOW' | 'MOVE_SECOND_PAYMENT';
+  from_day?: number | null;
+  to_day: number;
+  effect_summary: string;
+  scenario_plan: MorphosPlan;
+  fingerprint: ScenarioFingerprint;
+}
+
+export interface NextStepProposal {
+  candidate_id: string;
+  title: string;
+  reason_code: 'TEST_DELAY' | 'COMPARE_PAYMENT_TERMS';
+  reason_text: string;
+  source: 'GEMINI' | 'MORPHOS_RULES';
+}
+
+export interface NextStepResponse {
+  status: 'READY' | 'BLOCKED' | 'NO_CANDIDATE';
+  source: 'GEMINI' | 'MORPHOS_RULES' | 'NONE';
+  guard_status: 'PASS' | 'BLOCKED';
+  message?: string | null;
+  proposal?: NextStepProposal | null;
+  candidates: NextStepScenario[];
+}
+
+export interface NextStepRunResponse {
+  guard_status: 'PASS' | 'BLOCKED';
+  message: string;
+  candidate_id: string;
+  scenario_plan?: MorphosPlan | null;
+  evaluation?: MorphosEvaluationResponse | null;
+}
+
 export interface NegotiationTacticVerification {
   status_after: string;
   min_balance_after_vnd: number;
@@ -223,6 +288,7 @@ export interface NegotiationStrategyItem {
   title: string;
   target_metric: string;
   message_body: string;
+  draft_source: 'template' | 'gemini';
   params: Record<string, any>;
   verification: NegotiationTacticVerification;
   feasible: boolean;
@@ -462,6 +528,15 @@ export interface MorphosPlan extends ConfirmedQuote {
   expected_inflows: ExpectedInflowItem[];
   spot_total_price_vnd?: number;
   short_term_loan_rate_annual?: number;
+  all_required_fields_confirmed?: boolean;
+  unconfirmed_field_names?: string[];
+  manual_scenario?: boolean;
+}
+
+export interface MorphosSessionRun {
+  plan: MorphosPlan;
+  result: MorphosEvaluationResponse;
+  completed_at: number;
 }
 
 export interface MorphosBenchmarkCase {
@@ -474,4 +549,302 @@ export interface MorphosBenchmarkCase {
   actual_ending_cash_vnd?: number | null;
   actual_deficit_count?: number;
   passed?: boolean;
+}
+
+// ============================================================================
+// WORKFLOW 6: THEO DÕI THỰC TẾ & HỒ SƠ QUYẾT ĐỊNH (DECISION RECORDS & ACTUALS)
+// ============================================================================
+
+export type ActualEventType = 'payment' | 'delivery' | 'inflow' | 'other';
+
+export interface DecisionRecordCreate {
+  quote_id: string;
+  order_date_day?: number;
+  planned_payment_schedule?: PaymentScheduleItem[] | any[];
+  planned_inflows?: ExpectedInflowItem[] | any[];
+  morphos_result_snapshot?: Record<string, any>;
+  morphos_status?: string;
+  notes?: string;
+}
+
+export interface DecisionRecord {
+  decision_id: string;
+  workspace_id?: string;
+  quote_id: string;
+  order_date_day: number;
+  planned_payment_schedule: PaymentScheduleItem[] | any[];
+  planned_inflows: ExpectedInflowItem[] | any[];
+  morphos_result_snapshot?: Record<string, any>;
+  morphos_status?: string;
+  notes?: string;
+  created_at?: string;
+}
+
+export type DecisionRecordResponse = DecisionRecord;
+
+export interface ActualEventCreate {
+  event_type: ActualEventType;
+  planned_day?: number;
+  actual_day?: number;
+  planned_amount_vnd?: number;
+  actual_amount_vnd?: number;
+  description?: string;
+}
+
+export interface ActualEvent {
+  event_id: string;
+  decision_id: string;
+  event_type: ActualEventType;
+  planned_day?: number;
+  actual_day?: number;
+  planned_amount_vnd?: number;
+  actual_amount_vnd?: number;
+  variance_days?: number;
+  variance_amount_vnd?: number;
+  description?: string;
+  created_at?: string;
+}
+
+export type ActualEventResponse = ActualEvent;
+
+export interface VarianceSummaryResponse {
+  decision_id: string;
+  events: ActualEvent[];
+  total_planned_amount_vnd: number;
+  total_actual_amount_vnd: number;
+  total_variance_amount_vnd: number;
+  total_events_count: number;
+  ai_summary_note: string;
+}
+
+// ============================================================================
+// WORKFLOW 7: RADAR SINH TỒN & DÒNG TIỀN DOANH NGHIỆP (SURVIVAL CASHFLOW)
+// ============================================================================
+
+export interface SettlementInflow {
+  day: number;
+  amount_vnd: number;
+  label: string;
+  platform: 'shopee' | 'tiktok' | 'other' | string;
+  source_row: number;
+}
+
+export interface SettlementParseResponse {
+  platform: string;
+  total_rows: number;
+  parsed_inflows: SettlementInflow[];
+  rejected_rows: string[];
+  total_expected_vnd: number;
+  earliest_day: number;
+  latest_day: number;
+}
+
+export interface CurrencyConvertRequest {
+  amount_foreign: number;
+  currency: string;
+  rate_vnd_per_unit: number;
+  transfer_fee_vnd?: number;
+}
+
+export interface CurrencyConvertResponse {
+  amount_vnd: number;
+  breakdown: string;
+}
+
+export interface MonthlyRunwaySnapshot {
+  month: number;
+  closing_balance_vnd: number;
+  cumulative_outflows_vnd: number;
+  cumulative_inflows_vnd: number;
+}
+
+export interface RunwayComputeRequest {
+  initial_cash_vnd: number;
+  min_reserve_vnd: number;
+  fixed_costs?: { day: number; amount_vnd: number; label: string; recurs_monthly?: boolean }[];
+  purchase_outflows?: { day: number; amount_vnd: number; label: string }[];
+  settlement_inflows?: { day: number; amount_vnd: number; label: string }[];
+  simulation_days?: number;
+}
+
+export interface RunwayResult {
+  zero_cash_day: number | null;
+  runway_days: number;
+  runway_months: number;
+  burn_rate_per_day_vnd: number;
+  min_balance_vnd: number;
+  min_balance_day: number;
+  monthly_snapshots: MonthlyRunwaySnapshot[];
+  survived_full_period: boolean;
+}
+
+export interface ShockResult {
+  shock_type: string;
+  shock_magnitude: number;
+  base_runway_days: number;
+  shocked_runway_days: number;
+  days_shifted: number;
+  severity_label: 'CRITICAL' | 'SEVERE' | 'MODERATE' | 'MILD';
+}
+
+export interface ShockMatrixResponse {
+  base_runway_days: number;
+  shocks: ShockResult[];
+}
+
+export interface SurvivalLever {
+  lever_id: string;
+  action_title: string;
+  category: string;
+  delta_days_survived: number;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  cash_freed_vnd: number;
+  action_steps: string[];
+  trade_off: string;
+}
+
+export interface SurvivalLeversResponse {
+  base_runway_days: number;
+  levers: SurvivalLever[];
+  ai_strategic_brief: string;
+  disclaimer: string;
+}
+
+export interface CccComputeRequest {
+  dio_days: number;
+  dso_days: number;
+  dpo_days: number;
+}
+
+export interface CccMetrics {
+  dio_days: number;
+  dso_days: number;
+  dpo_days: number;
+  ccc_days: number;
+  interpretation: string;
+  recommendation: string;
+}
+
+export interface ReminderItem {
+  reminder_id: string;
+  due_day: number;
+  title: string;
+  category: 'SUPPLIER_PAYMENT' | 'TAX' | 'SETTLEMENT' | 'FIXED_COST' | string;
+  amount_vnd: number;
+  is_urgent: boolean;
+}
+
+export interface RemindersResponse {
+  reminders: ReminderItem[];
+  total_upcoming_due_vnd: number;
+}
+
+export interface SkuMarginInput {
+  sku: string;
+  product_name: string;
+  selling_price_vnd: number;
+  cogs_vnd: number;
+  platform_fee_pct?: number;
+  shipping_subsidy_vnd?: number;
+  return_rate_pct?: number;
+  packaging_vnd?: number;
+  ad_spend_per_order_vnd?: number;
+}
+
+export interface SkuMarginResult {
+  sku: string;
+  product_name: string;
+  selling_price_vnd: number;
+  net_revenue_vnd: number;
+  total_variable_costs_vnd: number;
+  gross_margin_vnd: number;
+  gross_margin_pct: number;
+  net_contribution_margin_vnd: number;
+  net_contribution_margin_pct: number;
+  break_even_units: number;
+  is_profitable: boolean;
+  status_label: 'EXCELLENT' | 'HEALTHY' | 'RISKY' | 'LOSS_MAKING';
+  improvement_levers: string[];
+}
+
+export interface TrueMarginResponse {
+  sku_results: SkuMarginResult[];
+  portfolio_avg_margin_pct: number;
+}
+
+// ============================================================================
+// WORKFLOW 8: PROACTIVE CFO INSIGHTS, AGENTIC TOOLS & NEGOTIATION ROLEPLAY
+// ============================================================================
+
+export interface CfoInsightItem {
+  insight_id: string;
+  severity: 'CRITICAL' | 'WARNING' | 'OPPORTUNITY' | 'INFO';
+  title: string;
+  summary: string;
+  detail: string;
+  action_label: string;
+  action_prompt: string;
+}
+
+export interface CfoInsightsRequest {
+  quote_id?: string;
+  sku?: string;
+  initial_cash_vnd?: number;
+  min_reserve_vnd?: number;
+  morphos_status?: string;
+  negative_milestones?: any[];
+  ending_cash_balance_vnd?: number;
+  implicit_capital_cost_vnd?: number;
+  trade_credit_implied_annual_rate_pct?: number;
+}
+
+export interface CfoInsightsResponse {
+  headline: string;
+  overall_health_score: number;
+  insights: CfoInsightItem[];
+}
+
+export interface AgentToolCall {
+  tool_name: string;
+  arguments?: Record<string, any>;
+}
+
+export interface AgentToolResult {
+  tool_name: string;
+  success: boolean;
+  data: Record<string, any>;
+  summary_for_user: string;
+  ui_card_type?: 'shock_result' | 'runway_result' | 'lever_card' | 'margin_card' | null;
+}
+
+export interface RoleplayPersona {
+  persona_id: string;
+  name: string;
+  company_title: string;
+  avatar_style: string;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  personality_prompt: string;
+}
+
+export interface RoleplayCritique {
+  tactical_score: number;
+  leverage_detected: string[];
+  vulnerabilities: string[];
+  coaching_tip: string;
+  suggested_counter_offer: string;
+}
+
+export interface RoleplayTurnRequest {
+  persona_id: string;
+  quote_id?: string;
+  user_offer: string;
+  target_terms?: Record<string, any>;
+  conversation_history?: { role: 'user' | 'supplier'; content: string }[];
+}
+
+export interface RoleplayTurnResponse {
+  supplier_reply: string;
+  concession_offered?: string | null;
+  deal_accepted: boolean;
+  critique: RoleplayCritique;
 }

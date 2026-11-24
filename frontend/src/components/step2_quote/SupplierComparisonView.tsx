@@ -195,7 +195,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
               </div>
             ))}
           </dl>}
-          <div className="focus-ring overflow-x-auto rounded-card border border-border" tabIndex={0} role="region" aria-label="Bảng so sánh báo giá">
+          <div className="focus-ring overflow-x-auto overscroll-x-contain rounded-card border border-border [scrollbar-width:thin]" tabIndex={0} role="region" aria-label="Bảng so sánh báo giá">
             <table className="finance-table min-w-[780px] text-left">
               <thead>
                 <tr>
@@ -293,6 +293,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
               </tbody>
             </table>
           </div>
+          <p className="text-caption text-muted lg:hidden">Vuốt ngang bảng để xem các cột còn lại.</p>
 
           <figure className="finance-chart min-w-0 rounded-card border border-border bg-surface-2 p-3 sm:p-4">
             <figcaption className="flex items-center gap-2 text-sm font-semibold">

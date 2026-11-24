@@ -31,8 +31,15 @@ export function KpiCard({ label, value, unit, caption, icon, isNegative = false,
   }, [value, reducedMotion]);
 
   return (
-    <Card className={'flex flex-col justify-between gap-3 ' + className}>
-      <div className="flex items-center gap-2 text-caption text-muted">{icon}<span>{label}</span></div>
+    <Card hoverEffect className={'flex flex-col justify-between gap-3 transition-all duration-200 ' + className}>
+      <div className="flex items-center gap-2.5 text-caption font-medium text-muted">
+        {icon && (
+          <span className="grid size-7 shrink-0 place-items-center rounded-control bg-primary/10 text-primary">
+            {icon}
+          </span>
+        )}
+        <span>{label}</span>
+      </div>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2" aria-label={formatNumber(value) + (unit && value != null ? ' ' + unit : '')}>
         <span aria-hidden="true" className={'workspace-kpi-value min-w-0 break-words [overflow-wrap:anywhere] font-display leading-tight font-bold tabular-nums ' + (isNegative ? 'text-danger' : 'text-fg')}>
           {formatNumber(!reducedMotion && frame && frame.target === value ? frame.value : value)}

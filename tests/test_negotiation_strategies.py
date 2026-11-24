@@ -125,6 +125,28 @@ class TestNegotiationStrategies(unittest.TestCase):
         self.assertNotIn("999999999", t1.message_body)
         self.assertIn("Đợt 2 từ Ngày 14 sang Ngày 18", t1.message_body)
 
+    def test_cash_gap_is_from_morphos_and_numbers_are_masked_from_gemini(self):
+        mock_gateway = MagicMock()
+        mock_gateway.client = True
+        mock_gateway.api_key = "test-key"
+        received_prompts = []
+
+        def return_masked_prompt(*, prompt, **_kwargs):
+            received_prompts.append(prompt)
+            return prompt
+
+        mock_gateway.generate_text.side_effect = return_masked_prompt
+        resp = generate_negotiation_strategies(self.plan, gateway=mock_gateway)
+        cashflow_first = next(s for s in resp.strategies if s.strategy_id == "CASHFLOW_FIRST")
+
+        self.assertIn("Ngày 14", cashflow_first.message_body)
+        self.assertIn("-25,000,000 VND", cashflow_first.message_body)
+        self.assertIn("30,000,000 VND", cashflow_first.message_body)
+        self.assertEqual(cashflow_first.draft_source, "gemini")
+        self.assertTrue(received_prompts)
+        self.assertTrue(all("30,000,000" not in prompt and "-25,000,000" not in prompt for prompt in received_prompts))
+        self.assertTrue(all("<<FACT_" in prompt for prompt in received_prompts))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

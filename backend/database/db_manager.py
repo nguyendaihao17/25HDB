@@ -152,6 +152,35 @@ class DBManager:
             BEGIN
                 SELECT RAISE(ABORT, 'Audit log is append-only: DELETE is strictly prohibited');
             END;
+
+            CREATE TABLE IF NOT EXISTS decision_records (
+                decision_id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL DEFAULT 'default',
+                quote_id TEXT NOT NULL,
+                order_date_day INTEGER NOT NULL,
+                planned_payment_schedule_json TEXT NOT NULL DEFAULT '[]',
+                planned_inflows_json TEXT NOT NULL DEFAULT '[]',
+                morphos_result_snapshot_json TEXT,
+                morphos_status TEXT,
+                notes TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS actual_events (
+                event_id TEXT PRIMARY KEY,
+                decision_id TEXT NOT NULL REFERENCES decision_records(decision_id),
+                event_type TEXT NOT NULL CHECK(event_type IN ('payment','delivery','inflow','other')),
+                planned_day INTEGER,
+                actual_day INTEGER,
+                planned_amount_vnd INTEGER,
+                actual_amount_vnd INTEGER,
+                description TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_decision_records_ws ON decision_records(workspace_id);
+            CREATE INDEX IF NOT EXISTS idx_decision_records_quote ON decision_records(quote_id);
+            CREATE INDEX IF NOT EXISTS idx_actual_events_decision ON actual_events(decision_id);
         """)
         conn.commit()
 
@@ -483,9 +512,233 @@ class DBManager:
             raise RuntimeError("Lỗi khi lưu bối cảnh doanh nghiệp vào CSDL.")
         return updated
 
+    # ------------------------------------------------------------------------
+    # 7 & 8. HỒ SƠ QUYẾT ĐỊNH (DECISION RECORDS) & SỰ KIỆN THỰC TẾ (ACTUAL EVENTS)
+    # ------------------------------------------------------------------------
+
+    def create_decision_record(
+        self,
+        workspace_id: str = "default",
+        quote_id: str = "",
+        order_date_day: int = 0,
+        planned_payment_schedule: Any = None,
+        planned_inflows: Any = None,
+        morphos_result_snapshot: Any = None,
+        morphos_status: Optional[str] = None,
+        notes: Optional[str] = None,
+        decision_id: Optional[str] = None,
+    ) -> str:
+        """Tạo mới hồ sơ quyết định đặt hàng (Decision Record)."""
+        did = decision_id or f"DEC-{uuid.uuid4().hex[:12].upper()}"
+
+        if isinstance(planned_payment_schedule, (list, dict)):
+            sched_json = json.dumps(planned_payment_schedule, ensure_ascii=False)
+        elif isinstance(planned_payment_schedule, str):
+            sched_json = planned_payment_schedule
+        else:
+            sched_json = "[]"
+
+        if isinstance(planned_inflows, (list, dict)):
+            inflows_json = json.dumps(planned_inflows, ensure_ascii=False)
+        elif isinstance(planned_inflows, str):
+            inflows_json = planned_inflows
+        else:
+            inflows_json = "[]"
+
+        if isinstance(morphos_result_snapshot, (list, dict)):
+            snapshot_json = json.dumps(morphos_result_snapshot, ensure_ascii=False)
+        elif isinstance(morphos_result_snapshot, str):
+            snapshot_json = morphos_result_snapshot
+        else:
+            snapshot_json = None
+
+        sql = """
+            INSERT INTO decision_records (
+                decision_id, workspace_id, quote_id, order_date_day,
+                planned_payment_schedule_json, planned_inflows_json,
+                morphos_result_snapshot_json, morphos_status, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        conn = self._get_connection()
+        try:
+            conn.execute(sql, (
+                did, workspace_id, quote_id, int(order_date_day),
+                sched_json, inflows_json, snapshot_json, morphos_status, notes
+            ))
+            conn.commit()
+            return did
+        finally:
+            conn.close()
+
+    def list_decision_records(self, workspace_id: str = "default", limit: int = 20) -> List[Dict[str, Any]]:
+        """Lấy danh sách các hồ sơ quyết định theo workspace_id."""
+        sql = """
+            SELECT decision_id, workspace_id, quote_id, order_date_day,
+                   planned_payment_schedule_json, planned_inflows_json,
+                   morphos_result_snapshot_json, morphos_status, notes, created_at
+            FROM decision_records
+            WHERE workspace_id = ?
+            ORDER BY created_at DESC
+            LIMIT ?
+        """
+        rows = self.execute(sql, (workspace_id, limit))
+        results = []
+        for r in rows:
+            item = dict(r)
+            try:
+                item["planned_payment_schedule"] = json.loads(item.get("planned_payment_schedule_json") or "[]")
+            except Exception:
+                item["planned_payment_schedule"] = []
+            try:
+                item["planned_inflows"] = json.loads(item.get("planned_inflows_json") or "[]")
+            except Exception:
+                item["planned_inflows"] = []
+            if item.get("morphos_result_snapshot_json"):
+                try:
+                    item["morphos_result_snapshot"] = json.loads(item["morphos_result_snapshot_json"])
+                except Exception:
+                    item["morphos_result_snapshot"] = None
+            else:
+                item["morphos_result_snapshot"] = None
+            results.append(item)
+        return results
+
+    def get_decision_record(self, decision_id: str, workspace_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Lấy chi tiết một hồ sơ quyết định theo decision_id (và workspace_id nếu có)."""
+        if workspace_id:
+            sql = """
+                SELECT decision_id, workspace_id, quote_id, order_date_day,
+                       planned_payment_schedule_json, planned_inflows_json,
+                       morphos_result_snapshot_json, morphos_status, notes, created_at
+                FROM decision_records
+                WHERE decision_id = ? AND workspace_id = ?
+            """
+            rows = self.execute(sql, (decision_id, workspace_id))
+        else:
+            sql = """
+                SELECT decision_id, workspace_id, quote_id, order_date_day,
+                       planned_payment_schedule_json, planned_inflows_json,
+                       morphos_result_snapshot_json, morphos_status, notes, created_at
+                FROM decision_records
+                WHERE decision_id = ?
+            """
+            rows = self.execute(sql, (decision_id,))
+
+        if not rows:
+            return None
+        item = dict(rows[0])
+        try:
+            item["planned_payment_schedule"] = json.loads(item.get("planned_payment_schedule_json") or "[]")
+        except Exception:
+            item["planned_payment_schedule"] = []
+        try:
+            item["planned_inflows"] = json.loads(item.get("planned_inflows_json") or "[]")
+        except Exception:
+            item["planned_inflows"] = []
+        if item.get("morphos_result_snapshot_json"):
+            try:
+                item["morphos_result_snapshot"] = json.loads(item["morphos_result_snapshot_json"])
+            except Exception:
+                item["morphos_result_snapshot"] = None
+        else:
+            item["morphos_result_snapshot"] = None
+        return item
+
+    def add_actual_event(
+        self,
+        decision_id: str,
+        event_type: str,
+        planned_day: Optional[int] = None,
+        actual_day: Optional[int] = None,
+        planned_amount_vnd: Optional[int] = None,
+        actual_amount_vnd: Optional[int] = None,
+        description: Optional[str] = "",
+        event_id: Optional[str] = None,
+    ) -> str:
+        """Thêm sự kiện thực tế phát sinh gắn với hồ sơ quyết định."""
+        eid = event_id or f"EVT-ACT-{uuid.uuid4().hex[:12].upper()}"
+        sql = """
+            INSERT INTO actual_events (
+                event_id, decision_id, event_type,
+                planned_day, actual_day, planned_amount_vnd,
+                actual_amount_vnd, description
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        conn = self._get_connection()
+        try:
+            conn.execute(sql, (
+                eid, decision_id, event_type,
+                planned_day, actual_day, planned_amount_vnd,
+                actual_amount_vnd, description or ""
+            ))
+            conn.commit()
+            return eid
+        finally:
+            conn.close()
+
+    def list_actual_events(self, decision_id: str) -> List[Dict[str, Any]]:
+        """Lấy danh sách các sự kiện thực tế của hồ sơ quyết định."""
+        sql = """
+            SELECT event_id, decision_id, event_type,
+                   planned_day, actual_day, planned_amount_vnd,
+                   actual_amount_vnd, description, created_at
+            FROM actual_events
+            WHERE decision_id = ?
+            ORDER BY COALESCE(actual_day, planned_day, 0) ASC, created_at ASC
+        """
+        return self.execute(sql, (decision_id,))
+
+    def get_variance_summary(self, decision_id: str) -> Dict[str, Any]:
+        """
+        Tính toán tổng hợp sai lệch (variance) giữa kế hoạch và thực tế:
+        - variance_days = actual_day - planned_day
+        - variance_amount_vnd = actual_amount_vnd - planned_amount_vnd
+        Trả về danh sách sự kiện kèm sai lệch và các chỉ số tổng cộng.
+        """
+        events = self.list_actual_events(decision_id)
+        processed_events = []
+        total_planned_amount = 0
+        total_actual_amount = 0
+
+        for e in events:
+            item = dict(e)
+            p_day = item.get("planned_day")
+            a_day = item.get("actual_day")
+            p_amt = item.get("planned_amount_vnd")
+            a_amt = item.get("actual_amount_vnd")
+
+            var_days = (a_day - p_day) if (a_day is not None and p_day is not None) else None
+            var_amt = (a_amt - p_amt) if (a_amt is not None and p_amt is not None) else None
+
+            item["variance_days"] = var_days
+            item["variance_amount_vnd"] = var_amt
+            processed_events.append(item)
+
+            if p_amt is not None:
+                total_planned_amount += p_amt
+            if a_amt is not None:
+                total_actual_amount += a_amt
+
+        total_variance_amount = total_actual_amount - total_planned_amount
+
+        return {
+            "decision_id": decision_id,
+            "events": processed_events,
+            "total_planned_amount_vnd": total_planned_amount,
+            "total_actual_amount_vnd": total_actual_amount,
+            "total_variance_amount_vnd": total_variance_amount,
+            "total_events_count": len(processed_events),
+            "ai_summary_note": (
+                "Tóm tắt: Xem sai lệch bên dưới. Đây là theo dõi và mô phỏng dòng tiền "
+                "theo dữ liệu cập nhật — không phải dự báo AI."
+            ),
+        }
+
 
 # Singleton instance
 db = DBManager()
+DatabaseManager = DBManager
+
 
 
 def get_confirmed_quote(quote_id: str, workspace_id: str = "default") -> Optional[StandardQuoteRecord]:

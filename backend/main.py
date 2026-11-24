@@ -63,6 +63,10 @@ from backend.ai.schemas import (
     PriceTier as SchemaPriceTier,
     CounterfactualResult,
     NegotiationMessagesResponse,
+    InflowSensitivityResponse,
+    NextStepResponse,
+    NextStepRunRequest,
+    NextStepRunResponse,
     StressMatrixResponse,
     OrderOptionsResponse,
     ExtractionTelemetryRequest,
@@ -77,7 +81,40 @@ from backend.ai.schemas import (
     SourcingOptimizationInput,
     SourcingOptimizationResponse,
     ChartSpec,
+    DecisionRecordCreate,
+    DecisionRecordResponse,
+    ActualEventCreate,
+    ActualEventResponse,
+    VarianceSummaryResponse,
+    SettlementParseResponse,
+    SettlementImportRequest,
+    CurrencyConvertRequest,
+    CurrencyConvertResponse,
+    RunwayComputeRequest,
+    RunwayResult,
+    ShockMatrixResponse,
+    SurvivalLeversResponse,
+    CccComputeRequest,
+    CccMetrics,
+    RemindersResponse,
+    SkuMarginInput,
+    TrueMarginResponse,
+    CfoInsightsRequest,
+    CfoInsightsResponse,
+    AgentToolCall,
+    AgentToolResult,
+    RoleplayTurnRequest,
+    RoleplayTurnResponse,
+    RoleplayPersona,
 )
+from backend.engines.settlement_parser import parse_settlement_file
+from backend.engines.runway_engine import compute_runway, run_shock_matrix
+from backend.engines.survival_levers import evaluate_survival_levers
+from backend.engines.ccc_calculator import compute_ccc, generate_upcoming_reminders
+from backend.engines.true_margin_calculator import calculate_sku_true_margin, compute_portfolio_margins
+from backend.engines.cfo_advisor import analyze_cfo_insights
+from backend.engines.copilot_agent import execute_copilot_tool, AVAILABLE_TOOLS
+from backend.engines.negotiation_roleplay import simulate_negotiation_turn, PERSONAS
 import io
 from PIL import Image, ImageOps
 from backend.rag.document_ingestor import ingest_document
@@ -106,6 +143,12 @@ from backend.engines.morphos_engine_b import (
 )
 from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
 from backend.engines.negotiation_advisor import generate_negotiation_strategies
+from backend.engines.inflow_sensitivity import analyze_inflow_sensitivity
+from backend.engines.next_step_advisor import (
+    build_next_step_candidates,
+    fingerprint_morphos,
+    select_next_step,
+)
 from backend.engines.stress_matrix import compute_stress_matrix
 from backend.engines.order_options import generate_and_rank_order_options
 from backend.engines.supplier_comparison import compare_supplier_quotes
@@ -1383,6 +1426,62 @@ def evaluate_morphos(plan_req: MorphosEvaluationRequest, workspace: str = Depend
     )
 
 
+@workspace_api.post("/morphos/inflow-sensitivity", response_model=InflowSensitivityResponse)
+def get_inflow_sensitivity(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
+    """Đo ngưỡng trễ của từng khoản thu, thay đổi từng khoản một."""
+    plan = _build_morphos_input(plan_req, workspace)
+    return analyze_inflow_sensitivity(plan, max_delay_days=60)
+
+
+@workspace_api.post("/morphos/next-step", response_model=NextStepResponse)
+def get_next_step(plan_req: MorphosEvaluationRequest, workspace: str = Depends(current_workspace)):
+    """Gemini chọn một kịch bản đã được máy chủ tạo; MORPHOS kiểm trước."""
+    plan = _build_morphos_input(plan_req, workspace)
+    baseline = evaluate_morphos_plan(plan)
+    candidates = build_next_step_candidates(plan_req, plan, baseline)
+    return select_next_step(candidates, baseline, gateway=gateway)
+
+
+@workspace_api.post("/morphos/next-step/run", response_model=NextStepRunResponse)
+def run_next_step(request: NextStepRunRequest, workspace: str = Depends(current_workspace)):
+    """Dựng lại kịch bản theo mã cho phép, chạy MORPHOS mới và so fingerprint."""
+    source_plan = _build_morphos_input(request.plan, workspace)
+    baseline = evaluate_morphos_plan(source_plan)
+    candidates = build_next_step_candidates(request.plan, source_plan, baseline)
+    candidate = next((item for item in candidates if item.candidate_id == request.candidate_id), None)
+    if candidate is None:
+        return NextStepRunResponse(
+            guard_status="BLOCKED",
+            message="Kịch bản không còn nằm trong danh sách được máy chủ xác nhận. Hãy tạo đề xuất mới.",
+            candidate_id=request.candidate_id,
+        )
+
+    scenario_request = candidate.scenario_plan.model_copy(update={"workspace_id": workspace})
+    scenario_plan = _build_morphos_input(scenario_request, workspace)
+    fresh_result = evaluate_morphos_plan(scenario_plan)
+    fresh_fingerprint = fingerprint_morphos(fresh_result, int(scenario_plan.min_reserve_vnd))
+    if fresh_fingerprint != candidate.fingerprint:
+        return NextStepRunResponse(
+            guard_status="BLOCKED",
+            message="Kết quả MORPHOS không khớp dấu vân tay kịch bản đã kiểm trước; không áp dụng đề xuất.",
+            candidate_id=request.candidate_id,
+        )
+
+    evaluation = evaluate_morphos(scenario_request, workspace)
+    db.log_audit_event(
+        actor="USER_CONFIRMED_NEXT_STEP",
+        action_type="RUN_NEXT_STEP_SCENARIO",
+        payload_summary=f"Người dùng chạy thử đề xuất {candidate.candidate_id} cho SKU {scenario_plan.sku}",
+    )
+    return NextStepRunResponse(
+        guard_status="PASS",
+        message="Kịch bản đã được tính lại bằng MORPHOS. Kết quả vẫn cần người dùng xem xét.",
+        candidate_id=candidate.candidate_id,
+        scenario_plan=scenario_request,
+        evaluation=evaluation,
+    )
+
+
 # ============================================================================
 # 7. BỘ GIẢI PHẢN THỰC: 4 ĐÒN BẨY ĐIỀU CHỈNH
 # ============================================================================
@@ -1701,6 +1800,394 @@ def score_custom_niche_endpoint(
     )
     return res
 
+
+# ============================================================================
+# 7.6. WORKFLOW 6: HỒ SƠ QUYẾT ĐỊNH & THEO DÕI SỰ KIỆN THỰC TẾ (WF-6)
+# ============================================================================
+
+@workspace_api.post("/ws/{workspace}/decisions", response_model=DecisionRecordResponse)
+@workspace_api.post("/decisions", response_model=DecisionRecordResponse)
+def create_decision_endpoint(
+    req: DecisionRecordCreate,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """
+    Tạo hồ sơ quyết định đặt hàng (Decision Record).
+    Lưu snapshot kế hoạch thanh toán, dòng thu dự kiến và snapshot MORPHOS tại thời điểm quyết định.
+    """
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    sched = req.planned_payment_schedule
+    inflows = req.planned_inflows
+
+    if not sched and req.quote_id:
+        quote = get_confirmed_quote(req.quote_id, workspace_id=target_ws)
+        if quote and quote.payment_schedule:
+            sched = [item.model_dump() if hasattr(item, "model_dump") else item for item in quote.payment_schedule]
+
+    if not inflows:
+        biz_ctx = db.get_business_context(target_ws)
+        if biz_ctx and biz_ctx.get("expected_inflows"):
+            inflows = biz_ctx["expected_inflows"]
+
+    decision_id = db.create_decision_record(
+        workspace_id=target_ws,
+        quote_id=req.quote_id,
+        order_date_day=req.order_date_day,
+        planned_payment_schedule=sched,
+        planned_inflows=inflows,
+        morphos_result_snapshot=req.morphos_result_snapshot,
+        morphos_status=req.morphos_status,
+        notes=req.notes,
+    )
+    db.log_audit_event(
+        actor="USER",
+        action_type="CREATE_DECISION_RECORD",
+        payload_summary=f"Tạo hồ sơ quyết định {decision_id} cho báo giá {req.quote_id} (ngày đặt hàng {req.order_date_day})",
+    )
+    record = db.get_decision_record(decision_id, workspace_id=target_ws)
+    if not record:
+        raise HTTPException(status_code=500, detail="Không thể tạo hồ sơ quyết định.")
+    return DecisionRecordResponse(**record)
+
+
+@workspace_api.get("/ws/{workspace}/decisions", response_model=List[DecisionRecordResponse])
+@workspace_api.get("/decisions", response_model=List[DecisionRecordResponse])
+def list_decisions_endpoint(
+    workspace: str = "default",
+    limit: int = Query(default=20, ge=1, le=100),
+    current_ws: str = Depends(current_workspace),
+):
+    """Lấy danh sách các hồ sơ quyết định gần nhất (mặc định 20 bản ghi)."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    records = db.list_decision_records(workspace_id=target_ws, limit=limit)
+    return [DecisionRecordResponse(**r) for r in records]
+
+
+@workspace_api.get("/ws/{workspace}/decisions/{decision_id}", response_model=DecisionRecordResponse)
+@workspace_api.get("/decisions/{decision_id}", response_model=DecisionRecordResponse)
+def get_decision_endpoint(
+    decision_id: str,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Lấy thông tin chi tiết một hồ sơ quyết định theo decision_id."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    record = db.get_decision_record(decision_id=decision_id, workspace_id=target_ws)
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy hồ sơ quyết định {decision_id}.")
+    return DecisionRecordResponse(**record)
+
+
+@workspace_api.post("/ws/{workspace}/decisions/{decision_id}/actuals", response_model=ActualEventResponse)
+@workspace_api.post("/decisions/{decision_id}/actuals", response_model=ActualEventResponse)
+def add_actual_event_endpoint(
+    decision_id: str,
+    req: ActualEventCreate,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Ghi nhận sự kiện thực tế phát sinh (thanh toán, nhận hàng, dòng thu thực tế, khác)."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    decision = db.get_decision_record(decision_id=decision_id, workspace_id=target_ws)
+    if not decision:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy hồ sơ quyết định {decision_id}.")
+
+    event_id = db.add_actual_event(
+        decision_id=decision_id,
+        event_type=req.event_type,
+        planned_day=req.planned_day,
+        actual_day=req.actual_day,
+        planned_amount_vnd=req.planned_amount_vnd,
+        actual_amount_vnd=req.actual_amount_vnd,
+        description=req.description,
+    )
+    db.log_audit_event(
+        actor="USER",
+        action_type="ADD_ACTUAL_EVENT",
+        payload_summary=f"Ghi nhận sự kiện thực tế {event_id} ({req.event_type}) cho quyết định {decision_id}",
+    )
+    events = db.list_actual_events(decision_id)
+    created_event = next((e for e in events if e.get("event_id") == event_id), None)
+    if not created_event:
+        return ActualEventResponse(
+            event_id=event_id,
+            decision_id=decision_id,
+            event_type=req.event_type,
+            planned_day=req.planned_day,
+            actual_day=req.actual_day,
+            planned_amount_vnd=req.planned_amount_vnd,
+            actual_amount_vnd=req.actual_amount_vnd,
+            description=req.description,
+        )
+    return ActualEventResponse(**created_event)
+
+
+@workspace_api.get("/ws/{workspace}/decisions/{decision_id}/actuals", response_model=List[ActualEventResponse])
+@workspace_api.get("/decisions/{decision_id}/actuals", response_model=List[ActualEventResponse])
+def list_actual_events_endpoint(
+    decision_id: str,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Lấy danh sách các sự kiện thực tế của một quyết định."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    if not db.get_decision_record(decision_id=decision_id, workspace_id=target_ws):
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy hồ sơ quyết định {decision_id}.")
+    events = db.list_actual_events(decision_id)
+    return [ActualEventResponse(**e) for e in events]
+
+
+@workspace_api.get("/ws/{workspace}/decisions/{decision_id}/variance", response_model=VarianceSummaryResponse)
+@workspace_api.get("/decisions/{decision_id}/variance", response_model=VarianceSummaryResponse)
+def get_variance_summary_endpoint(
+    decision_id: str,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """
+    Tính toán và trả về tổng hợp sai lệch giữa kế hoạch và thực tế:
+    - variance_days = actual_day - planned_day
+    - variance_amount_vnd = actual_amount_vnd - planned_amount_vnd
+    """
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    decision = db.get_decision_record(decision_id=decision_id, workspace_id=target_ws)
+    if not decision:
+        raise HTTPException(status_code=404, detail=f"Không tìm thấy hồ sơ quyết định {decision_id}.")
+    summary = db.get_variance_summary(decision_id)
+    return VarianceSummaryResponse(**summary)
+
+
+# ============================================================================
+# 7B. RADAR SINH TỒN & DÒNG TIỀN STARTUP (SURVIVAL CASHFLOW & RUNWAY)
+# ============================================================================
+
+@workspace_api.post("/ws/{workspace}/settlement/upload", response_model=SettlementParseResponse)
+@workspace_api.post("/settlement/upload", response_model=SettlementParseResponse)
+async def upload_settlement_file_endpoint(
+    file: UploadFile = File(...),
+    cny_rate: int = Form(default=0),
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Phân tích file đối soát sàn Shopee (.xlsx) hoặc TikTok Shop (.csv)."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="File vượt quá dung lượng cho phép.")
+    
+    result = parse_settlement_file(content, file.filename or "settlement.xlsx", cny_rate=cny_rate)
+    db.log_audit_event(
+        actor="USER",
+        action_type="UPLOAD_SETTLEMENT",
+        payload_summary=f"Tải lên file đối soát {file.filename}: {result.platform}, {len(result.parsed_inflows)} dòng hợp lệ, {result.total_expected_vnd:,} VND",
+    )
+    return result
+
+
+@workspace_api.post("/ws/{workspace}/settlement/import-to-inflows")
+@workspace_api.post("/settlement/import-to-inflows")
+def import_settlement_to_inflows_endpoint(
+    req: SettlementImportRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Nạp trực tiếp các khoản thu từ file đối soát vào bối cảnh tài chính của doanh nghiệp."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+
+    ctx = db.get_business_context(target_ws) or {
+        "initial_cash_vnd": 50000000,
+        "min_reserve_vnd": 10000000,
+        "monthly_fixed_costs_json": "[]",
+        "expected_inflows_json": "[]",
+    }
+    existing_inflows = []
+    try:
+        existing_inflows = json.loads(ctx.get("expected_inflows_json") or "[]")
+    except Exception:
+        existing_inflows = []
+
+    new_inflows = [
+        {"day": inf.day, "amount_vnd": inf.amount_vnd, "label": inf.label, "is_uncertain": False}
+        for inf in req.inflows
+    ]
+    merged = existing_inflows + new_inflows
+
+    db.upsert_business_context(
+        workspace_id=target_ws,
+        initial_cash_vnd=ctx.get("initial_cash_vnd", 50000000),
+        min_reserve_vnd=ctx.get("min_reserve_vnd", 10000000),
+        monthly_fixed_costs_json=ctx.get("monthly_fixed_costs_json", "[]"),
+        expected_inflows_json=json.dumps(merged, ensure_ascii=False),
+        short_term_loan_rate_annual=ctx.get("short_term_loan_rate_annual", 0.15),
+    )
+
+    db.log_audit_event(
+        actor="USER",
+        action_type="MERGE_SETTLEMENT_INFLOWS",
+        payload_summary=f"Nạp {len(new_inflows)} khoản thu đối soát vào dòng tiền dự kiến",
+    )
+    return {"merged_count": len(new_inflows), "total_inflows": len(merged)}
+
+
+@workspace_api.post("/ws/{workspace}/currency/convert", response_model=CurrencyConvertResponse)
+@workspace_api.post("/currency/convert", response_model=CurrencyConvertResponse)
+def convert_currency_endpoint(
+    req: CurrencyConvertRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Quy đổi ngoại tệ (CNY, USD) sang VND nguyên theo tỷ giá thực tế."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    total_vnd = (req.amount_foreign * req.rate_vnd_per_unit) + req.transfer_fee_vnd
+    breakdown = f"{req.amount_foreign:,} {req.currency} × {req.rate_vnd_per_unit:,} VND/{req.currency}"
+    if req.transfer_fee_vnd > 0:
+        breakdown += f" + Phí chuyển tiền {req.transfer_fee_vnd:,} VND"
+    breakdown += f" = {total_vnd:,} VND"
+
+    return CurrencyConvertResponse(amount_vnd=total_vnd, breakdown=breakdown)
+
+
+@workspace_api.post("/ws/{workspace}/runway/compute", response_model=RunwayResult)
+@workspace_api.post("/runway/compute", response_model=RunwayResult)
+def compute_runway_endpoint(
+    req: RunwayComputeRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Tính toán thời gian sống sót (Runway) và tốc độ đốt tiền (Burn Rate) theo ngày."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return compute_runway(req)
+
+
+@workspace_api.post("/ws/{workspace}/runway/shock-matrix", response_model=ShockMatrixResponse)
+@workspace_api.post("/runway/shock-matrix", response_model=ShockMatrixResponse)
+def run_shock_matrix_endpoint(
+    req: RunwayComputeRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Thử nghiệm ma trận 4 cú sốc tài chính thực tế và mức độ co hẹp runway."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return run_shock_matrix(req)
+
+
+@workspace_api.post("/ws/{workspace}/survival/levers", response_model=SurvivalLeversResponse)
+@workspace_api.post("/survival/levers", response_model=SurvivalLeversResponse)
+def evaluate_survival_levers_endpoint(
+    req: RunwayComputeRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Đề xuất và xếp hạng các đòn bẩy hành động giúp kéo dài ngày sống sót."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return evaluate_survival_levers(req)
+
+
+@workspace_api.post("/ws/{workspace}/survival/ccc", response_model=CccMetrics)
+@workspace_api.post("/survival/ccc", response_model=CccMetrics)
+def compute_ccc_endpoint(
+    req: CccComputeRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Tính chu kỳ chuyển đổi tiền mặt (Cash Conversion Cycle: DIO + DSO - DPO)."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return compute_ccc(req)
+
+
+@workspace_api.get("/ws/{workspace}/survival/reminders", response_model=RemindersResponse)
+@workspace_api.get("/survival/reminders", response_model=RemindersResponse)
+def list_reminders_endpoint(
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Tổng hợp lịch nhắc hạn thuế, thanh toán nhà cung cấp và lịch đối soát."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return generate_upcoming_reminders()
+
+
+@workspace_api.post("/ws/{workspace}/survival/true-margin", response_model=TrueMarginResponse)
+@workspace_api.post("/survival/true-margin", response_model=TrueMarginResponse)
+def compute_true_margin_endpoint(
+    items: List[SkuMarginInput],
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Tính toán biên lợi nhuận đóng góp thực tế sau toàn bộ chi phí sàn, quảng cáo, hoàn hàng."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return compute_portfolio_margins(items)
+
+
+# ============================================================================
+# 7C. PROACTIVE CFO INSIGHTS, AGENTIC TOOLS & NEGOTIATION ROLEPLAY
+# ============================================================================
+
+@workspace_api.post("/ws/{workspace}/cfo/insights", response_model=CfoInsightsResponse)
+@workspace_api.post("/cfo/insights", response_model=CfoInsightsResponse)
+def get_cfo_insights_endpoint(
+    req: CfoInsightsRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Tự động quét bối cảnh dòng tiền và đưa ra các cảnh báo CFO sắc bén."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return analyze_cfo_insights(req)
+
+
+@workspace_api.post("/ws/{workspace}/copilot/execute-tool", response_model=AgentToolResult)
+@workspace_api.post("/copilot/execute-tool", response_model=AgentToolResult)
+def execute_copilot_tool_endpoint(
+    tool_call: AgentToolCall,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Thực thi công cụ Agentic Copilot và trả về Action Card tương tác."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    ctx = db.get_business_context(target_ws) or {}
+    return execute_copilot_tool(tool_call.tool_name, tool_call.arguments, ctx)
+
+
+@workspace_api.post("/ws/{workspace}/negotiation/roleplay/turn", response_model=RoleplayTurnResponse)
+@workspace_api.post("/negotiation/roleplay/turn", response_model=RoleplayTurnResponse)
+def negotiation_roleplay_turn_endpoint(
+    req: RoleplayTurnRequest,
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Mô phỏng lượt đàm phán đối kháng với chủ xưởng AI và chấm điểm chiến thuật."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return simulate_negotiation_turn(req)
+
+
+@workspace_api.get("/ws/{workspace}/negotiation/roleplay/personas", response_model=List[RoleplayPersona])
+@workspace_api.get("/negotiation/roleplay/personas", response_model=List[RoleplayPersona])
+def list_roleplay_personas_endpoint(
+    workspace: str = "default",
+    current_ws: str = Depends(current_workspace),
+):
+    """Danh sách các nhân vật chủ xưởng / đối tác đàm phán AI."""
+    target_ws = workspace if workspace != "default" else current_ws
+    check_workspace(current_ws, target_ws)
+    return list(PERSONAS.values())
 
 
 # ============================================================================

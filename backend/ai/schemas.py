@@ -4,7 +4,7 @@ backend/ai/schemas.py — Pydantic v2 Models cho toàn bộ giao diện API củ
 
 from enum import Enum
 from typing import Dict, List, Optional, Any, Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ============================================================================
@@ -322,12 +322,20 @@ class NicheSuggestRequest(BaseModel):
     workspace_id: str = "default"
 
 
+class NicheCandidateSuggestionOutput(BaseModel):
+    candidate: NicheCandidateInput
+    reasoning: str = ""
+    evidence_by_field: Dict[str, List[str]] = Field(default_factory=dict)
+
+
 class NicheSuggestionResponse(BaseModel):
     candidate: NicheCandidateInput
     reasoning: str
     data_label: str = "assumption"
+    suggestion_mode: Literal["gemini_rag", "seed_fallback"] = "seed_fallback"
     grounded_chunks_used: List[str] = []
     available_seed_candidates: List[str] = []
+    evidence_by_field: Dict[str, List[str]] = Field(default_factory=dict)
 
 
 # ============================================================================
@@ -368,6 +376,7 @@ class ExpectedInflowItem(BaseModel):
 class MorphosEvaluationRequest(BaseModel):
     workspace_id: Optional[str] = None
     quote_id: Optional[str] = None
+    manual_scenario: bool = False
     sku: str = ""
     product_name: str = ""
     quantity: Optional[int] = Field(None, gt=0)
@@ -439,6 +448,81 @@ class MorphosEvaluationResponse(BaseModel):
     )
 
 
+class InflowSensitivityItem(BaseModel):
+    inflow_index: int
+    label: str
+    planned_day: int
+    amount_vnd: int
+    max_safe_delay_days: int
+    first_failing_delay_days: Optional[int] = None
+    first_failure_day: Optional[int] = None
+    shortfall_vnd: Optional[int] = None
+    limit_reached: bool = False
+
+
+class InflowSensitivityResponse(BaseModel):
+    can_analyze: bool
+    baseline_cash_safe: bool
+    max_delay_days_scanned: int
+    items: List[InflowSensitivityItem] = Field(default_factory=list)
+    message: Optional[str] = None
+
+
+class ScenarioFingerprint(BaseModel):
+    status: str
+    ending_cash_vnd: Optional[int] = None
+    deficit_days: List[int] = Field(default_factory=list)
+    shortfalls_vnd: List[int] = Field(default_factory=list)
+
+
+class NextStepSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_id: str
+    reason_code: Literal["TEST_DELAY", "COMPARE_PAYMENT_TERMS"]
+
+
+class NextStepScenario(BaseModel):
+    candidate_id: str
+    title: str
+    action_kind: Literal["DELAY_INFLOW", "MOVE_SECOND_PAYMENT"]
+    from_day: Optional[int] = None
+    to_day: int
+    effect_summary: str
+    scenario_plan: MorphosEvaluationRequest
+    fingerprint: ScenarioFingerprint
+
+
+class NextStepProposal(BaseModel):
+    candidate_id: str
+    title: str
+    reason_code: Literal["TEST_DELAY", "COMPARE_PAYMENT_TERMS"]
+    reason_text: str
+    source: Literal["GEMINI", "MORPHOS_RULES"]
+
+
+class NextStepResponse(BaseModel):
+    status: Literal["READY", "BLOCKED", "NO_CANDIDATE"]
+    source: Literal["GEMINI", "MORPHOS_RULES", "NONE"]
+    guard_status: Literal["PASS", "BLOCKED"]
+    message: Optional[str] = None
+    proposal: Optional[NextStepProposal] = None
+    candidates: List[NextStepScenario] = Field(default_factory=list)
+
+
+class NextStepRunRequest(BaseModel):
+    candidate_id: str
+    plan: MorphosEvaluationRequest
+
+
+class NextStepRunResponse(BaseModel):
+    guard_status: Literal["PASS", "BLOCKED"]
+    message: str
+    candidate_id: str
+    scenario_plan: Optional[MorphosEvaluationRequest] = None
+    evaluation: Optional[MorphosEvaluationResponse] = None
+
+
 # ============================================================================
 # 8. TELEMETRY & NHẬT KÝ KIỂM TOÁN (AUDIT EVENTS)
 # ============================================================================
@@ -496,6 +580,7 @@ class NegotiationStrategyItem(BaseModel):
     title: str
     target_metric: str
     message_body: str
+    draft_source: Literal["template", "gemini"] = "template"
     params: Dict[str, Any]
     verification: NegotiationTacticVerification
     feasible: bool
@@ -722,4 +807,318 @@ class ChartSpec(BaseModel):
     y_keys: List[ChartSeries]
     data: List[Dict[str, Any]]
     unit: Optional[str] = "VND"
+
+
+# ============================================================================
+# 11. WORKFLOW 6: THEO DÕI THỰC TẾ & HỒ SƠ QUYẾT ĐỊNH (DECISION RECORDS & ACTUALS)
+# ============================================================================
+
+class DecisionRecordCreate(BaseModel):
+    quote_id: str
+    order_date_day: int = Field(default=0, ge=0)
+    planned_payment_schedule: List[Any] = Field(default_factory=list)
+    planned_inflows: List[Any] = Field(default_factory=list)
+    morphos_result_snapshot: Optional[Dict[str, Any]] = None
+    morphos_status: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class DecisionRecordResponse(BaseModel):
+    decision_id: str
+    workspace_id: str = "default"
+    quote_id: str
+    order_date_day: int
+    planned_payment_schedule: List[Any] = Field(default_factory=list)
+    planned_inflows: List[Any] = Field(default_factory=list)
+    morphos_result_snapshot: Optional[Dict[str, Any]] = None
+    morphos_status: Optional[str] = None
+    notes: Optional[str] = None
+    created_at: Optional[str] = None
+
+
+class ActualEventCreate(BaseModel):
+    event_type: Literal["payment", "delivery", "inflow", "other"]
+    planned_day: Optional[int] = None
+    actual_day: Optional[int] = None
+    planned_amount_vnd: Optional[int] = None
+    actual_amount_vnd: Optional[int] = None
+    description: Optional[str] = ""
+
+
+class ActualEventResponse(BaseModel):
+    event_id: str
+    decision_id: str
+    event_type: Literal["payment", "delivery", "inflow", "other"]
+    planned_day: Optional[int] = None
+    actual_day: Optional[int] = None
+    planned_amount_vnd: Optional[int] = None
+    actual_amount_vnd: Optional[int] = None
+    variance_days: Optional[int] = None
+    variance_amount_vnd: Optional[int] = None
+    description: Optional[str] = ""
+    created_at: Optional[str] = None
+
+
+class VarianceSummaryResponse(BaseModel):
+    decision_id: str
+    events: List[ActualEventResponse] = Field(default_factory=list)
+    total_planned_amount_vnd: int = 0
+    total_actual_amount_vnd: int = 0
+    total_variance_amount_vnd: int = 0
+    total_events_count: int = 0
+    ai_summary_note: str = (
+        "Tóm tắt: Xem sai lệch bên dưới. Đây là theo dõi và mô phỏng dòng tiền "
+        "theo dữ liệu cập nhật — không phải dự báo AI."
+    )
+
+
+# ============================================================================
+# 12. SURVIVAL CASHFLOW & RUNWAY (RADAR SINH TỒN - BƯỚC 1 ĐẾN 5)
+# ============================================================================
+
+# Bước 1: Đối soát sàn (Settlement Parser)
+class SettlementInflow(BaseModel):
+    day: int = Field(..., ge=0)
+    amount_vnd: int = Field(..., ge=0)
+    label: str
+    platform: str  # "shopee" | "tiktok" | "other"
+    source_row: int = 0
+
+
+class SettlementParseResponse(BaseModel):
+    platform: str
+    total_rows: int
+    parsed_inflows: List[SettlementInflow] = Field(default_factory=list)
+    rejected_rows: List[str] = Field(default_factory=list)
+    total_expected_vnd: int = 0
+    earliest_day: int = 0
+    latest_day: int = 0
+
+
+class SettlementImportRequest(BaseModel):
+    inflows: List[SettlementInflow] = Field(default_factory=list)
+
+
+class CurrencyConvertRequest(BaseModel):
+    amount_foreign: int = Field(..., ge=0)
+    currency: str = "CNY"
+    rate_vnd_per_unit: int = Field(..., gt=0)
+    transfer_fee_vnd: int = 0
+
+
+class CurrencyConvertResponse(BaseModel):
+    amount_vnd: int
+    breakdown: str
+
+
+# Bước 2: Runway & Ma trận cú sốc (Runway Engine & Shock Matrix)
+class MonthlyRunwaySnapshot(BaseModel):
+    month: int
+    closing_balance_vnd: int
+    cumulative_outflows_vnd: int
+    cumulative_inflows_vnd: int
+
+
+class RunwayComputeRequest(BaseModel):
+    initial_cash_vnd: int = Field(..., ge=0)
+    min_reserve_vnd: int = Field(default=0, ge=0)
+    fixed_costs: List[Dict[str, Any]] = Field(default_factory=list)
+    purchase_outflows: List[Dict[str, Any]] = Field(default_factory=list)
+    settlement_inflows: List[Dict[str, Any]] = Field(default_factory=list)
+    simulation_days: int = 365
+
+
+class RunwayResult(BaseModel):
+    zero_cash_day: Optional[int] = None
+    runway_days: int
+    runway_months: float
+    burn_rate_per_day_vnd: int
+    min_balance_vnd: int
+    min_balance_day: int
+    monthly_snapshots: List[MonthlyRunwaySnapshot] = Field(default_factory=list)
+    survived_full_period: bool = False
+
+
+class ShockScenario(BaseModel):
+    shock_type: str
+    shock_magnitude: float
+    description: str
+
+
+class ShockResult(BaseModel):
+    shock_type: str
+    shock_magnitude: float
+    base_runway_days: int
+    shocked_runway_days: int
+    days_shifted: int
+    severity_label: str
+
+
+class ShockMatrixResponse(BaseModel):
+    base_runway_days: int
+    shocks: List[ShockResult] = Field(default_factory=list)
+
+
+# Bước 3: Đòn bẩy sinh tồn AI (AI Survival Levers)
+class SurvivalLever(BaseModel):
+    lever_id: str
+    action_title: str
+    category: str  # "PAYMENT_TERMS" | "INVENTORY_SPLIT" | "COST_CUTTING" | "PRICE_PROMOTION"
+    delta_days_survived: int
+    difficulty: str  # "EASY" | "MEDIUM" | "HARD"
+    cash_freed_vnd: int
+    action_steps: List[str] = Field(default_factory=list)
+    trade_off: str = ""
+
+
+class SurvivalLeversResponse(BaseModel):
+    base_runway_days: int
+    levers: List[SurvivalLever] = Field(default_factory=list)
+    ai_strategic_brief: str = ""
+    disclaimer: str = "Đòn bẩy do mô hình toán MORPHOS đo lường ngày sống sót. AI hỗ trợ diễn đạt hành động."
+
+
+# Bước 4: Vòng quay tiền & Lịch nhắc nợ (CCC & Reminders)
+class CccComputeRequest(BaseModel):
+    dio_days: float = Field(default=30.0, ge=0.0)  # Days Inventory Outstanding (Tồn kho)
+    dso_days: float = Field(default=15.0, ge=0.0)  # Days Sales Outstanding (Chờ thu từ sàn)
+    dpo_days: float = Field(default=20.0, ge=0.0)  # Days Payable Outstanding (Trả nợ NCC)
+
+
+class CccMetrics(BaseModel):
+    dio_days: float
+    dso_days: float
+    dpo_days: float
+    ccc_days: float
+    interpretation: str
+    recommendation: str
+
+
+class ReminderItem(BaseModel):
+    reminder_id: str
+    due_day: int
+    title: str
+    category: str  # "SUPPLIER_PAYMENT" | "TAX" | "SETTLEMENT" | "FIXED_COST"
+    amount_vnd: int
+    is_urgent: bool = False
+
+
+class RemindersResponse(BaseModel):
+    reminders: List[ReminderItem] = Field(default_factory=list)
+    total_upcoming_due_vnd: int = 0
+
+
+# Bước 5: Biên lợi nhuận thực tế theo SKU (True Margin)
+class SkuMarginInput(BaseModel):
+    sku: str
+    product_name: str
+    selling_price_vnd: int = Field(..., gt=0)
+    cogs_vnd: int = Field(..., gt=0)  # Giá vốn nhập kho
+    platform_fee_pct: float = Field(default=12.0, ge=0.0, le=100.0)  # % phí sàn
+    shipping_subsidy_vnd: int = Field(default=0, ge=0)  # Hỗ trợ ship
+    return_rate_pct: float = Field(default=5.0, ge=0.0, le=100.0)  # Tỷ lệ hoàn hàng
+    packaging_vnd: int = Field(default=3000, ge=0)
+    ad_spend_per_order_vnd: int = Field(default=0, ge=0)
+
+
+class SkuMarginResult(BaseModel):
+    sku: str
+    product_name: str
+    selling_price_vnd: int
+    net_revenue_vnd: int
+    total_variable_costs_vnd: int
+    gross_margin_vnd: int
+    gross_margin_pct: float
+    net_contribution_margin_vnd: int
+    net_contribution_margin_pct: float
+    break_even_units: int
+    is_profitable: bool
+    status_label: str  # "EXCELLENT" | "HEALTHY" | "RISKY" | "LOSS_MAKING"
+    improvement_levers: List[str] = Field(default_factory=list)
+
+
+class TrueMarginResponse(BaseModel):
+    sku_results: List[SkuMarginResult] = Field(default_factory=list)
+    portfolio_avg_margin_pct: float = 0.0
+
+
+# ============================================================================
+# 13. PROACTIVE CFO INSIGHTS, AGENTIC TOOLS & NEGOTIATION ROLEPLAY
+# ============================================================================
+
+# 1. Proactive CFO Banners
+class CfoInsightItem(BaseModel):
+    insight_id: str
+    severity: Literal["CRITICAL", "WARNING", "OPPORTUNITY", "INFO"]
+    title: str
+    summary: str
+    detail: str
+    action_label: str
+    action_prompt: str
+
+
+class CfoInsightsRequest(BaseModel):
+    quote_id: Optional[str] = None
+    sku: Optional[str] = None
+    initial_cash_vnd: Optional[int] = None
+    min_reserve_vnd: Optional[int] = None
+    morphos_status: Optional[str] = None
+    negative_milestones: List[Dict[str, Any]] = Field(default_factory=list)
+    ending_cash_balance_vnd: Optional[int] = None
+    implicit_capital_cost_vnd: Optional[int] = None
+    trade_credit_implied_annual_rate_pct: Optional[float] = None
+
+
+class CfoInsightsResponse(BaseModel):
+    headline: str
+    overall_health_score: int  # 0 - 100
+    insights: List[CfoInsightItem] = Field(default_factory=list)
+
+
+# 2. Agentic Tool Calling
+class AgentToolCall(BaseModel):
+    tool_name: str
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentToolResult(BaseModel):
+    tool_name: str
+    success: bool
+    data: Dict[str, Any] = Field(default_factory=dict)
+    summary_for_user: str
+    ui_card_type: Optional[str] = None  # "shock_result" | "runway_result" | "lever_card" | "margin_card"
+
+
+# 3. Negotiation Roleplay Simulator
+class RoleplayPersona(BaseModel):
+    persona_id: str
+    name: str
+    company_title: str
+    avatar_style: str  # "tough_boss" | "cooperative_partner" | "shrewd_agent"
+    difficulty: Literal["EASY", "MEDIUM", "HARD"]
+    personality_prompt: str
+
+
+class RoleplayTurnRequest(BaseModel):
+    persona_id: str = "tough_boss"
+    quote_id: Optional[str] = None
+    user_offer: str
+    target_terms: Dict[str, Any] = Field(default_factory=dict)  # e.g. {"target_discount_pct": 5, "target_defer_days": 20}
+    conversation_history: List[Dict[str, str]] = Field(default_factory=list)  # [{"role": "user"|"supplier", "content": "..."}]
+
+
+class RoleplayCritique(BaseModel):
+    tactical_score: int  # 1 - 100
+    leverage_detected: List[str] = Field(default_factory=list)
+    vulnerabilities: List[str] = Field(default_factory=list)
+    coaching_tip: str
+    suggested_counter_offer: str
+
+
+class RoleplayTurnResponse(BaseModel):
+    supplier_reply: str
+    concession_offered: Optional[str] = None  # None if refused, else e.g. "Đồng ý lùi 10 ngày nếu cọc 40%"
+    deal_accepted: bool = False
+    critique: RoleplayCritique
+
 

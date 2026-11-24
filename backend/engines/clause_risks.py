@@ -46,29 +46,46 @@ def evaluate_clause_risks(
         )
 
     # 2. SHIPPING_NOT_MENTIONED
-    has_ship_term = any(
+    has_shipping_fee_term = any(
         term in text_lower
         for term in [
-            "vận chuyển",
-            "giao hàng",
-            "cước xe",
-            "kho bãi",
-            "fob",
-            "cif",
+            "phí vận chuyển",
             "chi phí vận chuyển",
+            "cước vận chuyển",
+            "cước phí",
+            "cước xe",
             "phí ship",
-            "chuyển phát",
+            "phí giao hàng",
+            "miễn phí vận chuyển",
+            "miễn phí giao hàng",
+            "freeship",
+            "free ship",
+            "shipping fee",
+            "freight",
         ]
     )
+    has_delivery_term = any(
+        term in text_lower
+        for term in [
+            "địa điểm giao",
+            "địa chỉ giao",
+            "nơi giao",
+            "giao nhận tại",
+            "nhận hàng tại",
+            "incoterms",
+            "fob",
+            "cif",
+        ]
+    ) or bool(re.search(r"\bgiao\s+(?:hàng\s+)?(?:tại|đến|tới|tận)\b", text_lower))
     ship_field = fields.get("shipping_fee_vnd")
     has_ship_val = ship_field is not None and getattr(ship_field, "value", None) is not None
-    if not has_ship_term and not has_ship_val:
+    if not has_shipping_fee_term and not has_delivery_term and not has_ship_val:
         risks.append(
             ClauseRisk(
                 code="SHIPPING_NOT_MENTIONED",
                 severity="warning",
-                message="Không thấy đề cập chi phí vận chuyển hoặc địa điểm giao hàng.",
-                evidence="Không tìm thấy điều khoản cước vận chuyển, địa điểm giao nhận hoặc điều kiện giao hàng (Incoterms).",
+                message="Không thấy đề cập phí vận chuyển hoặc địa điểm giao nhận cụ thể.",
+                evidence="Nội dung không nêu phí vận chuyển (kể cả miễn phí) hoặc địa điểm/điều kiện giao nhận cụ thể.",
                 source="rule",
             )
         )
