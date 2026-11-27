@@ -27,6 +27,9 @@ class TestChatAndIntegrityEnhancements(unittest.TestCase):
         # Reset rate limit records để tránh ảnh hưởng giữa các test
         reset_rate_limit_store()
 
+    def tearDown(self):
+        reset_rate_limit_store()
+
     def test_a_chat_15_consecutive_turns_without_error(self):
         """(a) Chat 15 lượt liên tiếp không lỗi."""
         history = []

@@ -356,7 +356,13 @@ class TestChatAndConfig(unittest.TestCase):
 
             payload = {
                 "messages": [
-                    {"role": "user", "content": "So sánh xưởng A và B giúp tôi kèm biểu đồ"}
+                    {
+                        "role": "user",
+                        "content": (
+                            "So sánh xưởng A giá 42.000 VND/sản phẩm và xưởng B giá "
+                            "38.500 VND/sản phẩm, chênh 3.500 VND; kèm biểu đồ."
+                        ),
+                    }
                 ]
             }
             res = client.post("/api/chat", json=payload)

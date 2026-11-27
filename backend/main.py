@@ -564,7 +564,7 @@ def _generate_chat_expert_response(
             "Thiết lập bối cảnh doanh nghiệp giúp VIETBIZ GENESIS đánh giá chính xác sức chịu tải tài chính:\n"
             "- **Tiền mặt đầu kỳ:** Tổng thanh khoản sẵn có tại ngày 0.\n"
             "- **Dự trữ tối thiểu:** Vùng đệm bắt buộc để duy trì chi phí cố định (lương, vận hành, dự phòng rủi ro).\n"
-            "- **Chu kỳ đối soát sàn:** Thời gian chờ tiền từ sàn TMĐT về tài khoản (thường 7-14 ngày).\n\n"
+            "- **Chu kỳ đối soát sàn:** Thời gian chờ tiền từ sàn TMĐT về tài khoản, tùy nền tảng.\n\n"
             "*(Bạn có thể cập nhật các tham số này ở nút 'Bối cảnh doanh nghiệp' trên thanh công cụ để MORPHOS tính toán sát thực tế nhất).*"
         )
 
