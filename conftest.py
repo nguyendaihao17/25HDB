@@ -43,6 +43,7 @@ def isolate_test_database():
     temp_db_path = os.path.join(temp_dir, "test_vietbiz.db")
 
     # Đặt biến môi trường và cấu hình
+    os.environ.setdefault("TEST_MODE", "1")
     os.environ["DB_PATH"] = temp_db_path
 
     import backend.config as cfg

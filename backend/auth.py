@@ -24,13 +24,41 @@ class WorkspacePrincipal:
 
 
 def auth_required() -> bool:
-    if os.getenv("APP_ENV", "").strip().lower() in {"prod", "production"}:
+    app_env = os.getenv("APP_ENV", "").strip().lower()
+    if app_env in {"prod", "production", "staging"}:
         return True
+
+    test_mode = os.getenv("TEST_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+    dev_env = app_env in {"dev", "development", "local", "test", "testing"}
 
     configured = os.getenv("SUPABASE_AUTH_REQUIRED")
     if configured is not None:
-        return configured.strip().lower() in {"1", "true", "yes", "on"}
-    return bool(os.getenv("SUPABASE_URL", "").strip())
+        wants_auth = configured.strip().lower() in {"1", "true", "yes", "on"}
+        if wants_auth:
+            return True
+        if dev_env or test_mode or (app_env == "" and not os.getenv("SUPABASE_URL", "").strip()):
+            return False
+        return True
+
+    if os.getenv("SUPABASE_URL", "").strip():
+        return True
+    if test_mode:
+        return False
+    return True
+
+
+def validate_auth_startup_config() -> None:
+    """Fail fast at startup if prod/staging is missing required auth/admin secrets."""
+    app_env = os.getenv("APP_ENV", "").strip().lower()
+    if app_env in {"prod", "production", "staging"}:
+        if not os.getenv("SUPABASE_URL", "").strip():
+            raise RuntimeError(
+                f"APP_ENV={app_env} requires SUPABASE_URL to be configured."
+            )
+        if len(os.getenv("ADMIN_TOKEN", "").strip()) < 32:
+            raise RuntimeError(
+                f"APP_ENV={app_env} requires ADMIN_TOKEN with at least 32 characters."
+            )
 
 
 @lru_cache(maxsize=4)

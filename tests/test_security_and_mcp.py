@@ -250,6 +250,62 @@ class TestSecurityAndMCP(unittest.TestCase):
         with self.assertRaises(PermissionError):
             mcp_bridge.execute_tool("execute_bank_transfer", {"amount": 1000000})
 
+    def test_mcp_enforces_auth_and_workspace_isolation_when_auth_enabled(self):
+        """Khi auth bật, MCP bắt buộc token hợp lệ và không cho truy cập workspace khác."""
+        import time
+        from uuid import uuid4
+        from unittest.mock import patch
+        import jwt
+        from backend.rag.document_ingestor import ingest_document
+        from backend.database.db_manager import db
+
+        secret = "test-only-mcp-signing-secret-long-enough"
+        supa_url = "https://example.supabase.co"
+        ws_a = str(uuid4())
+        ws_b = str(uuid4())
+
+        ingest_document(db, ws_a, "ws-a.txt", b"UniqueTokenAlpha9981", data_label="actual")
+        ingest_document(db, ws_b, "ws-b.txt", b"UniqueTokenBeta7742", data_label="actual")
+
+        token_a = jwt.encode(
+            {
+                "aud": "authenticated",
+                "exp": int(time.time()) + 600,
+                "iss": f"{supa_url}/auth/v1",
+                "role": "authenticated",
+                "sub": str(uuid4()),
+                "workspace_memberships": [{"id": ws_a, "name": "WS A", "role": "editor"}],
+            },
+            secret,
+            algorithm="HS256",
+        )
+
+        env = {
+            "SUPABASE_AUTH_REQUIRED": "true",
+            "SUPABASE_URL": supa_url,
+            "SUPABASE_JWT_SECRET": secret,
+        }
+        with patch.dict(os.environ, env):
+            with self.assertRaises(PermissionError):
+                mcp_bridge.execute_tool("search_market_rag", {"query": "UniqueTokenAlpha9981"})
+
+            with self.assertRaises(PermissionError):
+                mcp_bridge.execute_tool(
+                    "search_market_rag",
+                    {"query": "UniqueTokenBeta7742", "workspace_id": ws_b, "auth_token": token_a},
+                )
+
+            res_a = mcp_bridge.execute_tool(
+                "search_market_evidence",
+                {"query": "UniqueTokenAlpha9981", "auth_token": token_a},
+            )
+            self.assertTrue(any("UniqueTokenAlpha9981" in r["verbatim_quote"] for r in res_a["records"]))
+            res_cross = mcp_bridge.execute_tool(
+                "search_market_evidence",
+                {"query": "UniqueTokenBeta7742", "auth_token": token_a},
+            )
+            self.assertFalse(any("UniqueTokenBeta7742" in r["verbatim_quote"] for r in res_cross["records"]))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -13,13 +13,14 @@ import uuid
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Dict, Any, List, Optional, Tuple, Literal
+from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, UploadFile, File, Form, Query, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.access import check_workspace, current_workspace, require_admin
-from backend.auth import get_workspace_principal, require_workspace_editor
+from backend.auth import get_workspace_principal, require_workspace_editor, validate_auth_startup_config
 from backend.billing import BillingCatalogResponse, get_public_billing_catalog
 from backend.config import (
     resolve_safe_model_id,
@@ -164,6 +165,12 @@ from backend.mcp_server.mcp_client_bridge import mcp_bridge
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("vietbiz.api")
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    validate_auth_startup_config()
+    yield
+
+
 app = FastAPI(
     title="VIETBIZ GENESIS API",
     version="0.3.0",
@@ -171,6 +178,7 @@ app = FastAPI(
         "Trợ lý AI phân tích cơ hội kinh doanh cho doanh nghiệp TMĐT Việt Nam. "
         "Nguyên tắc: AI đọc & giải thích — Mã nguồn tính toán — Doanh nghiệp xác nhận."
     ),
+    lifespan=_lifespan,
 )
 
 # Middlewares: Request-ID và Rate-Limiting

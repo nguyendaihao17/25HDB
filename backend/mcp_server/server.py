@@ -6,8 +6,11 @@ Tuân thủ ranh giới: AI đọc & giải thích — Mã nguồn tính toán �
 
 from typing import Dict, Any, List, Optional
 import json
+import os
+from fastapi import HTTPException
 from fastmcp import FastMCP
 
+from backend.auth import auth_required, get_workspace_principal
 from backend.rag.hybrid_retriever import hybrid_search
 from backend.engines.market_screener_a import score_niche_candidate
 from backend.engines.morphos_engine_b import (
@@ -27,6 +30,39 @@ from backend.ai.schemas import NicheCandidateInput
 mcp = FastMCP("VietBiz-Genesis-MCP-Server")
 
 
+def _resolve_mcp_workspace(
+    auth_token: Optional[str] = None,
+    requested_workspace_id: Optional[str] = None,
+) -> str:
+    """
+    Resolve and verify the workspace for an MCP tool call.
+    When auth is required, a valid Bearer/JWT token is mandatory and determines
+    the allowed workspace; untrusted caller-supplied workspace IDs cannot bypass it.
+    """
+    clean_requested = (
+        str(requested_workspace_id).strip()
+        if requested_workspace_id is not None and str(requested_workspace_id).strip()
+        else None
+    )
+    if auth_required():
+        token = (auth_token or os.getenv("MCP_AUTH_TOKEN", "")).strip()
+        if not token:
+            raise PermissionError(
+                "MCP tool call requires a valid authentication token when auth is enabled."
+            )
+        bearer = token if token.startswith("Bearer ") else f"Bearer {token}"
+        try:
+            principal = get_workspace_principal(
+                authorization=bearer,
+                x_workspace_id=clean_requested,
+            )
+        except HTTPException as exc:
+            raise PermissionError(str(exc.detail)) from exc
+        return principal.workspace_id
+
+    return clean_requested or (os.getenv("MCP_WORKSPACE_ID", "default").strip() or "default")
+
+
 # ============================================================================
 # 1. TRUY XUẤT BẰNG CHỨNG HYBRID RAG
 # ============================================================================
@@ -36,12 +72,15 @@ def search_market_rag(
     query: str,
     version_id: str = "v1.0-production",
     top_k: int = 5,
+    workspace_id: Optional[str] = None,
+    auth_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Truy xuất bằng chứng thị trường, khách hàng và ngành hàng từ Data Hub bằng Hybrid RAG (FTS5 BM25 + Gemini Vector Embeddings).
     Luôn trả về đoạn nguồn nguyên văn (verbatim_quote), nguồn tham chiếu, kỳ dữ liệu và nhãn phân loại (actual/assumption/synthetic).
     """
-    chunks = hybrid_search(workspace_id="default", query=query, version_id=version_id, top_k=top_k)
+    resolved_workspace = _resolve_mcp_workspace(auth_token=auth_token, requested_workspace_id=workspace_id)
+    chunks = hybrid_search(workspace_id=resolved_workspace, query=query, version_id=version_id, top_k=top_k)
 
     records = []
     for c in chunks:
@@ -85,13 +124,16 @@ def evaluate_confirmed_morphos_plan(
     shipping_fee_vnd: int = 0,
     tax_vnd: int = 0,
     other_cost_vnd: int = 0,
-    workspace_id: str = "default",
+    workspace_id: Optional[str] = None,
+    auth_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Chạy động cơ tính toán dòng tiền xác định MORPHOS trên đơn vị VND nguyên đồng và giải bài toán ngược (Counterfactual Solver).
     QUY TẮC BẮT BUỘC: Yêu cầu quote_id đã xác nhận trong hệ thống.
     Dùng chung hàm dựng đầu vào với API Web; dự trữ tối thiểu lấy theo cấu hình doanh nghiệp, không mặc định 0.
     """
+    resolved_workspace = _resolve_mcp_workspace(auth_token=auth_token, requested_workspace_id=workspace_id)
+
     if not quote_id or not str(quote_id).strip():
         return {
             "status": "DATA_INCOMPLETE",
@@ -114,11 +156,11 @@ def evaluate_confirmed_morphos_plan(
         "shipping_fee_vnd": shipping_fee_vnd,
         "tax_vnd": tax_vnd,
         "other_cost_vnd": other_cost_vnd,
-        "workspace_id": workspace_id,
+        "workspace_id": resolved_workspace,
     }
 
     # Dùng chung hàm dựng đầu vào với API web
-    plan = build_morphos_input(plan_data, workspace=workspace_id)
+    plan = build_morphos_input(plan_data, workspace=resolved_workspace)
     if not plan.all_required_fields_confirmed:
         return {
             "status": "DATA_INCOMPLETE",
@@ -127,7 +169,7 @@ def evaluate_confirmed_morphos_plan(
         }
 
     # Kiểm tra tính toàn vẹn: nếu bên gọi truyền đơn giá lệch với snapshot đã lưu
-    snapshot = db.get_confirmed_quote(quote_id, workspace_id)
+    snapshot = db.get_confirmed_quote(quote_id, resolved_workspace)
     if snapshot:
         saved_payload = json.loads(snapshot.get("confirmed_payload_json", "{}"))
         if "base_unit_price_vnd" in saved_payload:
@@ -206,11 +248,27 @@ def evaluate_niche_4_criteria(candidate_data: Dict[str, Any]) -> Dict[str, Any]:
 # ALIAS FUNCTIONS CHO CẦU NỐI IN-PROCESS
 # ============================================================================
 
-def search_market_evidence(query: str, workspace_id: str = "default") -> Dict[str, Any]:
-    return search_market_rag(query=query, top_k=5)
+def search_market_evidence(
+    query: str,
+    workspace_id: Optional[str] = None,
+    auth_token: Optional[str] = None,
+) -> Dict[str, Any]:
+    return search_market_rag(
+        query=query,
+        top_k=5,
+        workspace_id=workspace_id,
+        auth_token=auth_token,
+    )
 
 
-def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any]:
+def run_confirmed_morphos_simulation(
+    plan_data: Dict[str, Any],
+    auth_token: Optional[str] = None,
+) -> Dict[str, Any]:
+    resolved_workspace = _resolve_mcp_workspace(
+        auth_token=auth_token,
+        requested_workspace_id=plan_data.get("workspace_id"),
+    )
     qid = plan_data.get("quote_id", "")
     if not qid or not str(qid).strip():
         return {
@@ -232,7 +290,8 @@ def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any
         shipping_fee_vnd=plan_data.get("shipping_fee_vnd", 0),
         tax_vnd=plan_data.get("tax_vnd", 0),
         other_cost_vnd=plan_data.get("other_cost_vnd", 0),
-        workspace_id=plan_data.get("workspace_id", "default"),
+        workspace_id=resolved_workspace,
+        auth_token=auth_token,
     )
 
 
@@ -240,6 +299,7 @@ def run_confirmed_morphos_simulation(plan_data: Dict[str, Any]) -> Dict[str, Any
 def compute_counterfactual_adjustments_tool(
     plan_data: Dict[str, Any],
     morphos_result: Optional[Dict[str, Any]] = None,
+    auth_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Tính toán 4 đòn bẩy điều chỉnh phản thực (Counterfactual Levers: ADJ-01 đến ADJ-04)
@@ -247,6 +307,10 @@ def compute_counterfactual_adjustments_tool(
     BẮT BUỘC: Yêu cầu mã báo giá đã xác nhận (quote_id), không chấp nhận morphos_result do bên gọi tự gửi mà thiếu mã.
     Dùng chung hàm dựng đầu vào với API Web; dự trữ tối thiểu lấy theo cấu hình doanh nghiệp, không mặc định 0.
     """
+    workspace = _resolve_mcp_workspace(
+        auth_token=auth_token,
+        requested_workspace_id=plan_data.get("workspace_id"),
+    )
     quote_id = plan_data.get("quote_id")
     if not quote_id or not str(quote_id).strip():
         return {
@@ -255,7 +319,6 @@ def compute_counterfactual_adjustments_tool(
             "missing_fields": ["quote_id"],
         }
 
-    workspace = plan_data.get("workspace_id", "default")
     plan = build_morphos_input(plan_data, workspace=workspace)
     if not plan.all_required_fields_confirmed:
         return {

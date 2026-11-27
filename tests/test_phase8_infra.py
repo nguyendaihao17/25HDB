@@ -90,6 +90,34 @@ def test_gemini_live_health_check_is_rate_limited():
     assert blocked.headers["Retry-After"] == str(window)
 
 
+def test_rate_limiter_covers_llm_endpoints_and_isolates_tokens():
+    """Rate limit áp dụng cho các endpoint LLM khác (như /api/rag/query) và tách bucket theo Bearer token."""
+    client = TestClient(app)
+    limit, _ = RATE_LIMIT_RULES["/api/rag/query"]
+    for _ in range(limit):
+        resp = client.post(
+            "/api/rag/query",
+            json={"query": "hộp carton"},
+            headers={"Authorization": "Bearer user-token-alpha-12345"},
+        )
+        assert resp.status_code == 200
+
+    blocked = client.post(
+        "/api/rag/query",
+        json={"query": "hộp carton"},
+        headers={"Authorization": "Bearer user-token-alpha-12345"},
+    )
+    assert blocked.status_code == 429
+
+    # Người dùng khác dùng token khác vẫn gọi bình thường dù cùng IP
+    other_user = client.post(
+        "/api/rag/query",
+        json={"query": "hộp carton"},
+        headers={"Authorization": "Bearer user-token-beta-67890"},
+    )
+    assert other_user.status_code == 200
+
+
 def test_infra_files_exist():
     """Kiểm tra sự tồn tại của Dockerfile và GitHub Actions workflow."""
     assert os.path.isfile("Dockerfile")

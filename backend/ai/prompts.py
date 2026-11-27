@@ -93,8 +93,10 @@ LƯU Ý: Chỉ xuất ChartSpec khi có số liệu cụ thể từ ngữ cảnh
 QUOTE_EXTRACTION_PROMPT = """Bạn là chuyên gia phân tích và bóc tách dữ liệu báo giá kinh doanh thương mại điện tử tại Việt Nam.
 Nhiệm vụ: Bóc tách chính xác các trường thông tin báo giá từ văn bản trao đổi tự do (tin nhắn Zalo, email, tin nhắn sàn TMĐT, ghi chú):
 1. Nhận diện các đơn vị tiền tệ viết tắt / tiếng lóng:
-   - "k", "nghìn", "cành", "lít" -> nhân 1.000 (ví dụ: "65k/cái" -> 65000 VND).
-   - "tr", "triệu", "củ" -> nhân 1.000.000 (ví dụ: "35tr" -> 35000000 VND, "30tr" -> 30000000 VND).
+   - "k", "nghìn", "ngàn", "cành" -> nhân 1.000 (ví dụ: "65k/cái" -> 65000 VND, "50 cành" -> 50000 VND).
+   - "lít" -> nhân 100.000 (tiếng lóng tiền Việt: "1 lít" -> 100000 VND, "2,5 lít" -> 250000 VND; phân biệt với đơn vị thể tích chất lỏng nếu đi kèm dầu/nước/dung dịch).
+   - "tr", "triệu", "củ" -> nhân 1.000.000 (ví dụ: "35tr" -> 35000000 VND, "30 củ" -> 30000000 VND).
+   - "tỷ", "tỏi" -> nhân 1.000.000.000.
 2. Tách thông tin sản phẩm:
    - product_name: Tên sản phẩm rõ ràng (ví dụ: "hộp carton sóng E").
    - sku: Mã SKU chỉ khi văn bản ghi rõ; nếu không có, trả về null. Không tự tạo mã.

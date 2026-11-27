@@ -7,6 +7,8 @@ import re
 import json
 import hashlib
 import logging
+import unicodedata
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Dict, List, Any, Optional
 
 from backend.ai.gemini_gateway import gateway
@@ -104,6 +106,88 @@ def parse_vnd_int(val_str: Optional[str]) -> Optional[int]:
     return None
 
 
+_VI_CURRENCY_MULTIPLIERS: Dict[str, int] = {
+    "k": 1_000,
+    "nghin": 1_000,
+    "ngan": 1_000,
+    "canh": 1_000,
+    "lit": 100_000,
+    "tr": 1_000_000,
+    "trieu": 1_000_000,
+    "cu": 1_000_000,
+    "ty": 1_000_000_000,
+    "toi": 1_000_000_000,
+    "vnd": 1,
+    "d": 1,
+    "dong": 1,
+}
+
+_CURRENCY_EXPR_RE = re.compile(
+    r"^\s*([\d.,\s]+?)\s*(k|nghìn|ngàn|cành|lít|lit|tr(?:iệu)?|triệu|củ|tỷ|tỏi|vnđ|vnd|đồng|đ)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _strip_accents(text: str) -> str:
+    normalized = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
+    return "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+
+
+def parse_vietnamese_currency_vnd(expr: Optional[str]) -> Optional[int]:
+    """
+    Quy đổi tất định chuỗi tiền tệ tiếng Việt (kể cả tiếng lóng) sang VND nguyên đồng (int).
+    - "k", "nghìn", "ngàn", "cành" -> x1.000
+    - "lít" -> x100.000 (ví dụ: "2 lít" -> 200.000, "2,5 lít" -> 250.000)
+    - "tr", "triệu", "củ" -> x1.000.000
+    - "tỷ", "tỏi" -> x1.000.000.000
+    - Không có đơn vị nhân hoặc VND/đ/đồng -> parse_vnd_int.
+    """
+    if not expr:
+        return None
+    cleaned_expr = unicodedata.normalize("NFC", expr).strip()
+    match = _CURRENCY_EXPR_RE.match(cleaned_expr)
+    if not match:
+        return None
+
+    num_raw = match.group(1).strip()
+    unit_raw = (match.group(2) or "").strip()
+    unit_norm = _strip_accents(unit_raw).lower()
+    multiplier = _VI_CURRENCY_MULTIPLIERS.get(unit_norm, 1)
+
+    if multiplier == 1:
+        return parse_vnd_int(num_raw)
+
+    # With an explicit multiplier (k, cành, lít, tr, củ, tỷ), support decimals like "1,5tr" or "2.5 lít"
+    compact = re.sub(r"\s+", "", num_raw)
+    if not compact or not re.match(r"^[\d.,]+$", compact):
+        return None
+
+    # If exact 3-digit thousand-grouped integer (e.g. "1.000k"), treat as 1000 * multiplier
+    grouped_int = parse_vnd_int(compact)
+    if grouped_int is not None and ("." in compact or "," in compact):
+        dec_val = Decimal(grouped_int)
+    else:
+        if "." in compact and "," in compact:
+            return None
+        sep = "." if "." in compact else ("," if "," in compact else None)
+        if sep:
+            parts = compact.split(sep)
+            if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+                return None
+            dec_str = f"{parts[0]}.{parts[1]}"
+        else:
+            dec_str = compact
+        try:
+            dec_val = Decimal(dec_str)
+        except InvalidOperation:
+            return None
+
+    if dec_val <= 0:
+        return None
+    vnd_exact = (dec_val * Decimal(multiplier)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return int(vnd_exact)
+
+
 REQUIRED_QUOTE_FIELDS = [
     "sku",
     "product_name",
@@ -134,9 +218,13 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
         # --- 1. Giá trả ngay (spot_total_price_vnd) ---
         # Ưu tiên nhận diện trước để không bị nhận nhầm thành đơn giá
         if re.search(r"(?:trả ngay|thanh toán ngay)", line_clean, re.IGNORECASE):
-            spot_match = re.search(r"([\d.,]+)\s*(?:VND|đ|đồng)?", line_clean, re.IGNORECASE)
+            spot_match = re.search(
+                r"([\d.,]+\s*(?:k|nghìn|ngàn|cành|lít|tr(?:iệu)?|củ|tỷ|tỏi|VND|đồng|đ)?)",
+                line_clean,
+                re.IGNORECASE,
+            )
             if spot_match:
-                spot_val = parse_vnd_int(spot_match.group(1))
+                spot_val = parse_vietnamese_currency_vnd(spot_match.group(1))
                 if spot_val is not None and spot_val > 0:
                     fields["spot_total_price_vnd"] = ExtractedField(
                         field_name="spot_total_price_vnd",
@@ -147,7 +235,7 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
             continue
 
         # --- 2. Đợt thanh toán (payment_schedule) ---
-        # Hỗ trợ "Đợt 1 (Ngày 0): 35.000.000 VND" và "Đợt 1: Ngày 0 thanh toán 35.000.000 VND"
+        # Hỗ trợ "Đợt 1 (Ngày 0): 35.000.000 VND", "Đợt 1: Ngày 0 thanh toán 35tr", "Đợt 1: 5 lít"
         batch_match = re.search(r"Đợt\s*(\d+)", line_clean, re.IGNORECASE)
         if batch_match:
             batch_num = int(batch_match.group(1))
@@ -155,9 +243,13 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
             day_match = re.search(r"Ngày\s*(\d+)", line_clean, re.IGNORECASE)
             day_val = int(day_match.group(1)) if day_match else (0 if batch_num == 1 else None)
             
-            # Tìm số tiền trước VND/đ/đồng
-            amt_match = re.search(r"([\d.,]+)\s*(?:VND|đ|đồng)", line_clean, re.IGNORECASE)
-            amt_val = parse_vnd_int(amt_match.group(1)) if amt_match else None
+            # Tìm số tiền trước đơn vị tiền / tiếng lóng
+            amt_match = re.search(
+                r"([\d.,]+\s*(?:k|nghìn|ngàn|cành|lít|tr(?:iệu)?|củ|tỷ|tỏi|VND|đồng|đ))",
+                line_clean,
+                re.IGNORECASE,
+            )
+            amt_val = parse_vietnamese_currency_vnd(amt_match.group(1)) if amt_match else None
 
             if day_val is not None and amt_val is not None:
                 schedule.append({
@@ -169,9 +261,13 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
 
         # --- 3. Đơn giá (base_unit_price_vnd) ---
         # Chỉ lấy từ nhãn "Đơn giá" hoặc "Giá/đơn vị" (tránh "Giá ... trả ngay")
-        unit_price_match = re.match(r"^(?:Đơn giá|Giá/đơn vị)[:\s]*([\d.,]+)", line_clean, re.IGNORECASE)
+        unit_price_match = re.match(
+            r"^(?:Đơn giá|Giá/đơn vị)[:\s]*([\d.,]+\s*(?:k|nghìn|ngàn|cành|lít|tr(?:iệu)?|củ|tỷ|tỏi|VND|đồng|đ)?)",
+            line_clean,
+            re.IGNORECASE,
+        )
         if unit_price_match:
-            price_val = parse_vnd_int(unit_price_match.group(1))
+            price_val = parse_vietnamese_currency_vnd(unit_price_match.group(1))
             if price_val is not None and price_val > 0:
                 fields["base_unit_price_vnd"] = ExtractedField(
                     field_name="base_unit_price_vnd",
@@ -279,28 +375,42 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
                 )
 
     if "base_unit_price_vnd" not in fields:
-        informal_price_k = re.search(r"(?:giá|đơn giá)[:\s]*([\d.,]+)\s*k(?:\s*/\s*([^\s,;]+))?", raw_text, re.IGNORECASE)
-        if informal_price_k:
-            p_num = float(informal_price_k.group(1).replace(",", "."))
-            p_int = int(p_num * 1000)
-            fields["base_unit_price_vnd"] = ExtractedField(
-                field_name="base_unit_price_vnd",
-                value=p_int,
-                source_snippet=informal_price_k.group(0).strip(),
-            )
+        informal_price = re.search(
+            r"(?:giá|đơn giá)[:\s]*([\d.,]+\s*(?:k|nghìn|ngàn|cành|lít|tr(?:iệu)?|củ|tỷ|tỏi|VND|đồng|đ))(?:\s*/\s*([^\s,;]+))?",
+            raw_text,
+            re.IGNORECASE,
+        )
+        if informal_price:
+            p_int = parse_vietnamese_currency_vnd(informal_price.group(1))
+            if p_int is not None and p_int > 0:
+                fields["base_unit_price_vnd"] = ExtractedField(
+                    field_name="base_unit_price_vnd",
+                    value=p_int,
+                    source_snippet=informal_price.group(0).strip(),
+                )
 
     if not schedule:
-        dep_match = re.search(r"cọc\s*([\d.,]+)\s*tr(?:iệu)?(?:\s*ngày\s*(\d+))?", raw_text, re.IGNORECASE)
+        dep_match = re.search(
+            r"cọc\s*([\d.,]+\s*(?:k|nghìn|ngàn|cành|lít|tr(?:iệu)?|củ|tỷ|tỏi|VND|đồng|đ))(?:\s*ngày\s*(\d+))?",
+            raw_text,
+            re.IGNORECASE,
+        )
         if dep_match:
-            d_amt = int(float(dep_match.group(1).replace(",", ".")) * 1_000_000)
+            d_amt = parse_vietnamese_currency_vnd(dep_match.group(1))
             d_day = int(dep_match.group(2)) if dep_match.group(2) else 0
-            schedule.append({"day": d_day, "amount_vnd": d_amt, "label": "Cọc ngày 0"})
+            if d_amt is not None and d_amt > 0:
+                schedule.append({"day": d_day, "amount_vnd": d_amt, "label": "Cọc ngày 0"})
         
-        rem_match = re.search(r"(?:còn lại|đợt\s*2)\s*([\d.,]+)\s*tr(?:iệu)?.*?(?:sau\s*(\d+)\s*ngày|ngày\s*(\d+))", raw_text, re.IGNORECASE)
+        rem_match = re.search(
+            r"(?:còn lại|đợt\s*2)\s*([\d.,]+\s*(?:k|nghìn|ngàn|cành|lít|tr(?:iệu)?|củ|tỷ|tỏi|VND|đồng|đ)).*?(?:sau\s*(\d+)\s*ngày|ngày\s*(\d+))",
+            raw_text,
+            re.IGNORECASE,
+        )
         if rem_match:
-            r_amt = int(float(rem_match.group(1).replace(",", ".")) * 1_000_000)
+            r_amt = parse_vietnamese_currency_vnd(rem_match.group(1))
             r_day = int(rem_match.group(2) or rem_match.group(3) or 14)
-            schedule.append({"day": r_day, "amount_vnd": r_amt, "label": f"Còn lại (Ngày {r_day})"})
+            if r_amt is not None and r_amt > 0:
+                schedule.append({"day": r_day, "amount_vnd": r_amt, "label": f"Còn lại (Ngày {r_day})"})
 
     if schedule and "payment_schedule" not in fields:
         schedule.sort(key=lambda x: x["day"])

@@ -10,6 +10,7 @@ from tests.api_client import TEST_ADMIN_TOKEN
 from backend.main import app
 from backend.engines.quote_validator import (
     parse_vnd_int,
+    parse_vietnamese_currency_vnd,
     extract_quote_fields_rule_based,
     convert_raw_quote_to_fields,
     cross_validate_quote,
@@ -196,6 +197,28 @@ class TestQuoteParser(unittest.TestCase):
         response = client.post("/api/quotes/confirm", json=payload)
 
         self.assertEqual(response.status_code, 422)
+
+    def test_parse_vietnamese_currency_slang_deterministic(self):
+        """Tiền lóng Việt Nam ('lít' = 100k, 'cành'/'k' = 1k, 'củ'/'tr' = 1M) phải quy đổi chính xác."""
+        self.assertEqual(parse_vietnamese_currency_vnd("1 lít"), 100_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("2,5 lít"), 250_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("50 cành"), 50_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("65k"), 65_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("1,5tr"), 1_500_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("30 củ"), 30_000_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("1.2 tỷ"), 1_200_000_000)
+        self.assertEqual(parse_vietnamese_currency_vnd("65.000 VND"), 65_000)
+        self.assertIsNone(parse_vietnamese_currency_vnd(""))
+        self.assertIsNone(parse_vietnamese_currency_vnd("12.34"))
+
+    def test_zalo_slang_lit_and_cu_extraction(self):
+        """Báo giá có 'lít' và 'củ' phải ra 200.000 đ/sp và 35.000.000 đ cọc, không bị lệch 100 lần."""
+        raw = "báo 300 hộp carton giá 2 lít/cái, cọc 35 củ ngày 0, còn lại 25tr trả sau 14 ngày"
+        res = extract_quote_fields_rule_based(raw)
+        self.assertEqual(res.fields["base_unit_price_vnd"].value, 200_000)
+        sched = res.fields["payment_schedule"].value
+        self.assertEqual(sched[0]["amount_vnd"], 35_000_000)
+        self.assertEqual(sched[1]["amount_vnd"], 25_000_000)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from backend.auth import (
     auth_required,
     get_workspace_principal,
     require_workspace_role,
+    validate_auth_startup_config,
 )
 from backend.main import app
 
@@ -135,3 +136,27 @@ def test_production_cannot_disable_auth_with_environment_override(monkeypatch):
 
     assert auth_required() is True
     assert client.get("/api/ai/health").status_code == 401
+
+
+def test_unconfigured_environment_fails_closed(monkeypatch):
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("TEST_MODE", raising=False)
+    monkeypatch.delenv("SUPABASE_AUTH_REQUIRED", raising=False)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+
+    assert auth_required() is True
+
+
+def test_staging_cannot_disable_auth_and_startup_validates(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setenv("SUPABASE_AUTH_REQUIRED", "false")
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("ADMIN_TOKEN", raising=False)
+
+    assert auth_required() is True
+    with pytest.raises(RuntimeError):
+        validate_auth_startup_config()
+
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    monkeypatch.setenv("ADMIN_TOKEN", "x" * 32)
+    validate_auth_startup_config()
