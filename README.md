@@ -14,12 +14,13 @@ AE/
 ├── .gitignore                           # Loại trừ venv, dist, *.db, cache
 ├── .dockerignore                        # Loại trừ khi đóng gói container
 ├── Dockerfile                           # Docker container hóa backend (Python 3.12-slim)
-├── .github/workflows/test.yml           # CI/CD tự động chạy toàn bộ 118 bài kiểm thử
+├── .github/workflows/test.yml           # CI/CD tự động chạy bộ kiểm thử Pytest
 ├── requirements.txt                     # Ghim phiên bản các thư viện chính thức
 ├── README.md                            # Tài liệu hướng dẫn & nghiệm thu
 ├── conftest.py                          # Cấu hình Pytest, cô lập DB tạm, bảo toàn DB gốc
 ├── backend/
 │   ├── main.py                          # FastAPI REST API + Middleware + phục vụ SPA
+│   ├── auth.py                           # Xác minh Supabase JWT, membership và role workspace
 │   ├── config.py                        # Model ID validation, Key redaction, DB path, Limits
 │   ├── middleware.py                    # Request-ID tracing & Rate limiting middleware
 │   ├── database/
@@ -36,7 +37,8 @@ AE/
 │   │   ├── market_screener_a.py         # Chức năng A: Sàng lọc ngách 4 tiêu chí
 │   │   ├── quote_validator.py           # Bộ tách báo giá tuyến tính chống ReDoS, kiểm tra số học
 │   │   ├── morphos_engine_b.py          # Động cơ MORPHOS xác định (Chi trước - Thu sau)
-│   │   └── counterfactual_solver.py     # Bộ giải 4 đòn bẩy phản thực hợp nhất công thức thâm hụt
+│   │   ├── counterfactual_solver.py     # Bộ giải 4 đòn bẩy phản thực hợp nhất công thức thâm hụt
+│   │   └── copilot_agent.py             # AI chọn công cụ; công cụ chỉ dùng dữ liệu workspace đã lưu
 │   └── ai/
 │       ├── gemini_gateway.py            # GeminiProductionGateway (google-genai SDK chuẩn)
 │       ├── schemas.py                   # Pydantic v2 schemas xác thực chặt chẽ đầu vào
@@ -49,7 +51,7 @@ AE/
 │       ├── services/api.ts              # REST client gọi FastAPI, xử lý lỗi an toàn
 │       └── components/
 │           ├── layout/Header.tsx        # 4 trạng thái Gemini badge & nút verify
-│           ├── chat/AiAdvisorChatbox.tsx# Chatbox với 4 huy hiệu trạng thái (DEMO/FALLBACK/LIVE/BLOCKED)
+│           ├── chat/AiAdvisorChatbox.tsx# Chatbox cố vấn có công cụ phân tích được AI lựa chọn
 │           ├── step1_market/            # Data Hub upload, RAG query, Evidence Data Label & Provenance
 │           ├── step2_quote/             # Giao diện chia đôi màn hình, xác nhận snapshot HITL tại server
 │           ├── step3_morphos/           # Biểu đồ bước dòng tiền, chi phí vốn ngầm, đòn bẩy phản thực
@@ -95,16 +97,29 @@ AE/
    - Quy tắc Chi trước — Thu sau cùng ngày để phát hiện thâm hụt tức thời.
    - Khấu trừ tiền mặt nghiêm ngặt qua lịch thanh toán để tránh tính đôi chi phí.
    - 3 trạng thái kết luận: `DATA_INCOMPLETE`, `REJECTED`, `CONDITIONAL`.
-7. **Bộ Giải Phản Thực Thống Nhất (Counterfactual Solver):**
+7. **Radar Sinh tồn dựa trên giả định do doanh nghiệp khai báo:**
+   - Bối cảnh tài chính lưu khoản thu dự kiến, chi phí vận hành lặp theo chu kỳ 30 ngày và lịch thanh toán nhà cung cấp.
+   - Khoản thu Ngày 0 được ghi vào số dư đầu kỳ của Runway; khoản thu CSV/XLSX nhận diện VND/CNY theo mã tiền tệ, không suy đoán theo độ lớn số tiền.
+   - Mỗi lần nhập hoặc gửi tối đa 100 khoản thu; file vượt giới hạn cần được chia nhỏ.
+   - Không tự chèn khoản chi mẫu vào phép tính; chỉ dùng dữ liệu mẫu khi người dùng chủ động nạp preset `SYNTHETIC`.
+   - Chưa đủ cả khoản thu lẫn khoản chi thì không chạy Runway, ma trận cú sốc hoặc đòn bẩy.
+   - True Margin cho phép nhập chi phí thực tế trên mỗi đơn hoàn; mức 15.000 VND mặc định chỉ là giả định ban đầu.
+8. **Bộ Giải Phản Thực Thống Nhất (Counterfactual Solver):**
    - Sử dụng chung công thức thâm hụt tối đa (`max_shortfall`) cho Đòn bẩy 2 và Đòn bẩy 3.
    - Đòn bẩy 1: Dòng tiền thu bổ sung tối thiểu để tránh âm quỹ.
    - Đòn bẩy 2: Ngày sớm nhất có thể thanh toán Đợt 2 an toàn (tính theo dòng tiền thu thực tế).
    - Đòn bẩy 3: Mức thanh toán Đợt 1 tối đa tại Ngày 0.
    - Đòn bẩy 4: Số lượng đặt tối đa doanh nghiệp có thể tự mua bằng vốn hiện có.
    - Trạng thái `DATA_INCOMPLETE` trả về `solver_status = "NOT_APPLICABLE"`.
-8. **Nhật Ký Kiểm Toán Bất Biến (Immutable Audit Trail):**
+9. **Nhật Ký Kiểm Toán Bất Biến (Immutable Audit Trail):**
    - Trigger SQLite chặn tuyệt đối thao tác `UPDATE` và `DELETE` trên bảng `audit_events`.
    - Cột `seq INTEGER PRIMARY KEY AUTOINCREMENT` bảo đảm tính tuần tự đơn điệu.
+10. **AI Chatbox có dùng công cụ phân tích:**
+   - Khi Gemini hoạt động, mô hình chọn công cụ runway/cú sốc theo ý định hội thoại; backend mới là nơi thực thi phép tính.
+   - Công cụ chỉ lấy bối cảnh đã lưu trong workspace; thiếu dữ liệu hoặc thiếu mức cú sốc thì không tự điền giá trị mẫu.
+   - Khi Gemini chưa cấu hình, chat chuyển sang chế độ ngoại tuyến và không tự chạy các công cụ AI.
+   - Phản hồi gắn nhãn **AI soạn nháp**; backend đối chiếu số liệu với nội dung người dùng, ngữ cảnh đã lọc và kết quả công cụ, rồi chặn bản nháp có số chưa đối chiếu.
+   - Nhật ký hỏi–đáp được lưu theo workspace trong SQLite của backend; thành viên có quyền ghi mới được xóa nhật ký chung.
 
 ---
 
@@ -136,21 +151,71 @@ loopback khi chạy cục bộ. Nếu triển khai qua mạng, hãy giới hạn
 Các API cấu hình Gemini, nhật ký và telemetry dùng `X-Admin-Token`.
 MCP chạy bằng stdio và đọc workspace `default`.
 
+**Triển khai production.** Production luôn bắt buộc xác thực Supabase, kể cả khi
+`SUPABASE_AUTH_REQUIRED=false` được cấu hình nhầm. Hãy đặt `SUPABASE_URL` và
+`APP_ENV=production`; không mở backend ra mạng công cộng trước khi xác minh luồng
+đăng nhập, membership và HTTPS/reverse proxy.
+
 ### 3.2. Chạy với Docker
 ```bash
-# Build Docker image cho Backend
-docker build -t vietbiz-genesis-backend:latest .
+# Sao chép .env.example thành .env, sau đó cấu hình SUPABASE_URL,
+# VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY (publishable/anon key).
+docker compose up --build -d
 
-# Chạy container
-docker run -d -p 127.0.0.1:8000:8000 --name vietbiz-api \
-  --env-file .env \
-  vietbiz-genesis-backend:latest
+# Xem trạng thái và log
+docker compose ps
+docker compose logs -f api
 ```
+Ứng dụng mở tại `http://127.0.0.1:8080`; API chỉ bind vào loopback
+`127.0.0.1:8000`. Compose bật xác thực production và gắn database vào named
+volume `vietbiz-genesis-data`, nên dữ liệu còn nguyên khi thay container. Không
+dùng `docker compose down -v` trừ khi chủ động xóa dữ liệu; cần sao lưu volume
+định kỳ. Healthcheck của container dùng `/healthz`, không gọi dịch vụ Gemini.
+
+#### Sao lưu và khôi phục SQLite
+
+Backup có kiểm tra `integrity_check`, đọc nhất quán cả WAL và không ghi đè file
+backup đã tồn tại. Chọn tên file mới cho mỗi lần sao lưu:
+
+```powershell
+docker compose exec -T api python scripts/sqlite_backup.py backup `
+  --source /app/data/vietbiz.db `
+  --destination /app/backups/vietbiz-backup-20261125T214900Z.sqlite
+```
+
+Khôi phục cần dừng API trước. Nếu database đích đã tồn tại, `--overwrite` sẽ
+được yêu cầu và công cụ tự tạo bản an toàn của database cũ trước khi thay thế:
+
+```powershell
+docker compose stop api
+docker compose run --rm --no-deps api python scripts/sqlite_backup.py restore `
+  --backup /app/backups/vietbiz-backup-20261125T214900Z.sqlite `
+  --target /app/data/vietbiz.db --overwrite
+docker compose up -d api web
+```
+
+Các file trong `backups/` chứa dữ liệu SQLite chưa mã hóa. Giới hạn quyền truy
+cập và mã hóa trước khi sao chép ra khỏi máy; công cụ hiện chưa tự lập lịch,
+đẩy backup off-site hay xóa backup cũ.
+
+#### Kiểm tra staging
+
+```powershell
+$env:STAGING_API_BASE_URL = "https://staging.example.com"
+# Nếu tài khoản có nhiều workspace, chọn workspace cần kiểm tra:
+$env:STAGING_WORKSPACE_ID = "workspace-id"
+python scripts/staging_smoke_check.py
+```
+
+Script kiểm tra liveness, xác nhận API từ chối truy cập ẩn danh và hỏi token
+Supabase không hiển thị trên màn hình để thử quyền truy cập đã đăng nhập. Token
+chỉ được dùng trong tiến trình kiểm tra, không ghi vào log. `STAGING_WORKSPACE_ID`
+là tùy chọn; cần đặt khi access token có nhiều membership.
 
 ### 3.3. Thiết lập Frontend (React + Vite)
 ```powershell
 cd frontend
-npm install
+npm ci
 npm run build
 # hoặc chạy dev server
 npm run dev
@@ -160,29 +225,35 @@ npm run dev
 
 ## 4. Kiểm Thử Hệ Thống (Test Suite)
 
-Chạy toàn bộ **118 bài kiểm thử tự động** (kèm 40 subtests) với Pytest:
+Chạy toàn bộ bài kiểm thử tự động với Pytest:
 ```powershell
 pytest -q
 ```
 
-### Kết quả kiểm thử (118/118 bài ĐẠT 100%):
+### Kết quả kiểm thử gần nhất (185 bài đạt, 40 subtests):
 - `tests/test_vietbiz_genesis.py`: 6/6 tests passed (Quy trình tích hợp 4 bước chuẩn).
 - `tests/test_niche_ai_suggestion.py`: 4/4 tests passed (AI gợi ý ngách từ Data Hub & sàng lọc top 3).
-- `tests/test_business_context_and_comparison.py`: 6/6 tests passed (Bối cảnh doanh nghiệp, so sánh đa NCC, trễ đối soát).
+- `tests/test_business_context_and_comparison.py`: 8/8 tests passed (Bối cảnh doanh nghiệp, lịch thu/chi runway, so sánh đa NCC).
 - `tests/test_chat_and_config.py`: 16/16 tests passed (Chế độ chat demo không số liệu ảo, lọc injection, quản lý key an toàn).
 - `tests/test_counterfactual.py`: 7/7 tests passed (4 đòn bẩy phản thực thống nhất công thức, xử lý an toàn DATA_INCOMPLETE).
-- `tests/test_database_schema.py`: 9/9 tests passed (Trigger SQLite chống sửa/xóa audit, khởi tạo lười DBManager).
+- `tests/test_database_schema.py`: 11/11 tests passed (Trigger SQLite chống sửa/xóa audit, migration và lỗi khởi tạo).
+- `tests/test_financial_corrections.py`: 9/9 tests passed (VND/CNY, định dạng `15.000`, khoản thu ngày 0, giới hạn đầu vào).
 - `tests/test_hybrid_rag.py`: 4/4 tests passed (Cô lập workspace, BM25 + Vector RRF, ngưỡng liên quan).
 - `tests/test_morphos_20_cases.py`: 7/7 tests passed, 20 subtests (20/20 benchmark cases đối chứng ĐẠT 100%, chi phí vốn ngầm 364 & 365 ngày).
 - `tests/test_negotiation_strategies.py`: 6/6 tests passed (3 chiến thuật đàm phán, bảo mật số dư, kiểm chứng số học).
 - `tests/test_order_options.py`: 5/5 tests passed (Tối ưu số lượng nhập, phân tích độ nhạy, tính phí hoàn COD).
-- `tests/test_phase8_infra.py`: 5/5 tests passed (X-Request-ID header, Rate Limiter 429, kiểm tra tệp hạ tầng Docker/CI).
+- `tests/test_phase8_infra.py`: 6/6 tests passed (X-Request-ID header, Rate Limiter 429, kiểm tra tệp hạ tầng Docker/CI).
 - `tests/test_quote_image_and_clause_risks.py`: 8/8 tests passed (Multimodal OCR ảnh/PDF scan, phát hiện rủi ro điều khoản).
 - `tests/test_quote_parser.py`: 7/7 tests passed (Parse tuyến tính ReDoS an toàn < 0.5s, parse VND chuẩn hóa, Zalo tự do).
 - `tests/test_rag.py`: 8/8 tests passed (Embedding batch, SHA-256 fallback vector deterministic, lọc câu hỏi ngoài ngành).
 - `tests/test_security_and_mcp.py`: 7/7 tests passed (Bảo vệ endpoint cấu hình key, Allowlist MCP, đối chiếu số học).
+- `tests/test_supabase_auth.py`: 8/8 tests passed (JWT issuer/audience, workspace membership, production auth và local mode).
 - `tests/test_stress_matrix.py`: 6/6 tests passed (Stress test ma trận dữ liệu lớn, kiểm thử độ ổn định).
+- `tests/test_survival_context.py`: 2/2 tests passed (Lịch nhắc chỉ hiện thu/chi đã khai báo, không sinh dữ liệu mẫu).
+- `tests/test_true_margin_calculator.py`: 1/1 tests passed (Chi phí hoàn thực tế được tính theo tỷ lệ hoàn).
 - `tests/test_workspace_access.py`: 7/7 tests passed (Kiểm soát quyền truy cập workspace đa người dùng).
 
 > [!NOTE]
 > Mọi bài test đều chạy trên cơ sở dữ liệu tạm thời (`temp_vietbiz.db`). Cơ chế đối chứng tự động trong `conftest.py` đảm bảo tuyệt đối không làm thay đổi số dòng dữ liệu trong cơ sở dữ liệu gốc `data/vietbiz.db`.
+>
+> Supabase Auth/membership đã có nền tảng tích hợp; dữ liệu ứng dụng và RAG hiện vẫn lưu trên SQLite/FTS5. Xem [hướng dẫn thiết lập Supabase](docs/supabase-auth-setup.md); chưa được xem đây là triển khai PostgreSQL production hoàn chỉnh.

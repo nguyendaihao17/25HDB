@@ -20,19 +20,20 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Sao chép mã nguồn backend và dữ liệu mẫu
+# Sao chép mã nguồn backend; dữ liệu runtime được giữ trong volume riêng.
 COPY backend/ ./backend/
-COPY data/ ./data/
+COPY scripts/sqlite_backup.py ./scripts/sqlite_backup.py
 
-# Tạo thư mục dữ liệu nếu chưa tồn tại
-RUN mkdir -p /app/data
+# Tạo các thư mục runtime nếu chưa tồn tại
+RUN mkdir -p /app/data /app/backups
+VOLUME ["/app/data"]
 
 # Expose cổng dịch vụ
 EXPOSE 8000
 
 # Healthcheck endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/api/ai/health || exit 1
+    CMD curl -f http://localhost:8000/healthz || exit 1
 
 # Khởi chạy dịch vụ FastAPI bằng Uvicorn
 CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

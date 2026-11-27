@@ -44,6 +44,20 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
     return [];
   });
   const [nextId, setNextId] = useState(inflows.length);
+  const paymentRows = quote?.payment_schedule ?? manualPayments;
+  const paymentTotal = paymentRows.reduce((total, payment) => total + (Number.isFinite(payment.amount_vnd) ? payment.amount_vnd : 0), 0);
+  const inflowTotal = inflows.reduce((total, inflow) => total + (Number.isFinite(inflow.amount_vnd) ? inflow.amount_vnd : 0), 0);
+  const incompletePaymentCount = paymentRows.filter(payment => !Number.isFinite(payment.amount_vnd)).length;
+  const updateManualPayment = (id: number, field: 'day' | 'amount_vnd' | 'label', value: string) => {
+    setManualPayments(rows => rows.map(row => row.id !== id ? row : field === 'label'
+      ? { ...row, label: value }
+      : { ...row, [field]: value === '' ? NaN : Number(value) }));
+  };
+  const updateInflow = (id: number, field: 'day' | 'amount_vnd' | 'label', value: string) => {
+    setInflows(rows => rows.map(row => row.id !== id ? row : field === 'label'
+      ? { ...row, label: value }
+      : { ...row, [field]: value === '' ? NaN : Number(value) }));
+  };
   const toggleUncertain = (id: number) =>
     setInflows(rows => rows.map(r => r.id === id ? { ...r, is_uncertain: !r.is_uncertain } : r));
   const [expanded, setExpanded] = useState(!plan);
@@ -95,9 +109,9 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
   };
 
   return (
-    <Card className="space-y-5">
+      <Card className="morphos-input-card space-y-5">
       <SectionHeader title="Thiết lập dòng tiền" description={quote ? 'Các mốc ngày tính từ ngày nhận báo giá. Để trống khoản thu nếu chưa dự kiến.' : 'Các mốc ngày tính từ ngày 0 của kịch bản. Nhập dữ liệu phương án và lịch chi; khoản thu có thể để trống nếu chưa dự kiến.'} icon={<Wallet className="size-4" />} action={plan && <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? 'Thu gọn' : 'Sửa dữ liệu'}</Button>} />
-      <form onSubmit={submit} className={expanded ? 'grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]' : 'hidden'}>
+      <form onSubmit={submit} className={expanded ? 'morphos-input-grid grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,0.9fr)]' : 'hidden'}>
         <fieldset disabled={evaluating} className="space-y-5">
           {!quote && <div className="grid gap-3 rounded-card border border-warning/35 bg-warning-tint/30 p-3.5 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -146,9 +160,9 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
               <Button type="button" variant="secondary" size="sm" disabled={manualPayments.length >= 100} leftIcon={<Plus className="size-4" />} onClick={() => { setManualPayments(rows => [...rows, { id: nextPaymentId, day: 0, amount_vnd: NaN, label: '' }]); setNextPaymentId(id => id + 1); }}>Thêm đợt</Button>
             </div>
             {manualPayments.map((payment, index) => <div key={payment.id} className="mt-3 grid grid-cols-2 items-end gap-2 rounded-card border border-border p-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto]">
-              <label className="col-span-2 grid gap-1.5 text-xs text-muted sm:col-span-1">Tên đợt<input name={'payment-label-' + payment.id} className="workspace-input" defaultValue={payment.label} placeholder={`Đợt thanh toán ${index + 1}`} /></label>
-              <label className="grid gap-1.5 text-xs text-muted">Ngày<input name={'payment-day-' + payment.id} type="number" min={0} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(payment.day) ? undefined : payment.day} /></label>
-              <label className="grid gap-1.5 text-xs text-muted">Số tiền (VND)<input name={'payment-amount-' + payment.id} type="number" min={1} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(payment.amount_vnd) ? undefined : payment.amount_vnd} /></label>
+              <label className="col-span-2 grid gap-1.5 text-xs text-muted sm:col-span-1">Tên đợt<input name={'payment-label-' + payment.id} className="workspace-input" defaultValue={payment.label} onChange={event => updateManualPayment(payment.id, 'label', event.target.value)} placeholder={`Đợt thanh toán ${index + 1}`} /></label>
+              <label className="grid gap-1.5 text-xs text-muted">Ngày<input name={'payment-day-' + payment.id} type="number" min={0} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(payment.day) ? undefined : payment.day} onChange={event => updateManualPayment(payment.id, 'day', event.target.value)} /></label>
+              <label className="grid gap-1.5 text-xs text-muted">Số tiền (VND)<input name={'payment-amount-' + payment.id} type="number" min={1} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(payment.amount_vnd) ? undefined : payment.amount_vnd} onChange={event => updateManualPayment(payment.id, 'amount_vnd', event.target.value)} /></label>
               <Button type="button" variant="ghost" size="sm" aria-label={'Xóa đợt thanh toán ' + (index + 1)} disabled={manualPayments.length === 1} onClick={() => setManualPayments(rows => rows.filter(row => row.id !== payment.id))}><Trash2 className="size-4" /></Button>
             </div>)}
           </div>}
@@ -159,9 +173,9 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
             </div>
             {inflows.map((inflow, index) => (
               <div key={inflow.id} className={`mt-3 grid grid-cols-2 items-end gap-2 rounded-card border p-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] transition-colors ${inflow.is_uncertain ? 'border-dashed border-warning/60 bg-warning-tint/60' : 'border-border'}`}>
-                <label className={`col-span-2 grid gap-1.5 text-xs sm:col-span-1 ${inflow.is_uncertain ? 'text-warning' : 'text-muted'}`}>Tên khoản thu<input name={'label-' + inflow.id} className="workspace-input" defaultValue={inflow.label} /></label>
-                <label className={`grid gap-1.5 text-xs ${inflow.is_uncertain ? 'text-warning' : 'text-muted'}`}>Ngày<input name={'day-' + inflow.id} type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(inflow.day) ? undefined : inflow.day} /></label>
-                <label className={`grid gap-1.5 text-xs ${inflow.is_uncertain ? 'text-warning' : 'text-muted'}`}>Số tiền (VND)<input name={'amount-' + inflow.id} type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(inflow.amount_vnd) ? undefined : inflow.amount_vnd} /></label>
+                <label className={`col-span-2 grid gap-1.5 text-xs sm:col-span-1 ${inflow.is_uncertain ? 'text-warning' : 'text-muted'}`}>Tên khoản thu<input name={'label-' + inflow.id} className="workspace-input" defaultValue={inflow.label} onChange={event => updateInflow(inflow.id, 'label', event.target.value)} /></label>
+                <label className={`grid gap-1.5 text-xs ${inflow.is_uncertain ? 'text-warning' : 'text-muted'}`}>Ngày<input name={'day-' + inflow.id} type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(inflow.day) ? undefined : inflow.day} onChange={event => updateInflow(inflow.id, 'day', event.target.value)} /></label>
+                <label className={`grid gap-1.5 text-xs ${inflow.is_uncertain ? 'text-warning' : 'text-muted'}`}>Số tiền (VND)<input name={'amount-' + inflow.id} type="number" min={1} max={Number.MAX_SAFE_INTEGER} step={1} required className="workspace-input tabular-nums" defaultValue={Number.isNaN(inflow.amount_vnd) ? undefined : inflow.amount_vnd} onChange={event => updateInflow(inflow.id, 'amount_vnd', event.target.value)} /></label>
                 <Button type="button" variant="ghost" size="sm" aria-label={'Xóa khoản thu ' + (index + 1)} onClick={() => setInflows(rows => rows.filter(row => row.id !== inflow.id))}><Trash2 className="size-4" /></Button>
                 <label className="col-span-2 flex items-center gap-2 text-xs text-muted cursor-pointer select-none">
                   <input type="checkbox" name={'uncertain-' + inflow.id} checked={inflow.is_uncertain ?? false} onChange={() => toggleUncertain(inflow.id)} className="accent-warning" />
@@ -172,16 +186,38 @@ export function MorphosInputs({ quote, plan, defaultContext, evaluating, onEvalu
           </div>
           <Button type="submit" isLoading={evaluating} rightIcon={<ArrowRight className="size-4" />}>{evaluating ? 'Đang mô phỏng' : 'Chạy mô phỏng'}</Button>
         </fieldset>
-        <aside className="workspace-tinted-panel row-start-1 min-w-0 self-start rounded-card border border-border p-4 xl:col-start-2">
-          <h3 className="text-sm font-semibold">{quote ? 'Lịch trả theo báo giá' : 'Tóm tắt lịch thanh toán'}</h3>
-          <ul className="mt-3 divide-y divide-border">
-            {(quote?.payment_schedule ?? manualPayments).map((payment, index) => (
-              <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-sm">
-                <span className="text-muted">Ngày {payment.day}</span>
-                <strong className="break-words tabular-nums">{Number.isFinite(payment.amount_vnd) ? formatVnd(payment.amount_vnd) : 'Chưa nhập'}</strong>
-              </li>
-            ))}
-          </ul>
+        <aside className="morphos-scenario-summary workspace-tinted-panel min-w-0 self-start rounded-card border border-border p-4 xl:sticky xl:top-24">
+          <div className="border-b border-border pb-3">
+            <p className="text-caption font-semibold uppercase tracking-[.12em] text-muted">Tóm tắt kịch bản</p>
+            <h3 className="mt-1 text-h3">Dòng tiền dự kiến</h3>
+          </div>
+          <div className="grid grid-cols-2 gap-2 py-3">
+            <div className="morphos-summary-metric">
+              <span>Khoản chi đã nhập</span>
+              <strong>{paymentRows.length ? formatVnd(paymentTotal) : 'Chưa có'}</strong>
+              <small>{incompletePaymentCount ? `${incompletePaymentCount} đợt thiếu số tiền` : `${paymentRows.length} đợt thanh toán`}</small>
+            </div>
+            <div className="morphos-summary-metric is-inflow">
+              <span>Khoản thu dự kiến</span>
+              <strong>{inflows.length ? formatVnd(inflowTotal) : 'Chưa có'}</strong>
+              <small>{inflows.length ? `${inflows.length} khoản thu` : 'Chưa nhập khoản thu'}</small>
+            </div>
+          </div>
+          <h4 className="border-t border-border pt-3 text-caption font-semibold text-muted">LỊCH THANH TOÁN</h4>
+          {paymentRows.length ? (
+            <ol className="morphos-schedule-list mt-1 divide-y divide-border">
+              {paymentRows.map((payment, index) => (
+                <li key={index} className="flex min-w-0 items-start gap-2.5 py-2.5 text-sm">
+                  <span className="morphos-schedule-day">{Number.isFinite(payment.day) ? `N${payment.day}` : '—'}</span>
+                  <span className="min-w-0 flex-1">
+                    <strong className="block break-words text-xs font-semibold text-fg">{payment.label || `Đợt thanh toán ${index + 1}`}</strong>
+                    <span className="mt-0.5 block break-words text-caption text-muted">{Number.isFinite(payment.amount_vnd) ? formatVnd(payment.amount_vnd) : 'Chưa nhập số tiền'}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="py-3 text-sm text-muted">Chưa có lịch thanh toán.</p>}
+          {inflows.some(inflow => inflow.is_uncertain) && <p className="mt-2 rounded-control border border-warning/25 bg-warning/10 p-2.5 text-caption text-warning">Có khoản thu chưa chắc chắn; kết quả sẽ cần được xem xét thận trọng.</p>}
         </aside>
       </form>
     </Card>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Table, ShieldAlert, AlertTriangle, CheckCircle2, TrendingUp, TrendingDown, Scale, Info, RefreshCw } from 'lucide-react';
-import { Card, SectionHeader, EmptyState, Skeleton } from '../common';
+import { Table, AlertTriangle, Scale, Info, RefreshCw, Download } from 'lucide-react';
+import { Card, SectionHeader, EmptyState, Skeleton, Button } from '../common';
 import { api } from '../../services/api';
 import { formatVnd } from '../../utils/formatters';
 import type { VarianceSummaryResponse, ActualEventType } from '../../types';
@@ -50,6 +50,36 @@ export const VarianceSummary: React.FC<VarianceSummaryProps> = ({
     }
   };
 
+  const exportCsv = () => {
+    if (!data || data.events.length === 0) return;
+    const escapeCsv = (value: string | number | null | undefined) => {
+      const text = value == null ? '' : String(value);
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const rows = [
+      ['Loại sự kiện', 'Ngày kế hoạch', 'Ngày thực tế', 'Sai lệch ngày', 'Số tiền kế hoạch', 'Số tiền thực tế', 'Sai lệch tiền', 'Mô tả'],
+      ...data.events.map(event => [
+        getEventTypeLabel(event.event_type),
+        event.planned_day ?? '',
+        event.actual_day ?? '',
+        event.variance_days ?? ((event.actual_day ?? 0) - (event.planned_day ?? 0)),
+        event.planned_amount_vnd ?? 0,
+        event.actual_amount_vnd ?? 0,
+        event.variance_amount_vnd ?? ((event.actual_amount_vnd ?? 0) - (event.planned_amount_vnd ?? 0)),
+        event.description ?? '',
+      ]),
+    ];
+    const csv = '\ufeff' + rows.map(row => row.map(escapeCsv).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `vietbiz-variance-${decisionId.slice(0, 8)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <Card className="space-y-5">
       <div className="flex items-start justify-between gap-4">
@@ -58,14 +88,27 @@ export const VarianceSummary: React.FC<VarianceSummaryProps> = ({
           description="Đánh giá chi tiết sự chênh lệch về thời gian (tiến độ) và dòng tiền (ngân sách) giữa kế hoạch và thực tế."
           icon={<Scale className="size-4 text-primary" />}
         />
-        <button
-          type="button"
-          onClick={fetchVariance}
-          title="Làm mới tổng hợp"
-          className="focus-ring rounded-control p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
-        >
-          <RefreshCw className="size-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={exportCsv}
+            disabled={!data || data.events.length === 0}
+            disabledTooltip="Cần có ít nhất một sự kiện thực tế để xuất báo cáo."
+            leftIcon={<Download className="size-3.5" />}
+          >
+            Xuất CSV
+          </Button>
+          <button
+            type="button"
+            onClick={fetchVariance}
+            title="Làm mới tổng hợp"
+            className="focus-ring rounded-control p-1.5 text-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <RefreshCw className="size-4" />
+          </button>
+        </div>
       </div>
 
       {/* Tuyên bố miễn trừ trách nhiệm chuẩn */}

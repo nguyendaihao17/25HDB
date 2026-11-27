@@ -34,6 +34,8 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
   const [plannedAmountVnd, setPlannedAmountVnd] = useState<string>('0');
   const [actualAmountVnd, setActualAmountVnd] = useState<string>('0');
   const [description, setDescription] = useState<string>('');
+  const dayVariance = plannedDay !== '' && actualDay !== '' ? Number(actualDay) - Number(plannedDay) : null;
+  const amountVariance = plannedAmountVnd !== '' && actualAmountVnd !== '' ? Number(actualAmountVnd) - Number(plannedAmountVnd) : null;
 
   const fetchEvents = async () => {
     if (!decisionId) return;
@@ -99,7 +101,7 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Form Nhập Sự Kiện Thực Tế */}
-      <Card className="space-y-4">
+      <Card className="tracking-event-form space-y-4">
         <SectionHeader
           title="Ghi nhận sự kiện thực tế"
           description={`Quyết định: ${decisionId} — Cập nhật ngày thực tế và số tiền thực thu/chi.`}
@@ -163,6 +165,7 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
               <input
                 id="planned-day"
                 type="number"
+                min={0}
                 value={plannedDay}
                 onChange={(e) => setPlannedDay(e.target.value)}
                 className="focus-ring w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-fg"
@@ -176,6 +179,7 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
               <input
                 id="actual-day"
                 type="number"
+                min={0}
                 value={actualDay}
                 onChange={(e) => setActualDay(e.target.value)}
                 className="focus-ring w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-fg"
@@ -191,6 +195,7 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
               <input
                 id="planned-amount"
                 type="number"
+                min={0}
                 step="1000"
                 value={plannedAmountVnd}
                 onChange={(e) => setPlannedAmountVnd(e.target.value)}
@@ -208,6 +213,7 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
               <input
                 id="actual-amount"
                 type="number"
+                min={0}
                 step="1000"
                 value={actualAmountVnd}
                 onChange={(e) => setActualAmountVnd(e.target.value)}
@@ -217,6 +223,21 @@ export const ActualInputPanel: React.FC<ActualInputPanelProps> = ({
                 Thực tế: <span className="font-semibold text-fg">{formatVnd(parseInt(actualAmountVnd, 10) || 0)}</span>
               </p>
             </div>
+          </div>
+
+          <div className="tracking-live-variance" role="status" aria-live="polite">
+            <p className="text-caption font-semibold uppercase tracking-[.1em] text-muted">Đối chiếu nhanh</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="tracking-variance-metric">
+                <span>Sai lệch thời gian</span>
+                <strong>{dayVariance == null ? 'Chưa đủ dữ liệu' : dayVariance === 0 ? 'Đúng ngày kế hoạch' : `${dayVariance > 0 ? '+' : ''}${dayVariance} ngày`}</strong>
+              </div>
+              <div className="tracking-variance-metric">
+                <span>Sai lệch số tiền</span>
+                <strong>{amountVariance == null ? 'Chưa đủ dữ liệu' : `${amountVariance > 0 ? '+' : ''}${formatVnd(amountVariance)}`}</strong>
+              </div>
+            </div>
+            <p className="mt-2 text-caption text-muted">Số dương nghĩa là thực tế cao hơn hoặc muộn hơn kế hoạch; số âm nghĩa là thấp hơn hoặc sớm hơn.</p>
           </div>
 
           <div className="flex justify-end pt-2">

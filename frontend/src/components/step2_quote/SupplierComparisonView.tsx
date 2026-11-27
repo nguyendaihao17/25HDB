@@ -20,11 +20,15 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [comparison, setComparison] = useState<SupplierComparisonResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingQuotes, setLoadingQuotes] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const comparisonRequest = useRef(0);
   const reduceMotion = useReducedMotion();
 
   const loadQuotes = async () => {
+    setLoadingQuotes(true);
+    setLoadError(false);
     try {
       const list = await api.listConfirmedQuotes();
       if (list.length >= 2) {
@@ -42,10 +46,14 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
           }
         } catch {
           setConfirmedQuotes(list);
+          if (list.length < 2) setLoadError(true);
         }
       }
-    } catch (err) {
-      console.error('Không thể tải danh sách báo giá:', err);
+    } catch {
+      setConfirmedQuotes([]);
+      setLoadError(true);
+    } finally {
+      setLoadingQuotes(false);
     }
   };
 
@@ -88,8 +96,30 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
     }
   }, [selectedIds]);
 
-  if (confirmedQuotes.length < 2) {
-    return <EmptyState icon={<Layers className="size-5" />} title="Chưa đủ báo giá để so sánh" description="Cần ít nhất hai báo giá để đối chiếu chi phí về kho và dòng tiền." />;
+  if (loadingQuotes || loadError || confirmedQuotes.length < 2) {
+    return (
+      <Card className="quote-comparison-state border-t-2 border-t-[rgb(var(--step-accent)/.55)]">
+        {loadingQuotes ? (
+          <div role="status" className="mx-auto flex min-h-40 max-w-md flex-col items-center justify-center gap-3 text-center">
+            <ProgressBar isIndeterminate label="Đang tải báo giá đã xác nhận…" className="workspace-progress w-full max-w-48" />
+            <p className="text-sm text-muted">Đang chuẩn bị danh sách để so sánh.</p>
+          </div>
+        ) : loadError ? (
+          <div className="mx-auto flex min-h-40 max-w-lg flex-col items-center justify-center gap-3 text-center" role="alert">
+            <span className="grid size-11 place-items-center rounded-control bg-warning/10 text-warning">
+              <AlertTriangle className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-base font-semibold text-fg">Chưa tải được danh sách báo giá</h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted">Kiểm tra kết nối máy chủ rồi thử tải lại. Bạn vẫn có thể tiếp tục nhập và xác nhận báo giá ở phía trên.</p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => void loadQuotes()} leftIcon={<RefreshCw className="size-3.5" />}>Thử tải lại</Button>
+          </div>
+        ) : (
+          <EmptyState icon={<Layers className="size-5" />} title="Chưa đủ báo giá để so sánh" description="Cần ít nhất hai báo giá đã xác nhận. Hãy hoàn tất báo giá hiện tại rồi thêm báo giá tiếp theo." className="min-h-40 border-0 bg-transparent py-5" />
+        )}
+      </Card>
+    );
   }
 
   const chartColor = 'rgb(var(--step-accent))';
@@ -100,7 +130,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   ] as const;
 
   return (
-    <Card id="supplier-comparison" className="space-y-5 sm:space-y-6">
+    <Card id="supplier-comparison" className="quote-comparison-card space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
           <div className="flex items-center gap-2.5">

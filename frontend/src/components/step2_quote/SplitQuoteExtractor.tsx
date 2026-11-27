@@ -391,8 +391,8 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="workspace-tinted-panel flex flex-wrap items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-sm">
+    <div className="quote-extractor space-y-5">
+      <div className="quote-assurance flex flex-wrap items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-sm">
         <div className="flex items-start gap-2.5">
           <span className="section-icon" aria-hidden="true"><ShieldCheck className="size-4" /></span>
           <div className="self-center">
@@ -418,8 +418,8 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         </div>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <Card className="space-y-3 lg:sticky lg:top-[4.75rem]">
+      <div className="quote-extractor-grid grid items-start gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <Card className="quote-source-card space-y-3 xl:sticky xl:top-[4.75rem]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2.5">
               <span className="section-icon" aria-hidden="true"><FileText className="size-4" /></span>
@@ -431,7 +431,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
             onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
-            className={`relative rounded-card transition-colors ${isDragging ? 'ring-2 ring-primary bg-primary/5' : ''}`}
+            className={`quote-dropzone relative rounded-card transition-colors ${isDragging ? 'is-dragging' : ''}`}
           >
             <textarea
               ref={textareaRef}
@@ -489,7 +489,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           <p className="text-caption text-muted">Ảnh được gửi đến dịch vụ AI bên ngoài sau khi loại metadata. Hãy che thông tin cá nhân trên ảnh trước khi tải.</p>
         </Card>
         <div className="min-w-0 space-y-4">
-          <Card className="flex-1 flex flex-col justify-between space-y-4">
+          <Card className="quote-review-card flex flex-col justify-between space-y-4">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 mb-3">
                 <div className="flex items-center gap-2.5">
@@ -527,7 +527,7 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
 
               {/* Khi chưa trích xuất: Neutral Empty State */}
               {!hasExtracted ? (
-                <div className="py-6 space-y-4">
+                <div className="quote-review-empty space-y-4 py-6">
                   <EmptyState
                     icon={<FileText className="w-6 h-6" />}
                     title="Chờ trích xuất báo giá"

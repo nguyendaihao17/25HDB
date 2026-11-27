@@ -20,9 +20,10 @@ def calculate_sku_true_margin(item: SkuMarginInput) -> SkuMarginResult:
     # 1. Phí sàn (Platform fees: Cố định + Dịch vụ + Freeship Xtra/Voucher)
     platform_fee_vnd = int(price * (item.platform_fee_pct / 100.0))
 
-    # 2. Chi phí hoàn hàng bình quân trên mỗi đơn hàng
-    # Phí ship hoàn + hư hại vỏ hộp ước tính 15.000đ/đơn hoàn
-    return_penalty_per_order = int(15000 * (item.return_rate_pct / 100.0))
+    # 2. Chi phí hoàn hàng kỳ vọng trên mỗi đơn giao thành công hoặc thất bại
+    return_penalty_per_order = int(
+        item.return_cost_per_return_vnd * (item.return_rate_pct / 100.0)
+    )
 
     # 3. Tổng chi phí biến đổi
     total_var_costs = (
@@ -72,6 +73,7 @@ def calculate_sku_true_margin(item: SkuMarginInput) -> SkuMarginResult:
         selling_price_vnd=price,
         net_revenue_vnd=net_revenue,
         total_variable_costs_vnd=total_var_costs,
+        expected_return_cost_per_order_vnd=return_penalty_per_order,
         gross_margin_vnd=gross_margin,
         gross_margin_pct=gross_margin_pct,
         net_contribution_margin_vnd=net_contrib,

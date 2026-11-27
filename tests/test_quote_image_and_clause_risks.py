@@ -185,6 +185,38 @@ class TestQuoteImageExtraction(unittest.TestCase):
             self.assertIn("SHIPPING_NOT_MENTIONED", risk_codes)
             self.assertTrue(any(r["source"] == "ai" for r in data["clause_risks"]))
 
+    def test_missing_image_quote_terms_are_not_fabricated(self):
+        png_bytes = self._create_test_image("PNG")
+        mock_raw = RawImageQuoteExtraction(
+            product_name="Hộp carton",
+            quantity=1000,
+            unit=None,
+            base_unit_price_vnd=65000,
+            payment_schedule=[
+                RawPaymentItem(day=0, amount_vnd=65000000, label="Thanh toán"),
+            ],
+        )
+
+        with patch("backend.main.gateway.api_key", "test-key"), \
+             patch("backend.main.gateway._client", MagicMock()), \
+             patch.object(gateway, "generate_structured_multimodal", return_value=mock_raw):
+            response = client.post(
+                "/api/quotes/extract-image",
+                files={"file": ("quote.png", png_bytes, "image/png")},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        fields = data["fields"]
+        self.assertNotIn("sku", fields)
+        self.assertNotIn("unit", fields)
+        self.assertNotIn("moq", fields)
+        self.assertNotIn("quote_valid_until_day", fields)
+        self.assertEqual(fields["quantity"]["source_snippet"], "1,000")
+        self.assertIn("sku", data["missing_required_fields"])
+        self.assertIn("moq", data["missing_required_fields"])
+        self.assertIn("quote_valid_until_day", data["missing_required_fields"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

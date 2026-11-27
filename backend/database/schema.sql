@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS business_context (
     initial_cash_vnd INTEGER NOT NULL CHECK (initial_cash_vnd >= 0),
     min_reserve_vnd INTEGER NOT NULL CHECK (min_reserve_vnd >= 0),
     expected_inflows_json TEXT NOT NULL DEFAULT '[]',
+    fixed_costs_json TEXT NOT NULL DEFAULT '[]',
+    purchase_outflows_json TEXT NOT NULL DEFAULT '[]',
     short_term_loan_rate_annual REAL NOT NULL DEFAULT 0.09 CHECK (short_term_loan_rate_annual >= 0.0),
     platform_settlement_delay_days INTEGER NOT NULL DEFAULT 7 CHECK (platform_settlement_delay_days >= 0),
     target_retail_price_vnd INTEGER CHECK (target_retail_price_vnd IS NULL OR target_retail_price_vnd >= 0),
@@ -112,6 +114,38 @@ CREATE TABLE IF NOT EXISTS business_context (
 -- Index tối ưu truy vấn
 CREATE INDEX IF NOT EXISTS idx_chunks_version ON market_chunks(version_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_record ON market_chunks(record_id);
+
+-- 1B. SỐ LIỆU THỊ TRƯỜNG ĐÃ CHUẨN HÓA TỪ CSV/XLSX VÀ CÁC KẾT NỐI ĐƯỢC ỦY QUYỀN
+CREATE TABLE IF NOT EXISTS market_observations (
+    observation_id TEXT PRIMARY KEY,
+    observation_key TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'other',
+    category TEXT NOT NULL DEFAULT '',
+    product_id TEXT NOT NULL DEFAULT '',
+    product_name TEXT NOT NULL DEFAULT '',
+    seller_id TEXT NOT NULL DEFAULT '',
+    seller_name TEXT NOT NULL DEFAULT '',
+    metric TEXT NOT NULL CHECK(metric IN ('gmv', 'orders', 'price')),
+    metric_value REAL NOT NULL CHECK(metric_value >= 0),
+    unit TEXT NOT NULL,
+    currency TEXT NOT NULL DEFAULT '',
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    period_granularity TEXT NOT NULL CHECK(period_granularity IN ('day', 'month', 'year')),
+    region TEXT NOT NULL DEFAULT '',
+    source_ref TEXT NOT NULL,
+    source_url TEXT NOT NULL DEFAULT '',
+    data_label TEXT NOT NULL CHECK(data_label IN ('actual', 'assumption', 'synthetic')),
+    provenance TEXT NOT NULL DEFAULT 'user_upload',
+    imported_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(workspace_id, observation_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_market_observations_metric_period
+    ON market_observations(workspace_id, metric, period_granularity, period_start);
+CREATE INDEX IF NOT EXISTS idx_market_observations_dimensions
+    ON market_observations(workspace_id, platform, category, region);
 CREATE INDEX IF NOT EXISTS idx_telemetry_quote ON extraction_telemetry(quote_id);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_type);
@@ -148,3 +182,17 @@ CREATE TABLE IF NOT EXISTS actual_events (
 CREATE INDEX IF NOT EXISTS idx_decision_records_ws ON decision_records(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_decision_records_quote ON decision_records(quote_id);
 CREATE INDEX IF NOT EXISTS idx_actual_events_decision ON actual_events(decision_id);
+
+-- 9. LỊCH SỬ TRAO ĐỔI CỐ VẤN AI THEO WORKSPACE
+CREATE TABLE IF NOT EXISTS advisor_chat_turns (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    turn_id TEXT NOT NULL UNIQUE,
+    workspace_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    context_json TEXT NOT NULL DEFAULT '{}',
+    reply_json TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_advisor_chat_turns_workspace_seq
+    ON advisor_chat_turns(workspace_id, seq);

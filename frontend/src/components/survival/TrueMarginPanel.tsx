@@ -17,6 +17,7 @@ export function TrueMarginPanel() {
   const [platformFeePct, setPlatformFeePct] = useState(13.5);
   const [shippingSubsidy, setShippingSubsidy] = useState(5000);
   const [returnRatePct, setReturnRatePct] = useState(6.0);
+  const [returnCostPerReturn, setReturnCostPerReturn] = useState(15000);
   const [packaging, setPackaging] = useState(4000);
   const [adSpend, setAdSpend] = useState(30000);
 
@@ -46,6 +47,7 @@ export function TrueMarginPanel() {
       platform_fee_pct: platformFeePct,
       shipping_subsidy_vnd: shippingSubsidy,
       return_rate_pct: returnRatePct,
+      return_cost_per_return_vnd: returnCostPerReturn,
       packaging_vnd: packaging,
       ad_spend_per_order_vnd: adSpend,
     };
@@ -147,6 +149,17 @@ export function TrueMarginPanel() {
             />
           </div>
           <div>
+            <label className="text-caption text-muted">Chi phí thực tế mỗi đơn hoàn (VND)</label>
+            <input
+              type="number"
+              min="0"
+              value={returnCostPerReturn}
+              onChange={(e) => setReturnCostPerReturn(Number(e.target.value))}
+              className="mt-1 w-full rounded-control border border-border bg-surface-2 px-3 py-1.5 text-sm font-mono"
+            />
+            <p className="mt-1 text-2xs text-muted">Mặc định 15.000đ là giả định; thay bằng ship hoàn, xử lý và tổn thất thực tế.</p>
+          </div>
+          <div>
             <label className="text-caption text-muted">Bao bì & Đóng gói (VND/đơn)</label>
             <input
               type="number"
@@ -219,6 +232,9 @@ export function TrueMarginPanel() {
                 {formatVnd(r.total_variable_costs_vnd)}
               </p>
               <span className="text-2xs text-muted">Chi phí thực sự để giao thành công 1 đơn</span>
+              <span className="mt-1 block text-2xs text-muted">
+                Trong đó, chi phí hoàn kỳ vọng: {formatVnd(r.expected_return_cost_per_order_vnd)}/đơn
+              </span>
             </div>
 
             <div className="rounded-control border border-border bg-surface-2/40 p-3">

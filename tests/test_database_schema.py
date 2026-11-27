@@ -5,10 +5,54 @@ tests/test_database_schema.py — Kiểm thử Schema SQLite, FTS5 và Telemetry
 import unittest
 import sqlite3
 import json
-from backend.database.db_manager import db
+import os
+import tempfile
+from unittest.mock import patch
+from backend.database.db_manager import DBManager, db
 
 
 class TestDatabaseSchema(unittest.TestCase):
+    def test_missing_schema_fails_initialization_and_is_not_marked_initialized(self):
+        with tempfile.TemporaryDirectory(prefix="vietbiz_missing_schema_") as temp_dir:
+            db_path = os.path.join(temp_dir, "missing.sqlite")
+            missing_schema = os.path.join(temp_dir, "missing-schema.sql")
+            manager = DBManager(db_path)
+
+            with patch("backend.database.db_manager._SCHEMA_SQL_PATH", missing_schema):
+                with self.assertRaises(FileNotFoundError):
+                    manager._ensure_initialized()
+
+            self.assertNotIn(os.path.abspath(db_path), manager._initialized_paths)
+
+    def test_legacy_business_context_gets_cashflow_columns(self):
+        with tempfile.TemporaryDirectory(prefix="vietbiz_legacy_context_") as temp_dir:
+            db_path = os.path.join(temp_dir, "legacy.sqlite")
+            conn = sqlite3.connect(db_path)
+            conn.execute("""
+                CREATE TABLE business_context (
+                    workspace_id TEXT PRIMARY KEY,
+                    initial_cash_vnd INTEGER NOT NULL,
+                    min_reserve_vnd INTEGER NOT NULL,
+                    expected_inflows_json TEXT NOT NULL DEFAULT '[]',
+                    short_term_loan_rate_annual REAL NOT NULL DEFAULT 0.09,
+                    platform_settlement_delay_days INTEGER NOT NULL DEFAULT 7,
+                    target_retail_price_vnd INTEGER,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.commit()
+            conn.close()
+
+            manager = DBManager(db_path)
+            manager._ensure_initialized()
+            columns = {
+                column["name"]
+                for column in manager.execute("PRAGMA table_info(business_context)")
+            }
+
+            self.assertIn("fixed_costs_json", columns)
+            self.assertIn("purchase_outflows_json", columns)
+
     def test_pragmas_wal_and_foreign_keys(self):
         """Kiểm tra chế độ WAL và Foreign Keys được kích hoạt."""
         conn = db._get_connection()

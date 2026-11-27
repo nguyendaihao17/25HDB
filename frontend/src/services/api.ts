@@ -7,6 +7,10 @@ import {
   NicheCandidateInput,
   NicheScoreResponse,
   NicheSuggestionResponse,
+  MarketIntelligenceResponse,
+  MarketAnalyticsResponse,
+  MarketObservationImportResult,
+  MarketObservationMetric,
   MorphosEvaluationResponse,
   MorphosBenchmarkCase,
   CounterfactualResult,
@@ -16,6 +20,7 @@ import {
   NegotiationMessagesResponse,
   StressMatrixResponse,
   OrderOptionsResponse,
+  BillingCatalog,
   BusinessContextInput,
   BusinessContextResponse,
   ConfirmedQuoteItem,
@@ -24,6 +29,7 @@ import {
   SourcingOptimizationResponse,
   ChatMessage,
   ChatResponse,
+  ChatHistoryResponse,
   DecisionRecord,
   DecisionRecordCreate,
   ActualEvent,
@@ -51,11 +57,24 @@ import {
   RoleplayTurnRequest,
   RoleplayTurnResponse,
 } from '../types';
+import { getActiveWorkspaceId, supabase } from './supabase';
 
 const API_BASE = '/api';
 
-function apiFetch(url: string, init?: RequestInit) {
-  return fetch(url, { ...init, cache: 'no-store' });
+async function apiFetch(url: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  if (supabase) {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!data.session?.access_token) {
+      window.dispatchEvent(new Event('vietbiz:auth-required'));
+      throw new Error('Đăng nhập để tiếp tục sử dụng chức năng này.');
+    }
+    headers.set('Authorization', `Bearer ${data.session.access_token}`);
+    const workspaceId = getActiveWorkspaceId();
+    if (workspaceId) headers.set('X-Workspace-ID', workspaceId);
+  }
+  return fetch(url, { ...init, headers, cache: 'no-store' });
 }
 
 async function getErrorMessage(res: Response, fallback: string): Promise<string> {
@@ -63,7 +82,20 @@ async function getErrorMessage(res: Response, fallback: string): Promise<string>
     const text = await res.text();
     try {
       const data = JSON.parse(text);
-      return typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : fallback;
+      if (typeof data.detail === 'string') return data.detail;
+      if (typeof data.message === 'string') return data.message;
+      if (data.detail && typeof data.detail === 'object') {
+        const detail = data.detail as { message?: unknown; errors?: Array<{ row?: unknown; message?: unknown }> };
+        const message = typeof detail.message === 'string' ? detail.message : fallback;
+        const rowErrors = Array.isArray(detail.errors)
+          ? detail.errors.slice(0, 5).map(error => {
+              const row = typeof error.row === 'number' ? `Dòng ${error.row}: ` : '';
+              return `${row}${typeof error.message === 'string' ? error.message : 'Dữ liệu không hợp lệ.'}`;
+            })
+          : [];
+        return [message, ...rowErrors].join('\n');
+      }
+      return fallback;
     } catch {
       return text.trim() || fallback;
     }
@@ -94,7 +126,7 @@ export const api = {
   },
 
   // 3. RAG Upload & Query
-  async uploadDocument(file: File, workspaceId: string | undefined = undefined, dataLabel: string = 'assumption') {
+  async uploadDocument(file: File, workspaceId: string | undefined = undefined, dataLabel: 'actual' | 'assumption' | 'synthetic' = 'assumption') {
     const formData = new FormData();
     formData.append('file', file);
     if (workspaceId !== undefined) formData.append('workspace_id', workspaceId);
@@ -191,6 +223,79 @@ export const api = {
   },
 
   // 5. Niche Screener
+  async getMarketIntelligence(
+    region?: string,
+    period?: string,
+    filters: {
+      search?: string;
+      topic?: string;
+      dataLabel?: 'actual' | 'assumption' | 'synthetic';
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): Promise<MarketIntelligenceResponse> {
+    const params = new URLSearchParams();
+    if (region) params.set('region', region);
+    if (period) params.set('period', period);
+    if (filters.search) params.set('search', filters.search);
+    if (filters.topic) params.set('topic', filters.topic);
+    if (filters.dataLabel) params.set('data_label', filters.dataLabel);
+    if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+    if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+    const suffix = params.size ? `?${params.toString()}` : '';
+    const res = await apiFetch(`${API_BASE}/market/intelligence${suffix}`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Không thể tải trí tuệ thị trường');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async importMarketObservations(file: File, dataLabel: 'actual' | 'assumption' | 'synthetic'): Promise<MarketObservationImportResult> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('data_label', dataLabel);
+    const res = await apiFetch(`${API_BASE}/market/observations/import`, {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) {
+      throw new Error(await getErrorMessage(res, 'Không thể nhập dữ liệu thị trường.'));
+    }
+    return res.json();
+  },
+
+  async getMarketAnalytics(filters: {
+    metric: MarketObservationMetric;
+    granularity?: string;
+    platform?: string;
+    category?: string;
+    region?: string;
+    currency?: string;
+    fromDate?: string;
+    toDate?: string;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<MarketAnalyticsResponse> {
+    const params = new URLSearchParams({ metric: filters.metric });
+    if (filters.granularity) params.set('granularity', filters.granularity);
+    if (filters.platform) params.set('platform', filters.platform);
+    if (filters.category) params.set('category', filters.category);
+    if (filters.region) params.set('region', filters.region);
+    if (filters.currency) params.set('currency', filters.currency);
+    if (filters.fromDate) params.set('from_date', filters.fromDate);
+    if (filters.toDate) params.set('to_date', filters.toDate);
+    if (filters.search) params.set('search', filters.search);
+    if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+    if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+    const res = await apiFetch(`${API_BASE}/market/analytics?${params.toString()}`);
+    if (!res.ok) {
+      throw new Error(await getErrorMessage(res, 'Không thể tải phân tích số liệu thị trường.'));
+    }
+    return res.json();
+  },
+
   async scoreNiche(candidate: NicheCandidateInput): Promise<NicheScoreResponse> {
     const res = await apiFetch(`${API_BASE}/niche/score`, {
       method: 'POST',
@@ -354,11 +459,37 @@ export const api = {
     return res.json();
   },
 
+  async getChatHistory(): Promise<ChatHistoryResponse> {
+    const res = await apiFetch(`${API_BASE}/chat/history`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Không thể tải nhật ký chat');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async clearChatHistory(): Promise<void> {
+    const res = await apiFetch(`${API_BASE}/chat/history`, { method: 'DELETE' });
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Không thể xóa nhật ký chat');
+      throw new Error(msg);
+    }
+  },
+
   // 8. Bối cảnh Doanh Nghiệp (Business Context)
   async getBusinessContext(): Promise<BusinessContextResponse | null> {
     const res = await apiFetch(`${API_BASE}/business-context`);
     if (!res.ok) {
       const msg = await getErrorMessage(res, 'Lỗi lấy bối cảnh doanh nghiệp');
+      throw new Error(msg);
+    }
+    return res.json();
+  },
+
+  async getBillingPlans(): Promise<BillingCatalog> {
+    const res = await apiFetch(`${API_BASE}/billing/plans`);
+    if (!res.ok) {
+      const msg = await getErrorMessage(res, 'Không thể tải bảng gói dịch vụ');
       throw new Error(msg);
     }
     return res.json();
@@ -501,10 +632,11 @@ export const api = {
   },
 
   // 13. Radar Sinh tồn & Dòng tiền Startup (WF-7)
-  async uploadSettlement(file: File, cnyRate = 0): Promise<SettlementParseResponse> {
+  async uploadSettlement(file: File, cnyRate = 0, defaultCurrency: 'VND' | 'CNY' = 'VND'): Promise<SettlementParseResponse> {
     const form = new FormData();
     form.append('file', file);
-    if (cnyRate > 0) form.append('cny_rate', String(cnyRate));
+    form.append('cny_rate', String(cnyRate));
+    form.append('default_currency', defaultCurrency);
     const res = await apiFetch(`${API_BASE}/settlement/upload`, {
       method: 'POST',
       body: form,

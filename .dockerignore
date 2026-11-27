@@ -13,3 +13,5 @@ frontend/dist
 __pycache__.zip
 temp_vietbiz*.db
 *.log
+data/
+backups/

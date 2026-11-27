@@ -2,7 +2,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Wallet, X, Plus, Trash2, Save, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Button } from './Button';
 import { api } from '../../services/api';
-import type { BusinessContextInput, BusinessContextResponse, BusinessContextInflow } from '../../types';
+import type {
+  BusinessContextInput,
+  BusinessContextResponse,
+  BusinessContextInflow,
+  BusinessFixedCost,
+  BusinessPurchaseOutflow,
+} from '../../types';
 import { formatVnd } from '../../utils/formatters';
 
 interface BusinessContextDrawerProps {
@@ -22,6 +28,8 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
   const [loanRate, setLoanRate] = useState<number>(9.0); // 9%
   const [settlementDelay, setSettlementDelay] = useState<number>(7);
   const [inflows, setInflows] = useState<BusinessContextInflow[]>([]);
+  const [fixedCosts, setFixedCosts] = useState<BusinessFixedCost[]>([]);
+  const [purchaseOutflows, setPurchaseOutflows] = useState<BusinessPurchaseOutflow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -36,6 +44,8 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
         setLoanRate(roundTo(ctx.short_term_loan_rate_annual * 100, 2));
         setSettlementDelay(ctx.platform_settlement_delay_days);
         setInflows(ctx.expected_inflows || []);
+        setFixedCosts(ctx.fixed_costs || []);
+        setPurchaseOutflows(ctx.purchase_outflows || []);
       }
     } catch (err) {
       console.error('Không thể tải bối cảnh doanh nghiệp:', err);
@@ -54,7 +64,9 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
   const roundTo = (num: number, dec: number) => Math.round(num * Math.pow(10, dec)) / Math.pow(10, dec);
 
   const addInflowRow = () => {
-    setInflows([...inflows, { day: 15, amount_vnd: 20000000, description: 'Thu tiền khách hàng', is_realized: true }]);
+    setInflows(rows => rows.length >= 100
+      ? rows
+      : [...rows, { day: 15, amount_vnd: 20000000, description: 'Thu tiền khách hàng', is_realized: true }]);
   };
 
   const removeInflowRow = (index: number) => {
@@ -67,11 +79,32 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
     setInflows(next);
   };
 
+  const updateFixedCost = (index: number, field: keyof BusinessFixedCost, value: string | number | boolean) => {
+    setFixedCosts(current => current.map((item, itemIndex) =>
+      itemIndex === index ? { ...item, [field]: value } : item
+    ));
+  };
+
+  const updatePurchaseOutflow = (index: number, field: keyof BusinessPurchaseOutflow, value: string | number) => {
+    setPurchaseOutflows(current => current.map((item, itemIndex) =>
+      itemIndex === index ? { ...item, [field]: value } : item
+    ));
+  };
+
   const fillSyntheticDemo = () => {
     setInitialCash(40000000);
     setMinReserve(5000000);
     setLoanRate(9.0);
     setSettlementDelay(7);
+    setFixedCosts([
+      { day: 5, amount_vnd: 8000000, label: 'Lương nhân viên đóng gói', recurs_monthly: true },
+      { day: 15, amount_vnd: 5000000, label: 'Thuê kho bãi', recurs_monthly: true },
+      { day: 25, amount_vnd: 2000000, label: 'Phần mềm & viễn thông', recurs_monthly: true },
+    ]);
+    setPurchaseOutflows([
+      { day: 10, amount_vnd: 35000000, label: 'Thanh toán đợt 1 đơn hàng xưởng' },
+      { day: 40, amount_vnd: 40000000, label: 'Thanh toán đợt 2 đơn hàng xưởng' },
+    ]);
     setInflows([
       { day: 17, amount_vnd: 35000000, description: 'Thu tiền khách sỉ (Đợt 1)', is_realized: true },
       { day: 25, amount_vnd: 15000000, description: 'Đối soát sàn Shopee', is_realized: true },
@@ -89,6 +122,8 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
         short_term_loan_rate_annual: loanRate / 100.0,
         platform_settlement_delay_days: settlementDelay,
         expected_inflows: inflows,
+        fixed_costs: fixedCosts,
+        purchase_outflows: purchaseOutflows,
       };
       const res = await api.saveBusinessContext(payload);
       setStatusMsg({ type: 'success', text: 'Đã lưu bối cảnh tài chính vào máy chủ thành công!' });
@@ -230,6 +265,169 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
             </div>
           </fieldset>
 
+          <section aria-labelledby="finance-fixed-costs-heading" className="space-y-2.5 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="finance-fixed-costs-heading" className="text-h3">Chi phí vận hành</h3>
+                <p className="text-caption text-muted">Nhập chi phí thực tế; khoản lặp lại sẽ được tính mỗi 30 ngày.</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loading || saving}
+                onClick={() => setFixedCosts(current => [...current, {
+                  day: 1,
+                  amount_vnd: 1,
+                  label: '',
+                  recurs_monthly: true,
+                }])}
+                leftIcon={<Plus className="size-3.5" />}
+              >
+                Thêm chi phí
+              </Button>
+            </div>
+            {fixedCosts.length === 0 ? (
+              <p className="rounded-control border border-dashed border-border bg-surface-2 p-3 text-caption text-muted">
+                Chưa có chi phí vận hành. Radar Sinh tồn sẽ không dùng số liệu chi phí mẫu.
+              </p>
+            ) : fixedCosts.map((cost, index) => (
+              <div key={`fixed-cost-${index}`} className="grid gap-2 rounded-control border border-border bg-surface-2 p-3 sm:grid-cols-[5.5rem_minmax(8rem,1fr)_minmax(8rem,1fr)_auto]">
+                <label className="text-caption text-muted">
+                  Ngày bắt đầu
+                  <input
+                    type="number"
+                    min={1}
+                    max={730}
+                    value={cost.day}
+                    disabled={loading || saving}
+                    onChange={event => updateFixedCost(index, 'day', Number(event.target.value))}
+                    className="workspace-input mt-1 bg-surface px-2"
+                  />
+                </label>
+                <label className="text-caption text-muted">
+                  Chi phí (VND)
+                  <input
+                    type="number"
+                    min={1}
+                    step={100000}
+                    value={cost.amount_vnd}
+                    disabled={loading || saving}
+                    onChange={event => updateFixedCost(index, 'amount_vnd', Number(event.target.value))}
+                    className="workspace-input mt-1 bg-surface px-2 font-mono"
+                  />
+                </label>
+                <label className="text-caption text-muted">
+                  Nội dung
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={cost.label}
+                    disabled={loading || saving}
+                    onChange={event => updateFixedCost(index, 'label', event.target.value)}
+                    placeholder="VD: Thuê kho"
+                    className="workspace-input mt-1 bg-surface px-2"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={loading || saving}
+                  onClick={() => setFixedCosts(current => current.filter((_, itemIndex) => itemIndex !== index))}
+                  className="mt-4 rounded-control p-2 text-muted hover:bg-danger/10 hover:text-danger"
+                  aria-label={`Xóa chi phí ${index + 1}`}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+                <label className="flex min-h-9 items-center gap-2 text-caption text-muted sm:col-span-4">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cost.recurs_monthly)}
+                    disabled={loading || saving}
+                    onChange={event => updateFixedCost(index, 'recurs_monthly', event.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                  Lặp lại mỗi 30 ngày trong kỳ mô phỏng
+                </label>
+              </div>
+            ))}
+          </section>
+
+          <section aria-labelledby="finance-purchase-outflows-heading" className="space-y-2.5 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 id="finance-purchase-outflows-heading" className="text-h3">Thanh toán đơn hàng / nhà cung cấp</h3>
+                <p className="text-caption text-muted">Lịch chi một lần, ví dụ tiền cọc và các đợt thanh toán.</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={loading || saving}
+                onClick={() => setPurchaseOutflows(current => [...current, {
+                  day: 1,
+                  amount_vnd: 1,
+                  label: '',
+                }])}
+                leftIcon={<Plus className="size-3.5" />}
+              >
+                Thêm khoản chi
+              </Button>
+            </div>
+            {purchaseOutflows.length === 0 ? (
+              <p className="rounded-control border border-dashed border-border bg-surface-2 p-3 text-caption text-muted">
+                Chưa có lịch thanh toán nhà cung cấp. Hãy thêm các khoản chi cần thẩm định.
+              </p>
+            ) : purchaseOutflows.map((outflow, index) => (
+              <div key={`purchase-outflow-${index}`} className="grid gap-2 rounded-control border border-border bg-surface-2 p-3 sm:grid-cols-[5.5rem_minmax(8rem,1fr)_minmax(8rem,1fr)_auto]">
+                <label className="text-caption text-muted">
+                  Ngày chi
+                  <input
+                    type="number"
+                    min={1}
+                    max={730}
+                    value={outflow.day}
+                    disabled={loading || saving}
+                    onChange={event => updatePurchaseOutflow(index, 'day', Number(event.target.value))}
+                    className="workspace-input mt-1 bg-surface px-2"
+                  />
+                </label>
+                <label className="text-caption text-muted">
+                  Số tiền (VND)
+                  <input
+                    type="number"
+                    min={1}
+                    step={100000}
+                    value={outflow.amount_vnd}
+                    disabled={loading || saving}
+                    onChange={event => updatePurchaseOutflow(index, 'amount_vnd', Number(event.target.value))}
+                    className="workspace-input mt-1 bg-surface px-2 font-mono"
+                  />
+                </label>
+                <label className="text-caption text-muted">
+                  Nội dung
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={outflow.label}
+                    disabled={loading || saving}
+                    onChange={event => updatePurchaseOutflow(index, 'label', event.target.value)}
+                    placeholder="VD: Đặt cọc báo giá"
+                    className="workspace-input mt-1 bg-surface px-2"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={loading || saving}
+                  onClick={() => setPurchaseOutflows(current => current.filter((_, itemIndex) => itemIndex !== index))}
+                  className="mt-4 rounded-control p-2 text-muted hover:bg-danger/10 hover:text-danger"
+                  aria-label={`Xóa khoản chi ${index + 1}`}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+            ))}
+          </section>
+
           {/* Expected Cash Inflows */}
           <div className="space-y-2.5 pt-2 border-t border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -237,10 +435,11 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                 <h3 className="text-h3">Khoản thu dự kiến</h3>
                 <p className="text-caption text-muted">Khoản thu dùng để bù đắp thanh toán đợt sau.</p>
               </div>
-              <Button variant="ghost" size="sm" disabled={loading || saving} onClick={addInflowRow} leftIcon={<Plus className="w-3.5 h-3.5" />}>
+              <Button variant="ghost" size="sm" disabled={loading || saving || inflows.length >= 100} onClick={addInflowRow} leftIcon={<Plus className="w-3.5 h-3.5" />}>
                 Thêm khoản thu
               </Button>
             </div>
+            <p className="mt-1 text-2xs text-muted">Tối đa 100 khoản thu để bảo đảm tính toán ổn định.</p>
 
             {inflows.length === 0 ? (
               <div className="text-center py-4 bg-surface-2 border border-dashed border-border rounded-xl text-xs text-muted">

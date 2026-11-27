@@ -210,13 +210,14 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
                     value=qty_val,
                     source_snippet=line_clean,
                 )
-                unit_str = qty_match.group(2) or "hộp"
-                fields["unit"] = ExtractedField(
-                    field_name="unit",
-                    value=unit_str.strip(),
-                    source_snippet=line_clean,
-                    required=False,
-                )
+                unit_str = qty_match.group(2)
+                if unit_str:
+                    fields["unit"] = ExtractedField(
+                        field_name="unit",
+                        value=unit_str.strip(),
+                        source_snippet=line_clean,
+                        required=False,
+                    )
             continue
 
         # --- 7. MOQ ---
@@ -276,20 +277,6 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
                     value=p_val,
                     source_snippet=p_val,
                 )
-                if "sku" not in fields:
-                    clean_slug = re.sub(r"[^\w\s-]", "", p_val).strip()
-                    sku_slug = re.sub(r"[\s_]+", "-", clean_slug).upper()[:20]
-                    fields["sku"] = ExtractedField(
-                        field_name="sku",
-                        value=f"SKU-{sku_slug}" if sku_slug else "SKU-AUTO",
-                        source_snippet=p_val,
-                    )
-            if "moq" not in fields:
-                fields["moq"] = ExtractedField(
-                    field_name="moq",
-                    value=q_val,
-                    source_snippet=f"MOQ: {q_val:,}",
-                )
 
     if "base_unit_price_vnd" not in fields:
         informal_price_k = re.search(r"(?:giá|đơn giá)[:\s]*([\d.,]+)\s*k(?:\s*/\s*([^\s,;]+))?", raw_text, re.IGNORECASE)
@@ -322,15 +309,6 @@ def extract_quote_fields_rule_based(raw_text: str) -> QuoteExtractionResponse:
             value=schedule,
             source_snippet=f"{len(schedule)} đợt thanh toán",
         )
-
-    if "quote_valid_until_day" not in fields:
-        # Mặc định thời hạn báo giá 30 ngày nếu phát hiện báo giá hợp lệ
-        if "quantity" in fields and "base_unit_price_vnd" in fields:
-            fields["quote_valid_until_day"] = ExtractedField(
-                field_name="quote_valid_until_day",
-                value=30,
-                source_snippet="Hiệu lực 30 ngày (mặc định)",
-            )
 
     missing = [f for f in REQUIRED_QUOTE_FIELDS if f not in fields]
 
@@ -376,10 +354,6 @@ def convert_raw_quote_to_fields(
         )
 
     sku = str(extracted_raw.sku or "").strip()
-    if not sku and prod_name:
-        clean_slug = re.sub(r"[^\w\s-]", "", prod_name).strip()
-        sku_slug = re.sub(r"[\s_]+", "-", clean_slug).upper()[:20]
-        sku = f"SKU-{sku_slug}" if sku_slug else "SKU-AUTO"
     if sku:
         fields["sku"] = ExtractedField(
             field_name="sku",
@@ -390,25 +364,27 @@ def convert_raw_quote_to_fields(
 
     qty = extracted_raw.quantity
     if qty is not None and qty > 0:
+        quantity_snippet = f"{qty:,}"
+        if extracted_raw.unit and extracted_raw.unit.strip():
+            quantity_snippet += f" {extracted_raw.unit.strip()}"
         fields["quantity"] = ExtractedField(
             field_name="quantity",
             value=int(qty),
-            source_snippet=f"{qty:,} {extracted_raw.unit or 'hộp'}",
+            source_snippet=quantity_snippet,
             confirmed=False,
         )
 
-    unit = str(extracted_raw.unit or "").strip() or "hộp"
-    fields["unit"] = ExtractedField(
-        field_name="unit",
-        value=unit,
-        source_snippet=unit,
-        confirmed=False,
-        required=False,
-    )
+    unit = str(extracted_raw.unit or "").strip()
+    if unit:
+        fields["unit"] = ExtractedField(
+            field_name="unit",
+            value=unit,
+            source_snippet=unit,
+            confirmed=False,
+            required=False,
+        )
 
     moq = extracted_raw.moq
-    if moq is None or moq <= 0:
-        moq = qty if (qty and qty > 0) else 100
     if moq is not None and moq > 0:
         fields["moq"] = ExtractedField(
             field_name="moq",
@@ -427,14 +403,13 @@ def convert_raw_quote_to_fields(
         )
 
     valid_day = extracted_raw.quote_valid_until_day
-    if valid_day is None or valid_day <= 0:
-        valid_day = 30
-    fields["quote_valid_until_day"] = ExtractedField(
-        field_name="quote_valid_until_day",
-        value=int(valid_day),
-        source_snippet=f"Hiệu lực: Ngày {valid_day}",
-        confirmed=False,
-    )
+    if valid_day is not None and valid_day >= 0:
+        fields["quote_valid_until_day"] = ExtractedField(
+            field_name="quote_valid_until_day",
+            value=int(valid_day),
+            source_snippet=f"Hiệu lực: Ngày {valid_day}",
+            confirmed=False,
+        )
 
     if extracted_raw.spot_total_price_vnd is not None and extracted_raw.spot_total_price_vnd > 0:
         fields["spot_total_price_vnd"] = ExtractedField(

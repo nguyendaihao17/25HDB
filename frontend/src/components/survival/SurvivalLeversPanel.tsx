@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, ChevronDown, ChevronUp, Clock, Compass, ShieldCheck, Sparkles, Zap } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, ChevronUp, Clock, Compass, ShieldCheck, Zap } from 'lucide-react';
 import { Card, Button } from '../common';
 import { formatVnd } from '../../utils/formatters';
 import type { SurvivalLeversResponse, SurvivalLever } from '../../types';
@@ -33,7 +33,7 @@ export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalL
   };
 
   return (
-    <Card className="border-border">
+    <Card className="survival-analysis-card border-border">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
           <h3 className="text-h3 font-semibold text-fg flex items-center gap-2">
@@ -41,21 +41,21 @@ export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalL
             Đòn bẩy sinh tồn: Làm gì để sống thêm?
           </h3>
           <p className="text-caption text-muted">
-            Xếp hạng theo số ngày sống sót kéo dài thêm (Δ). AI hỗ trợ diễn đạt hành động cụ thể, không can thiệp số tính.
+            Xếp hạng theo số ngày ước tính từ mô phỏng lịch thu–chi; đây không phải cam kết kết quả thực tế.
           </p>
         </div>
         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-          <Sparkles className="size-3.5" /> AI cố vấn đòn bẩy
+          <Zap className="size-3.5" aria-hidden="true" /> Mô phỏng theo quy tắc
         </span>
       </div>
 
       {leversData.ai_strategic_brief && (
         <div className="mb-4 flex items-start gap-3 rounded-card border border-primary/20 bg-primary/5 p-4 text-sm text-fg">
           <span className="grid size-9 shrink-0 place-items-center rounded-control border border-primary/15 bg-primary/10 text-primary">
-            <Sparkles className="size-4" aria-hidden="true" />
+            <Zap className="size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <p className="text-caption font-semibold text-primary">Tóm tắt chiến lược</p>
+            <p className="text-caption font-semibold text-primary">Tóm tắt mô phỏng</p>
             <p className="mt-1 leading-relaxed">{leversData.ai_strategic_brief}</p>
           </div>
         </div>
@@ -80,37 +80,43 @@ export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalL
               key={lever.lever_id}
               className="rounded-panel border border-border bg-surface-2/40 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-card overflow-hidden"
             >
-              <div
-                className="flex cursor-pointer items-center justify-between p-4.5 transition-colors hover:bg-surface-2/70"
+              <button
+                type="button"
+                className="flex min-h-14 w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:bg-surface-2/70"
                 onClick={() => toggleExpand(lever.lever_id)}
+                aria-expanded={isExpanded}
+                aria-controls={`survival-lever-details-${index}`}
               >
-                <div className="flex items-center gap-3.5">
+                <span className="flex min-w-0 items-center gap-3.5">
                   <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 font-mono text-xs font-bold text-primary shadow-2xs">
                     #{index + 1}
                   </span>
-                  <div>
-                    <h4 className="text-sm font-semibold text-fg flex items-center gap-2">
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-fg">
                       {lever.action_title}
-                    </h4>
-                    <span className="text-2xs text-muted">
-                      Giải phóng dòng tiền: <strong className="text-fg">{formatVnd(lever.cash_freed_vnd)}</strong>
                     </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span className="rounded-full bg-success/15 border border-success/30 px-3 py-1 font-mono text-sm font-extrabold text-success shadow-2xs">
-                    +{lever.delta_days_survived} ngày
+                    <span className="mt-0.5 block text-2xs text-muted">
+                      Dòng tiền dịch chuyển (ước tính): <strong className="text-fg">{formatVnd(lever.cash_freed_vnd)}</strong>
+                    </span>
                   </span>
-                  <span className={`rounded-control border px-2.5 py-0.5 text-2xs font-semibold ${diffColor}`}>
+                </span>
+
+                <span className="flex shrink-0 items-center gap-2 sm:gap-3">
+                  <span className="rounded-full bg-success/15 border border-success/30 px-3 py-1 font-mono text-sm font-extrabold text-success shadow-2xs">
+                    Ước tính +{lever.delta_days_survived} ngày
+                  </span>
+                  <span className={`sr-only rounded-control border px-2.5 py-0.5 text-2xs font-semibold sm:not-sr-only sm:inline-flex ${diffColor}`}>
                     {diffLabel}
                   </span>
-                  {isExpanded ? <ChevronUp className="size-4 text-muted" /> : <ChevronDown className="size-4 text-muted" />}
-                </div>
-              </div>
+                  {isExpanded ? <ChevronUp className="size-4 text-muted" aria-hidden="true" /> : <ChevronDown className="size-4 text-muted" aria-hidden="true" />}
+                </span>
+              </button>
 
-              {isExpanded && (
-                <div className="border-t border-border px-4 py-3 bg-surface text-xs space-y-3">
+              <div
+                id={`survival-lever-details-${index}`}
+                hidden={!isExpanded}
+                className="space-y-3 border-t border-border bg-surface px-4 py-3 text-xs"
+              >
                   <div>
                     <span className="font-semibold text-fg block mb-1">Các bước hành động khuyến nghị:</span>
                     <ul className="space-y-1 pl-4 list-disc text-muted">
@@ -125,8 +131,7 @@ export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalL
                       <strong>Điểm đánh đổi (Trade-off): </strong> {lever.trade_off}
                     </div>
                   )}
-                </div>
-              )}
+              </div>
             </div>
           );
         })}

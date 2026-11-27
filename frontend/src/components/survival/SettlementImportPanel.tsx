@@ -14,6 +14,7 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
   const { showToast } = useToast();
   const [file, setFile] = useState<File | null>(null);
   const [cnyRate, setCnyRate] = useState<number>(3650);
+  const [defaultCurrency, setDefaultCurrency] = useState<'VND' | 'CNY'>('VND');
   const [isLoading, setIsLoading] = useState(false);
   const [parseResult, setParseResult] = useState<SettlementParseResponse | null>(null);
   const [isImporting, setIsImporting] = useState(false);
@@ -34,7 +35,7 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
     if (!file) return;
     setIsLoading(true);
     try {
-      const res = await api.uploadSettlement(file, cnyRate);
+      const res = await api.uploadSettlement(file, cnyRate, defaultCurrency);
       setParseResult(res);
       showToast(`Đã đọc ${res.parsed_inflows.length} đơn đối soát từ ${res.platform.toUpperCase()}!`, 'success');
     } catch (err: any) {
@@ -83,7 +84,7 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
               Nạp dữ liệu đối soát sàn (Shopee & TikTok Shop)
             </h3>
             <p className="text-body text-muted mt-1">
-              Hệ thống tự động nhận diện cột Mã đơn, Ngày đối soát và Số tiền thực nhận để chuyển hóa thành dòng tiền vào.
+              Hệ thống nhận diện mã tiền tệ từng dòng; tối đa 100 khoản thu mỗi lần. Lựa chọn bên dưới chỉ áp dụng khi file không ghi rõ tiền tệ.
             </p>
           </div>
           <span className="inline-flex items-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
@@ -111,9 +112,25 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
 
           <div className="flex flex-col justify-between rounded-panel border border-border bg-surface p-4.5 shadow-2xs">
             <div>
-              <label className="text-caption font-semibold text-muted uppercase">Tỷ giá CNY/VND áp dụng</label>
+              <label htmlFor="settlement-default-currency" className="text-caption font-semibold text-muted uppercase">Tiền tệ mặc định</label>
+              <select
+                id="settlement-default-currency"
+                value={defaultCurrency}
+                onChange={event => {
+                  if (event.target.value === 'VND' || event.target.value === 'CNY') {
+                    setDefaultCurrency(event.target.value);
+                  }
+                }}
+                className="mt-1 w-full rounded-control border border-border bg-surface-2 px-3 py-1.5 text-sm text-fg"
+              >
+                <option value="VND">VND — Đồng Việt Nam</option>
+                <option value="CNY">CNY — Nhân dân tệ</option>
+              </select>
+
+              <label htmlFor="settlement-cny-rate" className="mt-3 block text-caption font-semibold text-muted uppercase">Tỷ giá CNY/VND</label>
               <div className="mt-1 flex items-center gap-2">
                 <input
+                  id="settlement-cny-rate"
                   type="number"
                   value={cnyRate}
                   onChange={(e) => setCnyRate(Math.max(1, Number(e.target.value)))}
@@ -121,7 +138,7 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
                 />
                 <span className="text-xs text-muted">đ/¥</span>
               </div>
-              <p className="text-2xs text-muted mt-1">Dùng nếu báo cáo thể hiện nguyên tệ NDT khi nhập khẩu.</p>
+              <p className="text-2xs text-muted mt-1">Chỉ quy đổi dòng được nhận diện là CNY; không suy đoán theo độ lớn số tiền.</p>
             </div>
 
             <Button

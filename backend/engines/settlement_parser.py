@@ -7,10 +7,14 @@ Toàn bộ tính toán tiền mặt là số nguyên VND (int).
 import io
 import csv
 from datetime import datetime, date
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
 from typing import List, Dict, Any, Tuple
 import openpyxl
 
 from backend.ai.schemas import SettlementInflow, SettlementParseResponse
+
+MAX_SETTLEMENT_INFLOW_ITEMS = 100
 
 
 def _normalize_header(h: Any) -> str:
@@ -19,17 +23,90 @@ def _normalize_header(h: Any) -> str:
     return str(h).strip().lower()
 
 
-def _parse_amount(val: Any) -> int:
-    """Chuyển chuỗi hoặc số thành VND nguyên."""
-    if val is None:
-        return 0
-    if isinstance(val, (int, float)):
-        return int(round(val))
-    cleaned = str(val).replace(",", "").replace(".", "").replace("₫", "").replace("VND", "").replace(" ", "").strip()
-    try:
-        return int(cleaned)
-    except (ValueError, TypeError):
-        return 0
+def _currency_code(value: Any) -> str | None:
+    text = str(value or "").strip().upper()
+    if any(marker in text for marker in ("CNY", "RMB", "CNH", "人民币", "¥", "￥", "元")):
+        return "CNY"
+    if any(marker in text for marker in ("VND", "VNĐ", "₫", "ĐỒNG", "DONG", "Đ")):
+        return "VND"
+    return None
+
+
+def _parse_amount(val: Any) -> Decimal:
+    """Parse common Vietnamese and international separators without guessing a currency."""
+    if val is None or isinstance(val, bool):
+        raise ValueError("thiếu số tiền")
+    if isinstance(val, (int, float, Decimal)):
+        amount = Decimal(str(val))
+    else:
+        text = str(val).strip().replace("\u00a0", "").replace(" ", "")
+        text = re.sub(r"(?i)CNY|RMB|CNH|VND|VNĐ|人民币|đồng|dong|元", "", text)
+        text = text.replace("₫", "").replace("¥", "").replace("￥", "").replace("đ", "").replace("Đ", "")
+        if not text or not re.fullmatch(r"[+-]?\d[\d.,]*", text):
+            raise ValueError("số tiền không hợp lệ")
+
+        if "," in text and "." in text:
+            decimal_separator = "," if text.rfind(",") > text.rfind(".") else "."
+            decimal_digits = len(text) - text.rfind(decimal_separator) - 1
+            if decimal_digits in (1, 2):
+                grouping_separator = "." if decimal_separator == "," else ","
+                text = text.replace(grouping_separator, "")
+                text = text.replace(decimal_separator, ".")
+            else:
+                text = text.replace(",", "").replace(".", "")
+        elif "," in text or "." in text:
+            separator = "," if "," in text else "."
+            if re.fullmatch(rf"[+-]?\d{{1,3}}(?:{re.escape(separator)}\d{{3}})+", text):
+                text = text.replace(separator, "")
+            elif text.count(separator) == 1:
+                whole, fraction = text.split(separator)
+                if len(fraction) == 3 and len(whole.lstrip("+-")) <= 3:
+                    text = whole + fraction
+                else:
+                    text = whole + "." + fraction
+            else:
+                raise ValueError("định dạng phân tách số không hợp lệ")
+        try:
+            amount = Decimal(text)
+        except InvalidOperation as exc:
+            raise ValueError("số tiền không hợp lệ") from exc
+
+    if not amount.is_finite() or amount < 0:
+        raise ValueError("số tiền phải hữu hạn và không âm")
+    return amount
+
+
+def _amount_in_vnd(
+    amount_value: Any,
+    currency_value: Any,
+    amount_header: str,
+    default_currency: str,
+    cny_rate: int,
+) -> int:
+    currency_text = str(currency_value or "").strip()
+    row_currency = _currency_code(currency_text) if currency_text else None
+    if currency_text and row_currency is None:
+        raise ValueError(f"mã tiền tệ không được hỗ trợ: {currency_text}")
+    header_currency = _currency_code(amount_header)
+    amount_currency = _currency_code(amount_value)
+    currency = row_currency or header_currency or amount_currency or default_currency
+
+    for raw_currency in (currency_value, amount_header, amount_value):
+        if raw_currency not in (None, "") and re.search(r"(?i)\b(?:USD|EUR|JPY|KRW|THB|SGD|AUD|CAD)\b", str(raw_currency)):
+            raise ValueError(f"không hỗ trợ tiền tệ trong dữ liệu: {raw_currency}")
+
+    amount = _parse_amount(amount_value)
+    if currency == "CNY":
+        if cny_rate <= 0:
+            raise ValueError("Dòng CNY cần tỷ giá CNY/VND lớn hơn 0")
+        amount *= Decimal(cny_rate)
+    return int(amount.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def _set_currency_column(row_lower: List[str], col_map: Dict[str, Any]) -> None:
+    for col_idx, header in enumerate(row_lower):
+        if any(key in header for key in ("currency", "currency code", "mã tiền tệ", "đơn vị tiền")):
+            col_map["currency"] = col_idx
 
 
 def _parse_day_offset(val: Any) -> int:
@@ -55,7 +132,11 @@ def _parse_day_offset(val: Any) -> int:
     return 1
 
 
-def parse_shopee_excel(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[SettlementInflow], List[str]]:
+def parse_shopee_excel(
+    file_bytes: bytes,
+    cny_rate: int = 0,
+    default_currency: str = "VND",
+) -> Tuple[List[SettlementInflow], List[str]]:
     """Phân tích file đối soát Shopee (.xlsx)."""
     wb = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True)
     sheet = wb.active
@@ -77,6 +158,7 @@ def parse_shopee_excel(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[Settl
                 col_map["net_amount"] = c_i
             elif any(k in h for k in ["doanh thu", "tổng giá trị", "gross amount"]):
                 col_map["gross_amount"] = c_i
+        _set_currency_column(row_lower, col_map)
         if "net_amount" in col_map or "order_id" in col_map:
             header_idx = r_i
             break
@@ -98,10 +180,9 @@ def parse_shopee_excel(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[Settl
             day = _parse_day_offset(date_val)
 
             amount_raw = row[col_map.get("net_amount", 2)] if "net_amount" in col_map else 0
-            amount_vnd = _parse_amount(amount_raw)
-
-            if cny_rate > 0 and 0 < amount_vnd < 100000:
-                amount_vnd = amount_vnd * cny_rate
+            currency_raw = row[col_map["currency"]] if "currency" in col_map and col_map["currency"] < len(row) else None
+            amount_header = rows[header_idx][col_map["net_amount"]] if "net_amount" in col_map else ""
+            amount_vnd = _amount_in_vnd(amount_raw, currency_raw, str(amount_header or ""), default_currency, cny_rate)
 
             if amount_vnd <= 0:
                 rejected.append(f"Dòng {row_idx}: Số tiền không hợp lệ ({amount_raw})")
@@ -120,7 +201,11 @@ def parse_shopee_excel(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[Settl
     return inflows, rejected
 
 
-def parse_tiktok_csv(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[SettlementInflow], List[str]]:
+def parse_tiktok_csv(
+    file_bytes: bytes,
+    cny_rate: int = 0,
+    default_currency: str = "VND",
+) -> Tuple[List[SettlementInflow], List[str]]:
     """Phân tích file đối soát TikTok Shop (.csv)."""
     text = file_bytes.decode("utf-8-sig", errors="ignore")
     reader = csv.reader(io.StringIO(text))
@@ -139,6 +224,7 @@ def parse_tiktok_csv(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[Settlem
                 col_map["date"] = c_i
             elif any(k in h for k in ["settlement amount", "tiền thực nhận", "net amount", "tổng thực nhận"]):
                 col_map["net_amount"] = c_i
+        _set_currency_column(row_lower, col_map)
         if "net_amount" in col_map or "order_id" in col_map:
             header_idx = r_i
             break
@@ -159,10 +245,9 @@ def parse_tiktok_csv(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[Settlem
             day = _parse_day_offset(date_val)
 
             amount_raw = row[col_map.get("net_amount", 2)] if "net_amount" in col_map and col_map["net_amount"] < len(row) else 0
-            amount_vnd = _parse_amount(amount_raw)
-
-            if cny_rate > 0 and 0 < amount_vnd < 100000:
-                amount_vnd = amount_vnd * cny_rate
+            currency_raw = row[col_map["currency"]] if "currency" in col_map and col_map["currency"] < len(row) else None
+            amount_header = rows[header_idx][col_map["net_amount"]] if "net_amount" in col_map else ""
+            amount_vnd = _amount_in_vnd(amount_raw, currency_raw, str(amount_header or ""), default_currency, cny_rate)
 
             if amount_vnd <= 0:
                 rejected.append(f"Dòng {row_idx}: Số tiền không hợp lệ ({amount_raw})")
@@ -181,17 +266,30 @@ def parse_tiktok_csv(file_bytes: bytes, cny_rate: int = 0) -> Tuple[List[Settlem
     return inflows, rejected
 
 
-def parse_settlement_file(file_bytes: bytes, filename: str, cny_rate: int = 0) -> SettlementParseResponse:
+def parse_settlement_file(
+    file_bytes: bytes,
+    filename: str,
+    cny_rate: int = 0,
+    default_currency: str = "VND",
+) -> SettlementParseResponse:
     """Nhận diện định dạng và phân tích file đối soát."""
+    default_currency = default_currency.strip().upper()
+    if default_currency not in {"VND", "CNY"}:
+        raise ValueError("Tiền tệ mặc định phải là VND hoặc CNY.")
     fn_lower = filename.lower()
     is_xlsx = fn_lower.endswith(".xlsx") or fn_lower.endswith(".xls")
 
     if is_xlsx:
         platform = "shopee"
-        inflows, rejected = parse_shopee_excel(file_bytes, cny_rate)
+        inflows, rejected = parse_shopee_excel(file_bytes, cny_rate, default_currency)
     else:
         platform = "tiktok"
-        inflows, rejected = parse_tiktok_csv(file_bytes, cny_rate)
+        inflows, rejected = parse_tiktok_csv(file_bytes, cny_rate, default_currency)
+
+    if len(inflows) > MAX_SETTLEMENT_INFLOW_ITEMS:
+        raise ValueError(
+            f"File có hơn {MAX_SETTLEMENT_INFLOW_ITEMS} khoản thu hợp lệ; hãy chia nhỏ file trước khi nhập."
+        )
 
     total_expected = sum(i.amount_vnd for i in inflows)
     earliest = min((i.day for i in inflows), default=0)

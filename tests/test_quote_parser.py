@@ -11,8 +11,10 @@ from backend.main import app
 from backend.engines.quote_validator import (
     parse_vnd_int,
     extract_quote_fields_rule_based,
+    convert_raw_quote_to_fields,
     cross_validate_quote,
 )
+from backend.ai.schemas import RawImageQuoteExtraction
 
 client = TestClient(app)
 
@@ -148,6 +150,52 @@ class TestQuoteParser(unittest.TestCase):
         self.assertIsNotNone(cross)
         self.assertTrue(cross["is_consistent"])
         self.assertEqual(cross["discrepancy_vnd"], 0)
+        self.assertNotIn("sku", fields)
+        self.assertNotIn("moq", fields)
+        self.assertNotIn("quote_valid_until_day", fields)
+        self.assertIn("sku", data["missing_required_fields"])
+        self.assertIn("moq", data["missing_required_fields"])
+        self.assertIn("quote_valid_until_day", data["missing_required_fields"])
+
+    def test_text_extraction_does_not_invent_sku_moq_or_expiry(self):
+        raw = "1000 hộp carton giá 65k/cái"
+        result = extract_quote_fields_rule_based(raw)
+
+        self.assertNotIn("sku", result.fields)
+        self.assertNotIn("moq", result.fields)
+        self.assertNotIn("quote_valid_until_day", result.fields)
+        self.assertIn("unit", result.fields)
+        self.assertIn("sku", result.missing_required_fields)
+        self.assertIn("moq", result.missing_required_fields)
+        self.assertIn("quote_valid_until_day", result.missing_required_fields)
+
+    def test_image_extraction_conversion_keeps_unspecified_fields_empty(self):
+        raw = RawImageQuoteExtraction(
+            product_name="Hộp carton",
+            quantity=1000,
+            base_unit_price_vnd=65000,
+        )
+        fields = convert_raw_quote_to_fields(raw)
+
+        self.assertNotIn("sku", fields)
+        self.assertNotIn("moq", fields)
+        self.assertNotIn("quote_valid_until_day", fields)
+        self.assertNotIn("unit", fields)
+        self.assertEqual(fields["quantity"].source_snippet, "1,000")
+
+    def test_quote_confirmation_requires_explicit_validity(self):
+        payload = {
+            "quote_id": "QUOTE-MISSING-VALIDITY",
+            "sku": "BOX-01",
+            "quantity": 1000,
+            "moq": 1000,
+            "base_unit_price_vnd": 65000,
+            "payment_schedule": [{"day": 0, "amount_vnd": 65000000}],
+        }
+
+        response = client.post("/api/quotes/confirm", json=payload)
+
+        self.assertEqual(response.status_code, 422)
 
 
 if __name__ == "__main__":

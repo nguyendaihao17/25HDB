@@ -43,21 +43,21 @@ export function ShockMatrixPanel({ matrix, isLoading = false }: ShockMatrixPanel
   if (!matrix || !matrix.shocks.length) {
     return (
       <Card className="border-border p-6 text-center">
-        <p className="text-sm text-muted">Chưa có dữ liệu ma trận cú sốc. Vui lòng bấm "Chạy phân tích Runway".</p>
+        <p className="text-sm text-muted">Chưa có dữ liệu cú sốc. Hãy cập nhật mô phỏng runway để so sánh các kịch bản.</p>
       </Card>
     );
   }
 
   return (
-    <Card className="border-border">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+    <Card className="survival-analysis-card border-border">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-h3 font-semibold text-fg flex items-center gap-2">
-            <Flame className="size-5 text-danger" />
-            Ma trận cú sốc: Điều gì giết doanh nghiệp trước?
+          <h3 className="flex items-center gap-2 text-h3 font-semibold text-fg">
+            <Flame className="size-5 text-danger" aria-hidden="true" />
+            Tác động của các cú sốc
           </h3>
-          <p className="text-caption text-muted">
-            Kiểm tra sức chịu đựng trước các biến cố thị trường thực tế. Đo lường ngày hết tiền bị đẩy sớm lên bao nhiêu.
+          <p className="mt-1 text-caption text-muted">
+            Kịch bản mô phỏng so với runway cơ sở, theo lịch thu chi hiện tại.
           </p>
         </div>
         <span className="text-xs text-muted font-mono">
@@ -66,7 +66,7 @@ export function ShockMatrixPanel({ matrix, isLoading = false }: ShockMatrixPanel
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {matrix.shocks.map((s, idx) => {
+        {matrix.shocks.map((s) => {
           const meta = shockMeta[s.shock_type] || {
             title: s.shock_type,
             desc: 'Kịch bản biến động tài chính',
@@ -80,12 +80,23 @@ export function ShockMatrixPanel({ matrix, isLoading = false }: ShockMatrixPanel
               : s.severity_label === 'SEVERE' || s.severity_label === 'MODERATE'
               ? { card: 'border-warning/25 bg-warning/5', badge: 'border-warning/25 bg-warning/10 text-warning', icon: 'bg-warning/10 text-warning' }
               : s.severity_label === 'MILD'
-              ? { card: 'border-success/25 bg-success/5', badge: 'border-success/25 bg-success/10 text-success', icon: 'bg-success/10 text-success' }
+              ? { card: 'border-border bg-surface-2/50', badge: 'border-border bg-surface text-muted', icon: 'bg-primary/10 text-primary' }
               : { card: 'border-border bg-surface-2/50', badge: 'border-border bg-surface text-muted', icon: 'bg-primary/10 text-primary' };
+          const severityLabel = {
+            CRITICAL: 'NGHIÊM TRỌNG',
+            SEVERE: 'CAO',
+            MODERATE: 'TRUNG BÌNH',
+            MILD: 'THẤP',
+          }[s.severity_label] ?? s.severity_label;
+          const impactStyle = s.days_shifted < 0
+            ? 'text-danger bg-danger/10'
+            : s.days_shifted > 0
+              ? 'text-success bg-success/10'
+              : 'text-muted bg-surface-2';
 
           return (
             <div
-              key={idx}
+              key={s.shock_type}
               className={`rounded-panel border p-4 shadow-2xs transition-all duration-200 hover:border-primary/40 hover:bg-surface hover:shadow-card-hover ${severityStyle.card}`}
             >
               <div className="flex min-w-0 items-start justify-between gap-3">
@@ -100,29 +111,29 @@ export function ShockMatrixPanel({ matrix, isLoading = false }: ShockMatrixPanel
                 </div>
 
                 <span className={`shrink-0 rounded-control border px-2.5 py-1 text-2xs font-bold uppercase tracking-wide ${severityStyle.badge}`}>
-                  {s.severity_label}
+                  {severityLabel}
                 </span>
               </div>
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
                 <span className="text-caption font-medium text-muted">Tác động lên Runway</span>
                 <div className="flex flex-wrap items-baseline justify-end gap-x-1.5 gap-y-1 text-right">
-                  <span
-                    className={`rounded-control px-2 py-0.5 font-mono text-base font-bold ${
-                      s.days_shifted < 0 ? 'text-danger' : 'text-success'
-                    } ${s.days_shifted < 0 ? 'bg-danger/10' : 'bg-success/10'}`}
-                  >
-                    {s.days_shifted > 0 ? `+${s.days_shifted}` : s.days_shifted} ngày
+                  <span className={`rounded-control px-2 py-0.5 font-mono text-sm font-bold ${impactStyle}`}>
+                    {s.days_shifted === 0 ? 'Không đổi' : `${s.days_shifted > 0 ? '+' : ''}${s.days_shifted} ngày`}
                   </span>
                   <span className="text-caption text-muted">
                     còn {s.shocked_runway_days} ngày
                   </span>
                 </div>
               </div>
+
             </div>
           );
         })}
       </div>
+      <p className="mt-3 text-caption leading-relaxed text-muted">
+        Đây là kịch bản giả định để so sánh độ nhạy, không phải dự báo chắc chắn về biến động thị trường.
+      </p>
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, Calendar, Clock, AlertCircle, DollarSign, CheckCircle2 } from 'lucide-react';
-import { Card } from '../common';
+import { Calendar, AlertCircle, RefreshCw } from 'lucide-react';
+import { Button, Card } from '../common';
 import { api } from '../../services/api';
 import { formatVnd } from '../../utils/formatters';
 import type { RemindersResponse, ReminderItem } from '../../types';
@@ -8,6 +8,7 @@ import type { RemindersResponse, ReminderItem } from '../../types';
 export function RemindersCalendarPanel() {
   const [remindersData, setRemindersData] = useState<RemindersResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     void loadReminders();
@@ -15,48 +16,13 @@ export function RemindersCalendarPanel() {
 
   const loadReminders = async () => {
     setIsLoading(true);
+    setError('');
     try {
       const res = await api.getReminders();
       setRemindersData(res);
-    } catch {
-      // Fallback sample reminders
-      setRemindersData({
-        total_upcoming_due_vnd: 58000000,
-        reminders: [
-          {
-            reminder_id: 'REM-1',
-            due_day: 7,
-            title: 'Tiền đối soát Shopee về ví người bán',
-            category: 'SETTLEMENT',
-            amount_vnd: 32000000,
-            is_urgent: false,
-          },
-          {
-            reminder_id: 'REM-2',
-            due_day: 15,
-            title: 'Hạn thanh toán 70% đợt hàng nhập xưởng',
-            category: 'SUPPLIER_PAYMENT',
-            amount_vnd: 45000000,
-            is_urgent: true,
-          },
-          {
-            reminder_id: 'REM-3',
-            due_day: 20,
-            title: 'Hạn kê khai và nộp thuế GTGT & TNCN sàn TMĐT',
-            category: 'TAX',
-            amount_vnd: 5000000,
-            is_urgent: true,
-          },
-          {
-            reminder_id: 'REM-4',
-            due_day: 30,
-            title: 'Phí thuê kho bãi & hoàn tất đơn hàng (Fulfillment)',
-            category: 'FIXED_COST',
-            amount_vnd: 8000000,
-            is_urgent: false,
-          },
-        ],
-      });
+    } catch (loadError) {
+      setRemindersData(null);
+      setError(loadError instanceof Error ? loadError.message : 'Không tải được lịch thu chi.');
     } finally {
       setIsLoading(false);
     }
@@ -81,10 +47,10 @@ export function RemindersCalendarPanel() {
         <div>
           <h3 className="text-h3 font-semibold text-fg flex items-center gap-2">
             <Calendar className="size-5 text-primary" />
-            Lịch nhắc nợ, hạn thuế & đối soát trọng yếu
+            Lịch thu chi trong 30 ngày
           </h3>
           <p className="text-caption text-muted">
-            Tự động cảnh báo trước các mốc xuất tiền mặt lớn để không bị bất ngờ gây thâm hụt số dư.
+            Tổng hợp từ khoản thu, chi phí và lịch thanh toán đã lưu; không tự tạo lịch thuế hoặc khoản chi mẫu.
           </p>
         </div>
         {remindersData && (
@@ -96,6 +62,17 @@ export function RemindersCalendarPanel() {
 
       {isLoading ? (
         <p className="text-sm text-muted animate-pulse text-center py-4">Đang tải lịch nhắc…</p>
+      ) : error ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-danger/20 bg-danger/5 p-3">
+          <p role="alert" className="text-sm text-danger">{error}</p>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void loadReminders()} leftIcon={<RefreshCw className="size-3.5" />}>
+            Thử lại
+          </Button>
+        </div>
+      ) : !remindersData?.reminders.length ? (
+        <p className="rounded-control border border-dashed border-border p-4 text-sm text-muted">
+          Chưa có khoản thu hoặc chi đến hạn trong 30 ngày. Thêm lịch vào Bối cảnh tài chính để theo dõi tại đây.
+        </p>
       ) : (
         <div className="space-y-2.5">
           {remindersData?.reminders.map((rem: ReminderItem) => (

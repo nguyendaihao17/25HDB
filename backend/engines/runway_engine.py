@@ -66,7 +66,13 @@ def compute_runway(inp: RunwayComputeRequest) -> RunwayResult:
     min_balance = balance
     min_balance_day = 0
     total_outflows = 0
-    total_inflows = 0
+    day_zero_inflow = sum(
+        int(inf.get("amount_vnd", 0))
+        for inf in expanded_inflows
+        if int(inf.get("day", 1)) == 0
+    )
+    balance += day_zero_inflow
+    total_inflows = day_zero_inflow
     monthly_snapshots: List[MonthlyRunwaySnapshot] = []
 
     for day in range(1, simulation_days + 1):

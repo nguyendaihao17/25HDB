@@ -49,7 +49,7 @@ import { RangeControl } from './components/common/RangeControl';
 import { ChartTooltip } from './components/common/ChartTooltip';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { useTheme } from './context/ThemeContext';
-import { formatNumber, formatVND } from './utils/formatters';
+import { formatNumber } from './utils/formatters';
 
 export function DesignShowcaseContent() {
   const { showToast } = useToast();

@@ -77,14 +77,15 @@ class DBManager:
     def _init_db(self) -> None:
         """Khởi tạo schema từ file SQL và nạp dữ liệu thị trường mốc nếu bảng rỗng."""
         if not os.path.exists(_SCHEMA_SQL_PATH):
-            logger.warning(f"Schema file not found: {_SCHEMA_SQL_PATH}")
-            return
+            message = f"Schema file not found: {_SCHEMA_SQL_PATH}"
+            logger.error(message)
+            raise FileNotFoundError(message)
 
-        with open(_SCHEMA_SQL_PATH, "r", encoding="utf-8") as f:
-            schema_sql = f.read()
-
-        conn = self._get_raw_connection()
+        conn = None
         try:
+            with open(_SCHEMA_SQL_PATH, "r", encoding="utf-8") as f:
+                schema_sql = f.read()
+            conn = self._get_raw_connection()
             conn.executescript(schema_sql)
             conn.commit()
 
@@ -96,10 +97,12 @@ class DBManager:
             count = cur.execute("SELECT COUNT(*) FROM market_chunks").fetchone()[0]
             if count == 0:
                 self._seed_default_market_records(conn)
-        except Exception as e:
-            logger.error(f"Lỗi khởi tạo DB: {e}")
+        except Exception:
+            logger.exception("Lỗi khởi tạo DB tại %s", self.db_path)
+            raise
         finally:
-            conn.close()
+            if conn is not None:
+                conn.close()
 
     def _migrate_db(self, conn: sqlite3.Connection) -> None:
         """Thực hiện migration an toàn cho cơ sở dữ liệu cũ."""
@@ -118,6 +121,18 @@ class DBManager:
             cur.execute("ALTER TABLE market_chunks ADD COLUMN embedding_model TEXT")
         if "security_flags" not in cols:
             cur.execute("ALTER TABLE market_chunks ADD COLUMN security_flags TEXT")
+
+        business_context_cols = [
+            c["name"] for c in cur.execute("PRAGMA table_info(business_context)").fetchall()
+        ]
+        if "fixed_costs_json" not in business_context_cols:
+            cur.execute(
+                "ALTER TABLE business_context ADD COLUMN fixed_costs_json TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "purchase_outflows_json" not in business_context_cols:
+            cur.execute(
+                "ALTER TABLE business_context ADD COLUMN purchase_outflows_json TEXT NOT NULL DEFAULT '[]'"
+            )
         
         # Cập nhật các bản ghi seed mặc định
         cur.execute("UPDATE market_chunks SET workspace_id = 'global', provenance = 'seed' WHERE record_id LIKE 'MKT-%'")
@@ -323,6 +338,59 @@ class DBManager:
         finally:
             conn.close()
 
+    def save_advisor_chat_turn(
+        self,
+        workspace_id: str,
+        question: str,
+        context: Dict[str, Any],
+        reply: Dict[str, Any],
+    ) -> None:
+        """Lưu một lượt hỏi-đáp của Cố vấn AI trong workspace."""
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO advisor_chat_turns
+                    (turn_id, workspace_id, question, context_json, reply_json)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    workspace_id,
+                    question,
+                    json.dumps(context, ensure_ascii=False),
+                    json.dumps(reply, ensure_ascii=False),
+                ),
+            )
+
+    def get_advisor_chat_history(self, workspace_id: str) -> List[Dict[str, Any]]:
+        """Lấy lịch sử chat theo thứ tự thời gian trong đúng workspace."""
+        rows = self.execute(
+            """
+            SELECT question, context_json, reply_json, created_at
+            FROM advisor_chat_turns
+            WHERE workspace_id = ?
+            ORDER BY seq ASC
+            """,
+            (workspace_id,),
+        )
+        return [
+            {
+                "question": row["question"],
+                "context": json.loads(row["context_json"]),
+                "reply": json.loads(row["reply_json"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    def clear_advisor_chat_history(self, workspace_id: str) -> None:
+        """Xóa lịch sử chat trong đúng workspace."""
+        with self.transaction() as conn:
+            conn.execute(
+                "DELETE FROM advisor_chat_turns WHERE workspace_id = ?",
+                (workspace_id,),
+            )
+
     # ------------------------------------------------------------------------
     # QUẢN LÝ KIỂM TOÁN (AUDIT_EVENTS) & TELEMETRY (EXTRACTION_TELEMETRY)
     # ------------------------------------------------------------------------
@@ -447,7 +515,8 @@ class DBManager:
         """Lấy thông tin bối cảnh doanh nghiệp theo workspace_id."""
         sql = """
             SELECT workspace_id, initial_cash_vnd, min_reserve_vnd,
-                   expected_inflows_json, short_term_loan_rate_annual,
+                   expected_inflows_json, fixed_costs_json, purchase_outflows_json,
+                   short_term_loan_rate_annual,
                    platform_settlement_delay_days, target_retail_price_vnd,
                    updated_at
             FROM business_context
@@ -461,11 +530,21 @@ class DBManager:
             inflows = json.loads(row.get("expected_inflows_json", "[]"))
         except Exception:
             inflows = []
+        try:
+            fixed_costs = json.loads(row.get("fixed_costs_json", "[]"))
+        except Exception:
+            fixed_costs = []
+        try:
+            purchase_outflows = json.loads(row.get("purchase_outflows_json", "[]"))
+        except Exception:
+            purchase_outflows = []
         return {
             "workspace_id": row["workspace_id"],
             "initial_cash_vnd": row["initial_cash_vnd"],
             "min_reserve_vnd": row["min_reserve_vnd"],
             "expected_inflows": inflows,
+            "fixed_costs": fixed_costs,
+            "purchase_outflows": purchase_outflows,
             "short_term_loan_rate_annual": row["short_term_loan_rate_annual"],
             "platform_settlement_delay_days": row["platform_settlement_delay_days"],
             "target_retail_price_vnd": row["target_retail_price_vnd"],
@@ -477,21 +556,26 @@ class DBManager:
         sql = """
             INSERT INTO business_context (
                 workspace_id, initial_cash_vnd, min_reserve_vnd,
-                expected_inflows_json, short_term_loan_rate_annual,
+                expected_inflows_json, fixed_costs_json, purchase_outflows_json,
+                short_term_loan_rate_annual,
                 platform_settlement_delay_days, target_retail_price_vnd,
                 updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON CONFLICT(workspace_id) DO UPDATE SET
                 initial_cash_vnd = excluded.initial_cash_vnd,
                 min_reserve_vnd = excluded.min_reserve_vnd,
                 expected_inflows_json = excluded.expected_inflows_json,
+                fixed_costs_json = excluded.fixed_costs_json,
+                purchase_outflows_json = excluded.purchase_outflows_json,
                 short_term_loan_rate_annual = excluded.short_term_loan_rate_annual,
                 platform_settlement_delay_days = excluded.platform_settlement_delay_days,
                 target_retail_price_vnd = excluded.target_retail_price_vnd,
                 updated_at = CURRENT_TIMESTAMP
         """
         inflows_json = json.dumps(context.get("expected_inflows", []), ensure_ascii=False)
+        fixed_costs_json = json.dumps(context.get("fixed_costs", []), ensure_ascii=False)
+        purchase_outflows_json = json.dumps(context.get("purchase_outflows", []), ensure_ascii=False)
         conn = self._get_connection()
         try:
             conn.execute(sql, (
@@ -499,6 +583,8 @@ class DBManager:
                 int(context["initial_cash_vnd"]),
                 int(context["min_reserve_vnd"]),
                 inflows_json,
+                fixed_costs_json,
+                purchase_outflows_json,
                 float(context.get("short_term_loan_rate_annual", 0.09)),
                 int(context.get("platform_settlement_delay_days", 7)),
                 context.get("target_retail_price_vnd"),

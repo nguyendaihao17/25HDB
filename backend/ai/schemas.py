@@ -198,7 +198,7 @@ class QuoteConfirmRequest(BaseModel):
     unit: str = "hộp"
     moq: int = Field(..., gt=0)
     base_unit_price_vnd: int = Field(..., ge=0)
-    quote_valid_until_day: int = Field(default=30, ge=0)
+    quote_valid_until_day: int = Field(..., ge=0)
     payment_schedule: List[PaymentScheduleItem] = Field(..., min_length=1, max_length=100)
     spot_total_price_vnd: Optional[int] = Field(None, ge=0)
     shipping_fee_vnd: Optional[int] = Field(default=0, ge=0)
@@ -251,7 +251,7 @@ class RawImageQuoteExtraction(BaseModel):
     sku: Optional[str] = None
     product_name: Optional[str] = None
     quantity: Optional[int] = None
-    unit: Optional[str] = "hộp"
+    unit: Optional[str] = None
     moq: Optional[int] = None
     base_unit_price_vnd: Optional[int] = None
     quote_valid_until_day: Optional[int] = None
@@ -665,6 +665,19 @@ class ChatRequest(BaseModel):
     context: Optional[Dict[str, Any]] = None
 
 
+class AgentToolCall(BaseModel):
+    tool_name: str
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentToolResult(BaseModel):
+    tool_name: str
+    success: bool
+    data: Dict[str, Any] = Field(default_factory=dict)
+    summary_for_user: str
+    ui_card_type: Optional[str] = None
+
+
 class ChatResponse(BaseModel):
     reply: str
     model_id: str
@@ -672,6 +685,18 @@ class ChatResponse(BaseModel):
     citations: List[EvidenceCitation] = []
     warnings: List[str] = []
     chart_spec: Optional["ChartSpec"] = None
+    tool_result: Optional["AgentToolResult"] = None
+
+
+class AdvisorChatHistoryTurn(BaseModel):
+    question: str
+    context: Dict[str, Any] = Field(default_factory=dict)
+    reply: ChatResponse
+    created_at: str
+
+
+class AdvisorChatHistoryResponse(BaseModel):
+    turns: List[AdvisorChatHistoryTurn] = Field(default_factory=list)
 
 
 # ============================================================================
@@ -685,10 +710,25 @@ class ExpectedInflowItem(BaseModel):
     is_realized: bool = Field(default=True)
 
 
+class FixedCostItem(BaseModel):
+    day: int = Field(..., ge=1, le=730)
+    amount_vnd: int = Field(..., gt=0)
+    label: str = Field(..., min_length=1, max_length=160)
+    recurs_monthly: bool = False
+
+
+class PurchaseOutflowItem(BaseModel):
+    day: int = Field(..., ge=1, le=730)
+    amount_vnd: int = Field(..., gt=0)
+    label: str = Field(..., min_length=1, max_length=160)
+
+
 class BusinessContextInput(BaseModel):
     initial_cash_vnd: int = Field(..., ge=0)
     min_reserve_vnd: int = Field(..., ge=0)
-    expected_inflows: List[ExpectedInflowItem] = Field(default_factory=list)
+    expected_inflows: List[ExpectedInflowItem] = Field(default_factory=list, max_length=100)
+    fixed_costs: List[FixedCostItem] = Field(default_factory=list, max_length=200)
+    purchase_outflows: List[PurchaseOutflowItem] = Field(default_factory=list, max_length=200)
     short_term_loan_rate_annual: float = Field(default=0.09, ge=0.0, le=1.0)
     platform_settlement_delay_days: int = Field(default=7, ge=0, le=365)
     target_retail_price_vnd: Optional[int] = Field(default=None, ge=0)
@@ -699,6 +739,8 @@ class BusinessContextResponse(BaseModel):
     initial_cash_vnd: int
     min_reserve_vnd: int
     expected_inflows: List[ExpectedInflowItem]
+    fixed_costs: List[FixedCostItem] = Field(default_factory=list)
+    purchase_outflows: List[PurchaseOutflowItem] = Field(default_factory=list)
     short_term_loan_rate_annual: float
     platform_settlement_delay_days: int
     target_retail_price_vnd: Optional[int] = None
@@ -888,7 +930,7 @@ class SettlementInflow(BaseModel):
 class SettlementParseResponse(BaseModel):
     platform: str
     total_rows: int
-    parsed_inflows: List[SettlementInflow] = Field(default_factory=list)
+    parsed_inflows: List[SettlementInflow] = Field(default_factory=list, max_length=100)
     rejected_rows: List[str] = Field(default_factory=list)
     total_expected_vnd: int = 0
     earliest_day: int = 0
@@ -896,7 +938,7 @@ class SettlementParseResponse(BaseModel):
 
 
 class SettlementImportRequest(BaseModel):
-    inflows: List[SettlementInflow] = Field(default_factory=list)
+    inflows: List[SettlementInflow] = Field(default_factory=list, max_length=100)
 
 
 class CurrencyConvertRequest(BaseModel):
@@ -922,9 +964,9 @@ class MonthlyRunwaySnapshot(BaseModel):
 class RunwayComputeRequest(BaseModel):
     initial_cash_vnd: int = Field(..., ge=0)
     min_reserve_vnd: int = Field(default=0, ge=0)
-    fixed_costs: List[Dict[str, Any]] = Field(default_factory=list)
-    purchase_outflows: List[Dict[str, Any]] = Field(default_factory=list)
-    settlement_inflows: List[Dict[str, Any]] = Field(default_factory=list)
+    fixed_costs: List[Dict[str, Any]] = Field(default_factory=list, max_length=200)
+    purchase_outflows: List[Dict[str, Any]] = Field(default_factory=list, max_length=200)
+    settlement_inflows: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
     simulation_days: int = 365
 
 
@@ -1017,6 +1059,7 @@ class SkuMarginInput(BaseModel):
     platform_fee_pct: float = Field(default=12.0, ge=0.0, le=100.0)  # % phí sàn
     shipping_subsidy_vnd: int = Field(default=0, ge=0)  # Hỗ trợ ship
     return_rate_pct: float = Field(default=5.0, ge=0.0, le=100.0)  # Tỷ lệ hoàn hàng
+    return_cost_per_return_vnd: int = Field(default=15000, ge=0)
     packaging_vnd: int = Field(default=3000, ge=0)
     ad_spend_per_order_vnd: int = Field(default=0, ge=0)
 
@@ -1027,6 +1070,7 @@ class SkuMarginResult(BaseModel):
     selling_price_vnd: int
     net_revenue_vnd: int
     total_variable_costs_vnd: int
+    expected_return_cost_per_order_vnd: int
     gross_margin_vnd: int
     gross_margin_pct: float
     net_contribution_margin_vnd: int
@@ -1073,20 +1117,6 @@ class CfoInsightsResponse(BaseModel):
     headline: str
     overall_health_score: int  # 0 - 100
     insights: List[CfoInsightItem] = Field(default_factory=list)
-
-
-# 2. Agentic Tool Calling
-class AgentToolCall(BaseModel):
-    tool_name: str
-    arguments: Dict[str, Any] = Field(default_factory=dict)
-
-
-class AgentToolResult(BaseModel):
-    tool_name: str
-    success: bool
-    data: Dict[str, Any] = Field(default_factory=dict)
-    summary_for_user: str
-    ui_card_type: Optional[str] = None  # "shock_result" | "runway_result" | "lever_card" | "margin_card"
 
 
 # 3. Negotiation Roleplay Simulator

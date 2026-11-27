@@ -1,19 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import {
   Activity,
-  AlertTriangle,
-  Compass,
   FileSpreadsheet,
-  Flame,
   HeartPulse,
   PieChart,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  Zap,
 } from 'lucide-react';
-import { Card, Button } from '../common';
+import { Button } from '../common';
 import { RunwayGauge } from './RunwayGauge';
 import { ShockMatrixPanel } from './ShockMatrixPanel';
 import { SurvivalLeversPanel } from './SurvivalLeversPanel';
@@ -24,17 +17,15 @@ import { TrueMarginPanel } from './TrueMarginPanel';
 import { ProactiveCfoBanner } from '../common/ProactiveCfoBanner';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { formatVnd } from '../../utils/formatters';
 import type { RunwayResult, ShockMatrixResponse, SurvivalLeversResponse, BusinessContextResponse } from '../../types';
 
 interface SurvivalHubProps {
   businessContext?: BusinessContextResponse | null;
-  onOpenFinance?: () => void;
 }
 
 type SurvivalSubTab = 'runway' | 'settlement' | 'ccc' | 'margin';
 
-export function SurvivalHub({ businessContext, onOpenFinance }: SurvivalHubProps) {
+export function SurvivalHub({ businessContext }: SurvivalHubProps) {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<SurvivalSubTab>('runway');
   const [isLoading, setIsLoading] = useState(false);
@@ -42,51 +33,45 @@ export function SurvivalHub({ businessContext, onOpenFinance }: SurvivalHubProps
   const [runwayResult, setRunwayResult] = useState<RunwayResult | null>(null);
   const [shockMatrix, setShockMatrix] = useState<ShockMatrixResponse | null>(null);
   const [leversData, setLeversData] = useState<SurvivalLeversResponse | null>(null);
+  const fixedCosts = businessContext?.fixed_costs ?? [];
+  const purchaseOutflows = businessContext?.purchase_outflows ?? [];
+  const hasOutflowAssumptions = Boolean(
+    businessContext &&
+    (fixedCosts.length > 0 || purchaseOutflows.length > 0),
+  );
+  const canRunSimulation = Boolean(
+    businessContext &&
+    businessContext.expected_inflows.length > 0 &&
+    hasOutflowAssumptions,
+  );
 
-  // Auto load or run simulation on mount
+  // Run only when the user has configured cash and at least one expected inflow.
   useEffect(() => {
-    void handleRunSimulation();
+    if (canRunSimulation) {
+      void handleRunSimulation();
+    } else {
+      setRunwayResult(null);
+      setShockMatrix(null);
+      setLeversData(null);
+    }
   }, [businessContext]);
 
   const handleRunSimulation = async () => {
+    if (!canRunSimulation || !businessContext) {
+      showToast('Hãy thiết lập bối cảnh tài chính và thêm khoản thu dự kiến trước.', 'error');
+      return;
+    }
+
     setIsLoading(true);
     try {
-      const initialCash = businessContext?.initial_cash_vnd ?? 65000000;
-      const minReserve = businessContext?.min_reserve_vnd ?? 15000000;
+      const initialCash = businessContext.initial_cash_vnd;
+      const minReserve = businessContext.min_reserve_vnd;
 
-      // Extract existing inflows and fixed costs
-      let fixedCosts: any[] = [];
-      let inflows: any[] = [];
-      if (businessContext?.expected_inflows && businessContext.expected_inflows.length > 0) {
-        inflows = businessContext.expected_inflows.map(inf => ({
-          day: inf.day,
-          amount_vnd: inf.amount_vnd,
-          label: (inf as any).label || inf.description || 'Khoản thu dự kiến',
-        }));
-      }
-
-      // Default sample if empty
-      if (!fixedCosts.length) {
-        fixedCosts = [
-          { day: 5, amount_vnd: 8000000, label: 'Lương nhân viên đóng gói', recurs_monthly: true },
-          { day: 15, amount_vnd: 5000000, label: 'Thuê kho bãi', recurs_monthly: true },
-          { day: 25, amount_vnd: 2000000, label: 'Phần mềm & viễn thông', recurs_monthly: true },
-        ];
-      }
-
-      if (!inflows.length) {
-        inflows = [
-          { day: 7, amount_vnd: 22000000, label: 'Đối soát Shopee đợt 1' },
-          { day: 14, amount_vnd: 18000000, label: 'Đối soát Shopee đợt 2' },
-          { day: 21, amount_vnd: 25000000, label: 'Đối soát TikTok Shop' },
-          { day: 28, amount_vnd: 20000000, label: 'Đối soát Shopee đợt 3' },
-        ];
-      }
-
-      const purchaseOutflows = [
-        { day: 10, amount_vnd: 35000000, label: 'Thanh toán đợt 1 đơn hàng xưởng' },
-        { day: 40, amount_vnd: 40000000, label: 'Thanh toán đợt 2 đơn hàng xưởng' },
-      ];
+      const inflows = businessContext.expected_inflows.map(inflow => ({
+        day: inflow.day,
+        amount_vnd: inflow.amount_vnd,
+        label: inflow.description || 'Khoản thu dự kiến',
+      }));
 
       const req = {
         initial_cash_vnd: initialCash,
@@ -108,7 +93,10 @@ export function SurvivalHub({ businessContext, onOpenFinance }: SurvivalHubProps
       setLeversData(levers);
       showToast('Đã cập nhật mô phỏng Radar Sinh tồn!', 'success');
     } catch (err: any) {
-      showToast('Lỗi chạy mô phỏng sinh tồn', 'error');
+      showToast(
+        err instanceof Error ? `Không chạy được mô phỏng: ${err.message}` : 'Không chạy được mô phỏng sinh tồn.',
+        'error',
+      );
     } finally {
       setIsLoading(false);
     }
@@ -116,103 +104,120 @@ export function SurvivalHub({ businessContext, onOpenFinance }: SurvivalHubProps
 
   return (
     <div className="space-y-6">
-      {/* 1. Header Banner */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-primary/25 bg-gradient-to-r from-primary/10 via-surface-2/80 to-surface p-6 shadow-card sm:flex-row sm:items-center sm:justify-between transition-all duration-200">
-        <div className="flex items-center gap-4">
-          <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-gradient-to-tr from-primary to-primary-hover text-white shadow-md">
-            <HeartPulse className="size-6" />
+      {/* Keep the page title in the global workspace header; use this row for status and action. */}
+      <div className={`survival-assumptions flex flex-col gap-3 rounded-card border p-4 sm:flex-row sm:items-start sm:justify-between ${
+        canRunSimulation ? 'border-primary/20 bg-primary/5' : 'border-warning/25 bg-warning/5'
+      }`}>
+        <div className="flex min-w-0 items-start gap-3">
+          <span className={`mt-0.5 grid size-9 shrink-0 place-items-center rounded-control border ${
+            canRunSimulation ? 'border-primary/20 bg-primary/10 text-primary' : 'border-warning/20 bg-warning/10 text-warning'
+          }`}>
+            <HeartPulse className="size-4" aria-hidden="true" />
           </span>
-          <div>
-            <h2 className="text-h2 font-bold text-fg">Radar Sinh tồn & Dòng tiền Doanh nghiệp</h2>
-            <p className="text-sm text-muted mt-0.5">
-              Đồng hành cùng SME/TMĐT: Trả lời 3 câu hỏi sinh tồn tối thượng bằng toán học MORPHOS thực tế.
+          <div className="min-w-0 space-y-1.5">
+            <p className="text-sm font-semibold text-fg">
+              {canRunSimulation ? 'Mô phỏng từ dữ liệu của doanh nghiệp' : 'Cần hoàn thiện dữ liệu thu và chi'}
             </p>
+            <p className="text-sm leading-relaxed text-muted">
+              Không tự chèn số liệu chi mẫu. Khai báo khoản thu, chi phí vận hành và các đợt thanh toán trong Bối cảnh tài chính trước khi chạy để kết quả có ý nghĩa.
+            </p>
+            {businessContext && (
+              <p className="text-caption text-muted">
+                {businessContext.expected_inflows.length} khoản thu · {fixedCosts.length} chi phí vận hành · {purchaseOutflows.length} đợt thanh toán
+              </p>
+            )}
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {onOpenFinance && (
-            <Button variant="secondary" onClick={onOpenFinance}>
-              Bối cảnh tài chính
-            </Button>
-          )}
-          <Button
-            variant="primary"
-            onClick={handleRunSimulation}
-            disabled={isLoading}
-            leftIcon={<RefreshCw className={`size-4 ${isLoading ? 'animate-spin' : ''}`} />}
-          >
-            {isLoading ? 'Đang mô phỏng…' : 'Chạy lại Radar Sinh tồn'}
-          </Button>
-        </div>
+        <Button
+          variant="primary"
+          onClick={handleRunSimulation}
+          disabled={isLoading || !canRunSimulation}
+          disabledTooltip={!businessContext
+            ? 'Thiết lập bối cảnh tài chính trước khi chạy mô phỏng.'
+            : !businessContext.expected_inflows.length
+              ? 'Thêm ít nhất một khoản thu dự kiến vào bối cảnh tài chính.'
+              : 'Thêm ít nhất một chi phí vận hành hoặc đợt thanh toán nhà cung cấp.'}
+          leftIcon={<RefreshCw className={`size-4 ${isLoading ? 'animate-spin' : ''}`} />}
+          className="shrink-0 self-start sm:self-center"
+        >
+          {isLoading ? 'Đang mô phỏng…' : canRunSimulation ? 'Cập nhật mô phỏng' : 'Bổ sung dữ liệu'}
+        </Button>
       </div>
 
       {/* 2. Sub-tabs Navigation */}
-      <div className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface-2/50 p-1.5 text-xs font-semibold">
+      <div role="group" aria-label="Công cụ quản lý dòng tiền" className="survival-tabs flex min-w-0 gap-1 overflow-x-auto rounded-card border border-border bg-surface-2/60 p-1.5 text-xs font-semibold">
         <button
           type="button"
           onClick={() => setActiveTab('runway')}
-          className={`flex items-center gap-2 rounded-control px-3.5 py-2 transition-all duration-150 active:scale-95 ${
+          aria-pressed={activeTab === 'runway'}
+          className={`flex min-h-10 min-w-max shrink-0 items-center gap-2 rounded-control px-3 transition-colors duration-150 ${
             activeTab === 'runway'
-              ? 'bg-primary text-white shadow-xs'
+              ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:bg-surface hover:text-fg'
           }`}
         >
-          <Activity className="size-4" />
+          <Activity className="size-4" aria-hidden="true" />
           Runway, Cú sốc & Đòn bẩy
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('settlement')}
-          className={`flex items-center gap-2 rounded-control px-3.5 py-2 transition-all duration-150 active:scale-95 ${
+          aria-pressed={activeTab === 'settlement'}
+          className={`flex min-h-10 min-w-max shrink-0 items-center gap-2 rounded-control px-3 transition-colors duration-150 ${
             activeTab === 'settlement'
-              ? 'bg-primary text-white shadow-xs'
+              ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:bg-surface hover:text-fg'
           }`}
         >
-          <FileSpreadsheet className="size-4" />
+          <FileSpreadsheet className="size-4" aria-hidden="true" />
           Đối soát sàn & Ngoại tệ
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('ccc')}
-          className={`flex items-center gap-2 rounded-control px-3.5 py-2 transition-all duration-150 active:scale-95 ${
+          aria-pressed={activeTab === 'ccc'}
+          className={`flex min-h-10 min-w-max shrink-0 items-center gap-2 rounded-control px-3 transition-colors duration-150 ${
             activeTab === 'ccc'
-              ? 'bg-primary text-white shadow-xs'
+              ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:bg-surface hover:text-fg'
           }`}
         >
-          <RefreshCw className="size-4" />
+          <RefreshCw className="size-4" aria-hidden="true" />
           Vòng quay tiền (CCC) & Lịch nhắc
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('margin')}
-          className={`flex items-center gap-2 rounded-control px-3.5 py-2 transition-all duration-150 active:scale-95 ${
+          aria-pressed={activeTab === 'margin'}
+          className={`flex min-h-10 min-w-max shrink-0 items-center gap-2 rounded-control px-3 transition-colors duration-150 ${
             activeTab === 'margin'
-              ? 'bg-primary text-white shadow-xs'
+              ? 'bg-surface text-primary shadow-sm ring-1 ring-border'
               : 'text-muted hover:bg-surface hover:text-fg'
           }`}
         >
-          <PieChart className="size-4" />
+          <PieChart className="size-4" aria-hidden="true" />
           Biên lợi nhuận thực tế (True Margin)
         </button>
       </div>
 
       {/* 3. Sub-tab Content */}
       {activeTab === 'runway' && (
-        <div className="space-y-6">
-          <ProactiveCfoBanner
-            initialCashVnd={businessContext?.initial_cash_vnd}
-            minReserveVnd={businessContext?.min_reserve_vnd}
-            endingCashBalanceVnd={runwayResult?.min_balance_vnd}
-          />
-          <RunwayGauge result={runwayResult} isLoading={isLoading} />
-          <ShockMatrixPanel matrix={shockMatrix} isLoading={isLoading} />
-          <SurvivalLeversPanel leversData={leversData} isLoading={isLoading} />
+        <div className="survival-runway-content space-y-5">
+          {runwayResult && (
+            <ProactiveCfoBanner
+              initialCashVnd={businessContext?.initial_cash_vnd}
+              minReserveVnd={businessContext?.min_reserve_vnd}
+              endingCashBalanceVnd={runwayResult.monthly_snapshots[runwayResult.monthly_snapshots.length - 1]?.closing_balance_vnd}
+            />
+          )}
+          <RunwayGauge result={runwayResult} isLoading={isLoading} minReserveVnd={businessContext?.min_reserve_vnd} />
+          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+            <ShockMatrixPanel matrix={shockMatrix} isLoading={isLoading} />
+            <SurvivalLeversPanel leversData={leversData} isLoading={isLoading} />
+          </div>
         </div>
       )}
 

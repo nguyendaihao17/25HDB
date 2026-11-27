@@ -4,8 +4,10 @@ tests/test_phase8_infra.py — Kiểm thử Middleware Request-ID, Rate Limiting
 
 import os
 import pytest
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from backend.main import app
+from backend.ai.gemini_gateway import gateway
 from backend.middleware import (
     reset_rate_limit_store,
     set_rate_limiting_enabled,
@@ -76,8 +78,23 @@ def test_rate_limiter_reset():
     assert resp.status_code in (200, 422)
 
 
+def test_gemini_live_health_check_is_rate_limited():
+    client = TestClient(app)
+    limit, window = RATE_LIMIT_RULES["/api/ai/health"]
+    with patch.object(gateway, "check_health", return_value={"state": "CONNECTION_VERIFIED"}):
+        for _ in range(limit):
+            assert client.get("/api/ai/health?verify=true").status_code == 200
+        blocked = client.get("/api/ai/health?verify=1")
+
+    assert blocked.status_code == 429
+    assert blocked.headers["Retry-After"] == str(window)
+
+
 def test_infra_files_exist():
     """Kiểm tra sự tồn tại của Dockerfile và GitHub Actions workflow."""
     assert os.path.isfile("Dockerfile")
     assert os.path.isfile(".dockerignore")
+    assert os.path.isfile("frontend/Dockerfile")
+    assert os.path.isfile("frontend/.dockerignore")
+    assert os.path.isfile("compose.yaml")
     assert os.path.isfile(".github/workflows/test.yml")

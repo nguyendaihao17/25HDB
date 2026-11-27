@@ -9,14 +9,18 @@ import json
 import copy
 import hashlib
 import logging
+import uuid
 from datetime import datetime
-from typing import Dict, Any, List, Optional, Tuple
-from fastapi import APIRouter, Depends, FastAPI, UploadFile, File, Form, Query, HTTPException
+from decimal import Decimal, InvalidOperation
+from typing import Dict, Any, List, Optional, Tuple, Literal
+from fastapi import APIRouter, Depends, FastAPI, UploadFile, File, Form, Query, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.access import check_workspace, current_workspace, require_admin
+from backend.auth import get_workspace_principal, require_workspace_editor
+from backend.billing import BillingCatalogResponse, get_public_billing_catalog
 from backend.config import (
     resolve_safe_model_id,
     redact_api_key,
@@ -32,6 +36,7 @@ from backend.middleware import (
     RATE_LIMIT_RULES,
 )
 from backend.database.db_manager import db, get_confirmed_quote
+from backend.market_data import MarketObservationImportError, parse_market_observations
 from backend.ai.gemini_gateway import gateway
 from backend.ai.prompts import VIETBIZ_GENESIS_SYSTEM_PROMPT, VIETBIZ_CHATBOX_SYSTEM_PROMPT
 from backend.ai.schemas import (
@@ -74,6 +79,7 @@ from backend.ai.schemas import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    AdvisorChatHistoryResponse,
     BusinessContextInput,
     BusinessContextResponse,
     CompareSuppliersRequest,
@@ -113,7 +119,7 @@ from backend.engines.survival_levers import evaluate_survival_levers
 from backend.engines.ccc_calculator import compute_ccc, generate_upcoming_reminders
 from backend.engines.true_margin_calculator import calculate_sku_true_margin, compute_portfolio_margins
 from backend.engines.cfo_advisor import analyze_cfo_insights
-from backend.engines.copilot_agent import execute_copilot_tool, AVAILABLE_TOOLS
+from backend.engines.copilot_agent import execute_copilot_tool, plan_copilot_tool
 from backend.engines.negotiation_roleplay import simulate_negotiation_turn, PERSONAS
 import io
 from PIL import Image, ImageOps
@@ -186,15 +192,34 @@ app.add_middleware(
 # 1. AI HEALTH CHECK (4 TRẠNG THÁI CHUẨN)
 # ============================================================================
 
-workspace_api = APIRouter(prefix="/api")
+workspace_api = APIRouter(
+    prefix="/api",
+    dependencies=[Depends(get_workspace_principal)],
+)
 admin_api = APIRouter(prefix="/api", dependencies=[Depends(require_admin)])
 
 
-@app.get("/api/ai/health", response_model=Dict[str, Any])
+@app.get("/api/billing/plans", response_model=BillingCatalogResponse)
+def get_billing_plans_endpoint():
+    """Trả về bảng gói công khai, không chứa thông tin thanh toán nhạy cảm."""
+    return get_public_billing_catalog()
+
+
+@app.get(
+    "/api/ai/health",
+    response_model=Dict[str, Any],
+    dependencies=[Depends(get_workspace_principal)],
+)
 def get_ai_health(verify: bool = Query(default=False, description="Xác minh kết nối thực tế tới Gemini")):
     """Kiểm tra trạng thái kết nối Gemini theo đúng 4 trạng thái."""
     health = gateway.check_health(verify_live=verify)
     return health
+
+
+@app.get("/healthz", include_in_schema=False)
+def liveness_check():
+    """Public liveness endpoint for container health checks."""
+    return {"status": "ok"}
 
 
 @admin_api.post("/ai/configure-key", response_model=Dict[str, Any])
@@ -236,6 +261,124 @@ def _extract_chart_spec(text: str) -> Tuple[str, Optional[ChartSpec]]:
     except Exception as e:
         logger.debug(f"Không thể parse ChartSpec từ phản hồi AI: {e}")
         return text, None
+
+
+_CHAT_NUMBER_PATTERN = re.compile(
+    r"(?<![\w])(?P<number>[+-]?\d+(?:(?:[.,]\d+)|(?:\s+\d{3}))*)"
+    r"(?P<magnitude>\s*(?:k|m|bn|nghìn|ngàn|triệu|tỷ|thousand|million|billion))?(?![\w])",
+    re.IGNORECASE,
+)
+_CHAT_NUMBER_UNIT_PATTERN = re.compile(
+    r"^\s*(?:%|vnd\b|₫|đồng\b|đ\b|ngày\b|tháng\b|tuần\b|năm\b|giờ\b|phút\b|"
+    r"lần\b|sản phẩm\b|cái\b|chiếc\b|hộp\b|đơn vị\b|đơn hàng\b|kg\b|gram\b|"
+    r"lít\b|phí\b|moq\b|days?\b|months?\b|weeks?\b|years?\b|"
+    r"k\b|m\b|bn\b|nghìn\b|ngàn\b|triệu\b|tỷ\b|thousand\b|million\b|billion\b)",
+    re.IGNORECASE,
+)
+_CHAT_NUMBER_PREFIX_PATTERN = re.compile(
+    r"(?:giá|chi phí|số tiền|vốn|doanh thu|lợi nhuận|tỷ lệ|lãi suất|"
+    r"thanh toán|đặt cọc|giải ngân|phí sàn|ước tính|ước lượng|dự kiến|"
+    r"chênh lệch|ngân sách|giá trị|khoản|tiết kiệm|mức)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_chat_number(token: str) -> Decimal:
+    """Normalize common Vietnamese and English thousand/decimal separators."""
+    sign = ""
+    value = re.sub(r"\s+", "", token)
+    if value[:1] in {"+", "-"}:
+        sign, value = value[0], value[1:]
+
+    if "." not in value and "," not in value:
+        return Decimal(f"{sign}{value}")
+
+    groups = re.split(r"[.,]", value)
+    if len(groups) > 2 and all(len(group) == 3 for group in groups[1:]):
+        return Decimal(f"{sign}{''.join(groups)}")
+
+    if "." in value and "," in value:
+        decimal_index = max(value.rfind("."), value.rfind(","))
+        whole = re.sub(r"[.,]", "", value[:decimal_index])
+        fraction = value[decimal_index + 1:]
+        return Decimal(f"{sign}{whole}.{fraction}")
+
+    separator = "." if "." in value else ","
+    whole, fraction = value.rsplit(separator, 1)
+    if len(fraction) == 3 and len(whole) <= 3 and whole != "0":
+        return Decimal(f"{sign}{whole}{fraction}")
+    return Decimal(f"{sign}{whole}.{fraction}")
+
+
+def _extract_chat_numbers(text: str) -> List[Tuple[Decimal, bool]]:
+    numbers = []
+    for match in _CHAT_NUMBER_PATTERN.finditer(text):
+        try:
+            value = _normalize_chat_number(match.group("number"))
+        except InvalidOperation:
+            continue
+        magnitude = (match.group("magnitude") or "").strip().lower()
+        if magnitude in {"k", "nghìn", "ngàn", "thousand"}:
+            value *= 1_000
+        elif magnitude in {"m", "triệu", "million"}:
+            value *= 1_000_000
+        elif magnitude in {"bn", "tỷ", "billion"}:
+            value *= 1_000_000_000
+        prefix = text[max(0, match.start() - 32):match.start()]
+        suffix = text[match.end():match.end() + 24]
+        quantified = bool(
+            _CHAT_NUMBER_UNIT_PATTERN.match(suffix)
+            or _CHAT_NUMBER_PREFIX_PATTERN.search(prefix)
+        )
+        numbers.append((value, quantified))
+    return numbers
+
+
+def _apply_chat_number_guardrail(
+    response: ChatResponse,
+    messages: List[ChatMessage],
+    context: Dict[str, Any],
+    trusted_context: str = "",
+) -> ChatResponse:
+    trusted_sources = [
+        message.content for message in messages if message.role == "user"
+    ]
+    trusted_sources.extend((json.dumps(context, ensure_ascii=False), trusted_context))
+    if response.tool_result:
+        trusted_sources.append(json.dumps(response.tool_result.model_dump(mode="json"), ensure_ascii=False))
+
+    allowed_numbers = {
+        number
+        for source in trusted_sources
+        for number, _ in _extract_chat_numbers(source)
+    }
+
+    response_parts = [response.reply]
+    if response.chart_spec:
+        response_parts.append(json.dumps(response.chart_spec.model_dump(mode="json"), ensure_ascii=False))
+    if response.citations:
+        response_parts.append(
+            json.dumps([citation.model_dump(mode="json") for citation in response.citations], ensure_ascii=False)
+        )
+
+    has_unverified_number = any(
+        number not in allowed_numbers and (quantified or abs(number) > 10)
+        for part in response_parts
+        for number, quantified in _extract_chat_numbers(part)
+    )
+    if not has_unverified_number:
+        return response
+
+    return ChatResponse(
+        reply=(
+            "**Đã tạm ẩn bản nháp:** Có số liệu chưa đối chiếu được với nội dung bạn cung cấp "
+            "hoặc dữ liệu đã xác minh trong workspace. Hãy kiểm tra nguồn số liệu hoặc chạy "
+            "MORPHOS trước khi dùng kết quả cho quyết định tài chính."
+        ),
+        model_id=response.model_id,
+        status="BLOCKED_BY_NUMBER_GUARDRAIL",
+        warnings=["Phản hồi chứa số liệu chưa được đối chiếu với dữ liệu đầu vào."],
+    )
 
 
 def _generate_chat_expert_response(
@@ -470,6 +613,30 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                 detail=f"Role tin nhắn '{m.role}' không hợp lệ. Chỉ chấp nhận 'user' hoặc 'assistant'.",
             )
 
+    if req.messages[-1].role != "user":
+        raise HTTPException(status_code=422, detail="Tin nhắn cuối cùng phải do người dùng gửi.")
+
+    latest_msg = req.messages[-1].content
+    clean_context: Dict[str, Any] = {}
+
+    def persist_chat_response(
+        response: ChatResponse,
+        trusted_context: str = "",
+    ) -> ChatResponse:
+        response = _apply_chat_number_guardrail(
+            response,
+            req.messages,
+            clean_context,
+            trusted_context,
+        )
+        db.save_advisor_chat_turn(
+            workspace_id=workspace,
+            question=latest_msg,
+            context=clean_context,
+            reply=response.model_dump(mode="json"),
+        )
+        return response
+
     # 2. Quét prompt injection trên mọi tin nhắn của user (chuẩn hóa dấu Unicode NFC)
     for m in req.messages:
         if m.role == "user":
@@ -481,7 +648,7 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                     action_type="PROMPT_INJECTION_DETECTED",
                     payload_summary=f"Cảnh báo prompt injection trong chatbox: {injection_warnings}",
                 )
-                return ChatResponse(
+                return persist_chat_response(ChatResponse(
                     reply=(
                         "⚠️ **Cảnh báo an toàn hệ thống:**\n"
                         "Tin nhắn của bạn chứa các cụm từ yêu cầu can thiệp chỉ dẫn hệ thống hoặc tự động phê duyệt trái phép.\n"
@@ -490,12 +657,9 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                     model_id=gateway.model_id,
                     status="BLOCKED_BY_GUARDRAIL",
                     warnings=injection_warnings,
-                )
-
-    latest_msg = req.messages[-1].content
+                ))
 
     # 3. Làm sạch và whitelist context từ client (giới hạn độ dài, enum status, timeline)
-    clean_context = {}
     if req.context:
         allowed_keys = {
             "sku", "product_name", "quote_id", "status", "current_step",
@@ -569,6 +733,8 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                     tot_inf += int(i[1] or 0)
             if tot_inf > 0:
                 inflow_desc += f" (tổng {tot_inf:,} VND)"
+        fixed_costs = (biz_ctx.get("fixed_costs") or []) if biz_ctx else []
+        purchase_outflows = (biz_ctx.get("purchase_outflows") or []) if biz_ctx else []
         context_blocks.append(
             "<boi_canh_tai_chinh_doanh_nghiep>\n"
             f"Vốn tiền mặt đầu kỳ: {resolved_initial_cash:,} VND\n"
@@ -576,6 +742,8 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
             f"Lãi suất vay ngắn hạn: {loan_rate * 100:.1f}%/năm\n"
             f"Độ trễ đối soát tiền sàn TMĐT: {delay_days} ngày\n"
             f"Giá bán lẻ dự kiến: {target_price:,} VND\n"
+            f"Chi phí cố định đã khai báo: {len(fixed_costs)} khoản\n"
+            f"Lịch thanh toán NCC đã khai báo: {len(purchase_outflows)} khoản\n"
             f"Kế hoạch dòng thu: {inflow_desc}\n"
             "</boi_canh_tai_chinh_doanh_nghiep>"
         )
@@ -587,7 +755,7 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
         )
 
     if recent_quotes:
-        quote_summaries = []
+        quote_summaries = [f"Tổng số báo giá đã xác nhận trong workspace: {len(recent_quotes)} báo giá (hiển thị tối đa 5 báo giá gần nhất):"]
         for q in recent_quotes[:5]:
             qid = q.get("quote_id", "")
             try:
@@ -725,41 +893,103 @@ def handle_chat_message(req: ChatRequest, workspace: str = Depends(current_works
                     content = content + extra_user_context
                 chat_history.append({"role": role, "content": content})
 
+            tool_result = None
+            tool_warnings = []
+            try:
+                planner_history = [
+                    {
+                        "role": "user" if message.role == "user" else "model",
+                        "content": message.content,
+                    }
+                    for message in req.messages
+                ]
+                tool_plan = plan_copilot_tool(gateway, planner_history)
+                if tool_plan.tool_name != "none":
+                    tool_result = execute_copilot_tool(
+                        tool_plan.tool_name,
+                        tool_plan.model_dump(exclude={"tool_name"}),
+                        biz_ctx or {},
+                    )
+                    tool_payload = json.dumps(
+                        {
+                            "tool": tool_result.tool_name,
+                            "success": tool_result.success,
+                            "summary": tool_result.summary_for_user,
+                            "data": tool_result.data,
+                        },
+                        ensure_ascii=False,
+                        default=str,
+                    )
+                    chat_history[-1]["content"] += (
+                        "\n\n<ket_qua_cong_cu_may_chu>\n"
+                        f"{tool_payload}\n"
+                        "</ket_qua_cong_cu_may_chu>"
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "Không thể lập kế hoạch công cụ cho Chatbox: %s",
+                    redact_api_key(str(exc)),
+                )
+                tool_warnings.append(
+                    "Chưa thể chọn hoặc chạy công cụ phân tích trong lượt này; "
+                    "câu trả lời chỉ dựa trên hội thoại và dữ liệu nền đã nạp."
+                )
+
             raw_reply = gateway.generate_chat_text(
                 messages=chat_history,
                 system_instruction=VIETBIZ_CHATBOX_SYSTEM_PROMPT,
                 temperature=0.3,
             )
             cleaned_reply, chart_spec_obj = _extract_chart_spec(raw_reply)
-            return ChatResponse(
+            chat_response = ChatResponse(
                 reply=cleaned_reply,
                 model_id=gateway.model_id,
                 status="SUCCESS_GEMINI_LIVE",
-                warnings=[],
+                warnings=tool_warnings,
                 chart_spec=chart_spec_obj,
+                tool_result=tool_result,
             )
         except Exception as e:
             logger.warning(f"Lỗi gọi Gemini trong Chatbox: {redact_api_key(str(e))}")
             raw_reply = _generate_chat_expert_response(latest_msg, clean_context, snapshot, biz_ctx, recent_quotes)
             cleaned_reply, chart_spec_obj = _extract_chart_spec(raw_reply)
-            return ChatResponse(
+            chat_response = ChatResponse(
                 reply=cleaned_reply,
                 model_id=gateway.model_id,
                 status="FALLBACK_EXPERT_ENGINE",
                 warnings=[f"Gemini live tạm gián đoạn: {redact_api_key(str(e))}"],
                 chart_spec=chart_spec_obj,
             )
+        return persist_chat_response(chat_response, "\n".join(context_blocks))
     else:
         # Chế độ chuyên gia nội bộ xác định (hoạt động ngoại tuyến)
         raw_reply = _generate_chat_expert_response(latest_msg, clean_context, snapshot, biz_ctx, recent_quotes)
         cleaned_reply, chart_spec_obj = _extract_chart_spec(raw_reply)
-        return ChatResponse(
+        chat_response = ChatResponse(
             reply=cleaned_reply,
             model_id=gateway.model_id,
             status="DEMO_EXPERT_ENGINE",
             warnings=[],
             chart_spec=chart_spec_obj,
         )
+        return persist_chat_response(chat_response, "\n".join(context_blocks))
+
+
+@workspace_api.get("/chat/history", response_model=AdvisorChatHistoryResponse)
+def get_chat_history(response: Response, workspace: str = Depends(current_workspace)):
+    """Trả nhật ký chat của workspace đang được xác thực."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"turns": db.get_advisor_chat_history(workspace)}
+
+
+@workspace_api.delete("/chat/history")
+def clear_chat_history(
+    workspace: str = Depends(current_workspace),
+    _principal=Depends(require_workspace_editor),
+):
+    """Xóa nhật ký chat chung của workspace; chỉ thành viên có quyền ghi mới được phép."""
+    db.clear_advisor_chat_history(workspace)
+    return {"cleared": True}
 
 
 # ============================================================================
@@ -786,7 +1016,11 @@ def sanitize_citations(text: str, valid_ref_ids: set) -> str:
     return re.sub(r"\[(REF-[a-zA-Z0-9_-]+)\]", _replace_ref, text)
 
 
-@workspace_api.post("/rag/upload", response_model=RAGUploadResponse)
+@workspace_api.post(
+    "/rag/upload",
+    response_model=RAGUploadResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
 async def upload_rag_document(
     file: UploadFile = File(...),
     workspace_id: Optional[str] = Form(default=None),
@@ -1093,10 +1327,13 @@ async def extract_quote_image(
             confirmed=False,
         )
     if extracted_raw.quantity is not None and extracted_raw.quantity > 0:
+        quantity_snippet = f"{extracted_raw.quantity:,}"
+        if extracted_raw.unit and extracted_raw.unit.strip():
+            quantity_snippet += f" {extracted_raw.unit.strip()}"
         fields["quantity"] = ExtractedField(
             field_name="quantity",
             value=int(extracted_raw.quantity),
-            source_snippet=f"{extracted_raw.quantity:,} {extracted_raw.unit or 'hộp'}",
+            source_snippet=quantity_snippet,
             confirmed=False,
         )
     if extracted_raw.unit and str(extracted_raw.unit).strip():
@@ -1236,7 +1473,11 @@ def validate_quote_math(
         raise HTTPException(status_code=400, detail=f"Lỗi tham số: {exc}")
 
 
-@workspace_api.post("/quotes/confirm", response_model=QuoteConfirmResponse)
+@workspace_api.post(
+    "/quotes/confirm",
+    response_model=QuoteConfirmResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
 def confirm_quote_endpoint(req: QuoteConfirmRequest, workspace: str = Depends(current_workspace)):
     """
     Lưu snapshot báo giá đã được con người (HITL) xác nhận vào cơ sở dữ liệu.
@@ -1296,6 +1537,515 @@ def confirm_quote_endpoint(req: QuoteConfirmRequest, workspace: str = Depends(cu
 # ============================================================================
 # 5. CHỨC NĂNG A: SÀNG LỌC NGÁCH 4 TIÊU CHÍ
 # ============================================================================
+
+@workspace_api.get("/market/intelligence")
+def get_market_intelligence(
+    region: Optional[str] = Query(default=None),
+    period: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=120),
+    topic: Optional[str] = Query(default=None, max_length=120),
+    data_label: Optional[str] = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    workspace: str = Depends(current_workspace),
+):
+    """Tổng hợp database thị trường và trả về trang bằng chứng có thể truy xuất."""
+    if data_label and data_label not in {"actual", "assumption", "synthetic"}:
+        raise HTTPException(status_code=400, detail="Nhãn dữ liệu không hợp lệ.")
+
+    where_sql = "workspace_id IN (?, 'global')"
+    params: List[Any] = [workspace]
+    if region:
+        where_sql += " AND region LIKE ?"
+        params.append(f"%{region}%")
+    if period:
+        where_sql += " AND period LIKE ?"
+        params.append(f"%{period}%")
+    from datetime import date
+
+    total_row = db.execute(
+        f"SELECT COUNT(*) AS count FROM market_chunks WHERE {where_sql}",
+        tuple(params),
+    )
+    record_count = total_row[0]["count"] if total_row else 0
+
+    topic_rows = db.execute(
+        f"""
+        SELECT COALESCE(NULLIF(topic, ''), 'Khác') AS name, COUNT(*) AS record_count
+        FROM market_chunks
+        WHERE {where_sql}
+        GROUP BY COALESCE(NULLIF(topic, ''), 'Khác')
+        ORDER BY record_count DESC, name ASC
+        """,
+        tuple(params),
+    )
+    topics = [
+        {"name": row["name"], "record_count": row["record_count"]}
+        for row in topic_rows
+    ]
+
+    label_rows = db.execute(
+        f"""
+        SELECT data_label, COUNT(*) AS record_count
+        FROM market_chunks
+        WHERE {where_sql}
+        GROUP BY data_label
+        """,
+        tuple(params),
+    )
+    label_counts = {"actual": 0, "assumption": 0, "synthetic": 0}
+    for row in label_rows:
+        label = str(row["data_label"] or "")
+        if label in label_counts:
+            label_counts[label] = row["record_count"]
+
+    source_rows = db.execute(
+        f"""
+        SELECT source_ref AS name, MAX(source_url) AS url,
+               MAX(source_date) AS date, COUNT(*) AS records
+        FROM market_chunks
+        WHERE {where_sql} AND COALESCE(source_ref, '') != ''
+        GROUP BY source_ref
+        ORDER BY records DESC, name ASC
+        """,
+        tuple(params),
+    )
+    source_list = [
+        {
+            "name": row["name"],
+            "url": row["url"] or "",
+            "date": row["date"] or "",
+            "records": row["records"],
+        }
+        for row in source_rows
+    ]
+
+    latest_source_date = None
+    fresh_source_count = 0
+    today = date.today()
+    for source in source_list:
+        try:
+            source_date = date.fromisoformat(str(source["date"])[:10])
+        except ValueError:
+            continue
+        if latest_source_date is None or source_date > date.fromisoformat(latest_source_date):
+            latest_source_date = source_date.isoformat()
+        age_days = (today - source_date).days
+        if 0 <= age_days <= 180:
+            fresh_source_count += 1
+
+    actual_ratio = round(label_counts["actual"] / record_count * 100, 1) if record_count else 0
+    max_topic_share = round(
+        topics[0]["record_count"] / record_count * 100,
+        1,
+    ) if record_count and topics else 0
+
+    if record_count >= 8 and len(source_list) >= 3 and actual_ratio >= 50:
+        intelligence_status = "READY"
+    elif record_count >= 4:
+        intelligence_status = "PARTIAL"
+    else:
+        intelligence_status = "LIMITED"
+
+    risk_flags = []
+    if len(source_list) < 3:
+        risk_flags.append("Mã nguồn tham chiếu còn ít; kết luận dễ phụ thuộc một nguồn.")
+    if actual_ratio < 50:
+        risk_flags.append("Tỷ lệ dữ liệu thực chưa đạt 50%; cần tăng bằng chứng actual.")
+    if fresh_source_count == 0:
+        risk_flags.append("Chưa có nguồn trong 180 ngày gần nhất.")
+    if max_topic_share >= 70:
+        risk_flags.append("Bức tranh thị trường đang tập trung quá mức vào một chủ đề.")
+
+    record_where_sql = where_sql
+    record_params = list(params)
+    if topic:
+        record_where_sql += " AND topic = ?"
+        record_params.append(topic)
+    if data_label:
+        record_where_sql += " AND data_label = ?"
+        record_params.append(data_label)
+    if search:
+        record_where_sql += " AND (topic LIKE ? OR metric LIKE ? OR content_text LIKE ? OR source_ref LIKE ?)"
+        search_pattern = f"%{search}%"
+        record_params.extend([search_pattern] * 4)
+
+    matching_rows = db.execute(
+        f"SELECT COUNT(*) AS count FROM market_chunks WHERE {record_where_sql}",
+        tuple(record_params),
+    )
+    records_total = matching_rows[0]["count"] if matching_rows else 0
+    rows = db.execute(
+        f"""
+        SELECT record_id, topic, metric, content_text, unit, period, region,
+               source_ref, source_url, source_date, data_label, provenance
+        FROM market_chunks
+        WHERE {record_where_sql}
+        ORDER BY source_date DESC, record_id ASC
+        LIMIT ? OFFSET ?
+        """,
+        tuple(record_params + [limit, offset]),
+    )
+    records = [
+        {
+            "record_id": row["record_id"],
+            "topic": row["topic"],
+            "metric": row["metric"],
+            "content": row["content_text"],
+            "unit": row["unit"],
+            "period": row["period"],
+            "region": row["region"],
+            "source": row["source_ref"],
+            "source_url": row["source_url"],
+            "source_date": row["source_date"],
+            "data_label": row["data_label"],
+            "provenance": row["provenance"],
+        }
+        for row in rows
+    ]
+
+    insight_rows = db.execute(
+        f"""
+        SELECT metric, topic, content_text, source_ref, source_url, source_date, data_label
+        FROM market_chunks
+        WHERE {where_sql}
+        ORDER BY source_date DESC, record_id ASC
+        LIMIT 6
+        """,
+        tuple(params),
+    )
+    insights = []
+    for record in insight_rows:
+        insights.append({
+            "title": str(record["metric"] or record["topic"]),
+            "summary": str(record["content_text"]),
+            "source": str(record["source_ref"]),
+            "source_url": record["source_url"],
+            "source_date": record["source_date"],
+            "data_label": str(record["data_label"]),
+        })
+
+    return {
+        "coverage": {
+            "record_count": record_count,
+            "topic_count": len(topics),
+            "source_count": len(source_list),
+            "actual_count": label_counts["actual"],
+            "assumption_count": label_counts["assumption"],
+            "synthetic_count": label_counts["synthetic"],
+            "actual_ratio_pct": actual_ratio,
+            "status": intelligence_status,
+            "fresh_source_count": fresh_source_count,
+            "latest_source_date": latest_source_date,
+            "max_topic_share_pct": max_topic_share,
+            "risk_flags": risk_flags,
+        },
+        "topics": topics,
+        "sources": source_list,
+        "insights": insights,
+        "records": records,
+        "records_total": records_total,
+        "filters": {"region": region, "period": period, "search": search, "topic": topic, "data_label": data_label},
+        "pagination": {"limit": limit, "offset": offset},
+    }
+
+
+@workspace_api.post(
+    "/market/observations/import",
+    dependencies=[Depends(require_workspace_editor)],
+)
+async def import_market_observations_endpoint(
+    file: UploadFile = File(...),
+    data_label: str = Form(default="assumption"),
+    workspace: str = Depends(current_workspace),
+):
+    """Nhập bảng số liệu thị trường đã chuẩn hóa, không ghi dòng lỗi từng phần."""
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Tệp vượt giới hạn 10MB.")
+    try:
+        observations = parse_market_observations(
+            file.filename or "market-data.csv",
+            content,
+            default_data_label=data_label,
+        )
+    except MarketObservationImportError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": str(exc), "errors": exc.errors},
+        ) from exc
+
+    inserted_count = 0
+    updated_count = 0
+    unchanged_count = 0
+    with db.transaction() as conn:
+        existing_keys = {
+            row["observation_key"]
+            for row in conn.execute(
+                "SELECT observation_key FROM market_observations WHERE workspace_id = ?",
+                (workspace,),
+            ).fetchall()
+        }
+        for observation in observations:
+            observation_key = observation["observation_key"]
+            was_existing = observation_key in existing_keys
+            cursor = conn.execute(
+                """
+                INSERT INTO market_observations (
+                    observation_id, observation_key, workspace_id, platform, category,
+                    product_id, product_name, seller_id, seller_name, metric, metric_value,
+                    unit, currency, period_start, period_end, period_granularity, region,
+                    source_ref, source_url, data_label, provenance
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user_upload')
+                ON CONFLICT(workspace_id, observation_key) DO UPDATE SET
+                    platform = excluded.platform,
+                    category = excluded.category,
+                    product_id = excluded.product_id,
+                    product_name = excluded.product_name,
+                    seller_id = excluded.seller_id,
+                    seller_name = excluded.seller_name,
+                    metric_value = excluded.metric_value,
+                    unit = excluded.unit,
+                    source_url = excluded.source_url,
+                    data_label = excluded.data_label,
+                    imported_at = CURRENT_TIMESTAMP
+                WHERE market_observations.metric_value != excluded.metric_value
+                   OR market_observations.unit != excluded.unit
+                   OR market_observations.source_url != excluded.source_url
+                   OR market_observations.data_label != excluded.data_label
+                """,
+                (
+                    uuid.uuid4().hex,
+                    observation_key,
+                    workspace,
+                    observation["platform"],
+                    observation["category"],
+                    observation["product_id"],
+                    observation["product_name"],
+                    observation["seller_id"],
+                    observation["seller_name"],
+                    observation["metric"],
+                    observation["metric_value"],
+                    observation["unit"],
+                    observation["currency"],
+                    observation["period_start"],
+                    observation["period_end"],
+                    observation["period_granularity"],
+                    observation["region"],
+                    observation["source_ref"],
+                    observation["source_url"],
+                    observation["data_label"],
+                ),
+            )
+            if cursor.rowcount == 0:
+                unchanged_count += 1
+            elif was_existing:
+                updated_count += 1
+            else:
+                inserted_count += 1
+            existing_keys.add(observation_key)
+
+    return {
+        "parsed_count": len(observations),
+        "inserted_count": inserted_count,
+        "updated_count": updated_count,
+        "unchanged_count": unchanged_count,
+        "workspace_id": workspace,
+    }
+
+
+@workspace_api.get("/market/analytics")
+def get_market_analytics(
+    metric: str = Query(default="gmv"),
+    granularity: Optional[str] = Query(default=None),
+    platform: Optional[str] = Query(default=None, max_length=60),
+    category: Optional[str] = Query(default=None, max_length=160),
+    region: Optional[str] = Query(default=None, max_length=120),
+    currency: Optional[str] = Query(default=None, min_length=3, max_length=3),
+    from_date: Optional[str] = Query(default=None),
+    to_date: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    workspace: str = Depends(current_workspace),
+):
+    """Tổng hợp chuỗi số liệu chuẩn hóa theo kỳ và giữ tách biệt từng tiền tệ/sàn."""
+    from datetime import date
+
+    if metric not in {"gmv", "orders", "price"}:
+        raise HTTPException(status_code=400, detail="metric chỉ nhận gmv, orders hoặc price.")
+    if granularity and granularity not in {"day", "month", "year"}:
+        raise HTTPException(status_code=400, detail="granularity không hợp lệ.")
+    if currency:
+        currency = currency.upper()
+        if not re.fullmatch(r"[A-Z]{3}", currency):
+            raise HTTPException(status_code=400, detail="currency phải là mã gồm 3 chữ cái.")
+    parsed_dates: Dict[str, Optional[date]] = {"from_date": None, "to_date": None}
+    for key, raw in (("from_date", from_date), ("to_date", to_date)):
+        if raw:
+            try:
+                parsed_dates[key] = date.fromisoformat(raw)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=f"{key} phải có dạng YYYY-MM-DD.") from exc
+    if parsed_dates["from_date"] and parsed_dates["to_date"] and parsed_dates["from_date"] > parsed_dates["to_date"]:
+        raise HTTPException(status_code=400, detail="from_date phải trước hoặc bằng to_date.")
+
+    where_sql = "workspace_id = ? AND metric = ?"
+    params: List[Any] = [workspace, metric]
+    for column, value in (
+        ("period_granularity", granularity),
+        ("platform", platform),
+        ("category", category),
+        ("region", region),
+        ("currency", currency),
+    ):
+        if value:
+            where_sql += f" AND {column} = ?"
+            params.append(value)
+    if from_date:
+        where_sql += " AND period_end >= ?"
+        params.append(from_date)
+    if to_date:
+        where_sql += " AND period_start <= ?"
+        params.append(to_date)
+
+    available_filters = {}
+    for column in ("platform", "category", "region", "currency", "period_granularity"):
+        available_rows = db.execute(
+            f"""
+            SELECT DISTINCT {column} AS value
+            FROM market_observations
+            WHERE workspace_id = ? AND metric = ? AND COALESCE({column}, '') != ''
+            ORDER BY value ASC
+            LIMIT 100
+            """,
+            (workspace, metric),
+        )
+        available_filters[column] = [row["value"] for row in available_rows]
+
+    table_where_sql = where_sql
+    table_params = list(params)
+    if search:
+        table_where_sql += """
+            AND (product_id LIKE ? OR product_name LIKE ? OR seller_name LIKE ?
+                 OR category LIKE ? OR source_ref LIKE ?)
+        """
+        search_pattern = f"%{search}%"
+        table_params.extend([search_pattern] * 5)
+
+    aggregate = "AVG(metric_value)" if metric == "price" else "SUM(metric_value)"
+    summary = db.execute(
+        f"""
+        SELECT COUNT(*) AS observation_count,
+               COUNT(DISTINCT source_ref) AS source_count,
+               COUNT(DISTINCT NULLIF(CASE WHEN product_id != '' THEN product_id ELSE product_name END, '')) AS product_count,
+               COUNT(DISTINCT NULLIF(category, '')) AS category_count,
+               MIN(period_start) AS first_period,
+               MAX(period_end) AS last_period
+        FROM market_observations
+        WHERE {where_sql}
+        """,
+        tuple(params),
+    )[0]
+    currency_rows = db.execute(
+        f"""
+        SELECT DISTINCT currency FROM market_observations
+        WHERE {where_sql} AND currency != ''
+        ORDER BY currency ASC
+        """,
+        tuple(params),
+    )
+    series_rows = db.execute(
+        f"""
+        SELECT period_start, period_end, period_granularity, currency, platform,
+               {aggregate} AS metric_value, COUNT(*) AS observation_count,
+               COUNT(DISTINCT NULLIF(CASE WHEN product_id != '' THEN product_id ELSE product_name END, '')) AS product_count
+        FROM market_observations
+        WHERE {where_sql}
+        GROUP BY period_start, period_end, period_granularity, currency, platform
+        ORDER BY period_start DESC, platform ASC, currency ASC
+        LIMIT 240
+        """,
+        tuple(params),
+    )
+    platform_rows = db.execute(
+        f"""
+        SELECT platform, currency, {aggregate} AS metric_value, COUNT(*) AS observation_count
+        FROM market_observations
+        WHERE {where_sql}
+        GROUP BY platform, currency
+        ORDER BY metric_value DESC, platform ASC
+        LIMIT 12
+        """,
+        tuple(params),
+    )
+    category_rows = db.execute(
+        f"""
+        SELECT COALESCE(NULLIF(category, ''), 'Chưa phân loại') AS category,
+               currency, {aggregate} AS metric_value, COUNT(*) AS observation_count
+        FROM market_observations
+        WHERE {where_sql}
+        GROUP BY COALESCE(NULLIF(category, ''), 'Chưa phân loại'), currency
+        ORDER BY metric_value DESC, category ASC
+        LIMIT 12
+        """,
+        tuple(params),
+    )
+    records_total_rows = db.execute(
+        f"SELECT COUNT(*) AS count FROM market_observations WHERE {table_where_sql}",
+        tuple(table_params),
+    )
+    records = db.execute(
+        f"""
+        SELECT observation_id, platform, category, product_id, product_name,
+               seller_name, metric, metric_value, unit, currency, period_start,
+               period_end, period_granularity, region, source_ref, source_url,
+               data_label, imported_at
+        FROM market_observations
+        WHERE {table_where_sql}
+        ORDER BY period_start DESC, platform ASC, product_name ASC
+        LIMIT ? OFFSET ?
+        """,
+        tuple(table_params + [limit, offset]),
+    )
+
+    series = [
+        {
+            "period_start": row["period_start"],
+            "period_end": row["period_end"],
+            "granularity": row["period_granularity"],
+            "currency": row["currency"],
+            "platform": row["platform"],
+            "value": row["metric_value"],
+            "observation_count": row["observation_count"],
+            "product_count": row["product_count"],
+        }
+        for row in reversed(series_rows)
+    ]
+    return {
+        "metric": metric,
+        "aggregation": "average" if metric == "price" else "sum",
+        "summary": summary,
+        "currencies": [row["currency"] for row in currency_rows],
+        "series": series,
+        "platforms": [dict(row) for row in platform_rows],
+        "categories": [dict(row) for row in category_rows],
+        "records": records,
+        "records_total": records_total_rows[0]["count"] if records_total_rows else 0,
+        "available_filters": available_filters,
+        "filters": {
+            "granularity": granularity,
+            "platform": platform,
+            "category": category,
+            "region": region,
+            "currency": currency,
+            "from_date": from_date,
+            "to_date": to_date,
+            "search": search,
+        },
+        "pagination": {"limit": limit, "offset": offset},
+    }
+
 
 @workspace_api.post("/niche/score", response_model=NicheScoreResponse)
 def score_niche(candidate: NicheCandidateInput):
@@ -1571,7 +2321,11 @@ def get_business_context_endpoint(workspace: str = Depends(current_workspace)):
     return BusinessContextResponse(**ctx)
 
 
-@workspace_api.post("/business-context", response_model=BusinessContextResponse)
+@workspace_api.post(
+    "/business-context",
+    response_model=BusinessContextResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
 def save_business_context_endpoint(
     req: BusinessContextInput,
     workspace: str = Depends(current_workspace),
@@ -1805,8 +2559,16 @@ def score_custom_niche_endpoint(
 # 7.6. WORKFLOW 6: HỒ SƠ QUYẾT ĐỊNH & THEO DÕI SỰ KIỆN THỰC TẾ (WF-6)
 # ============================================================================
 
-@workspace_api.post("/ws/{workspace}/decisions", response_model=DecisionRecordResponse)
-@workspace_api.post("/decisions", response_model=DecisionRecordResponse)
+@workspace_api.post(
+    "/ws/{workspace}/decisions",
+    response_model=DecisionRecordResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
+@workspace_api.post(
+    "/decisions",
+    response_model=DecisionRecordResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
 def create_decision_endpoint(
     req: DecisionRecordCreate,
     workspace: str = "default",
@@ -1882,8 +2644,16 @@ def get_decision_endpoint(
     return DecisionRecordResponse(**record)
 
 
-@workspace_api.post("/ws/{workspace}/decisions/{decision_id}/actuals", response_model=ActualEventResponse)
-@workspace_api.post("/decisions/{decision_id}/actuals", response_model=ActualEventResponse)
+@workspace_api.post(
+    "/ws/{workspace}/decisions/{decision_id}/actuals",
+    response_model=ActualEventResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
+@workspace_api.post(
+    "/decisions/{decision_id}/actuals",
+    response_model=ActualEventResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
 def add_actual_event_endpoint(
     decision_id: str,
     req: ActualEventCreate,
@@ -1968,11 +2738,20 @@ def get_variance_summary_endpoint(
 # 7B. RADAR SINH TỒN & DÒNG TIỀN STARTUP (SURVIVAL CASHFLOW & RUNWAY)
 # ============================================================================
 
-@workspace_api.post("/ws/{workspace}/settlement/upload", response_model=SettlementParseResponse)
-@workspace_api.post("/settlement/upload", response_model=SettlementParseResponse)
+@workspace_api.post(
+    "/ws/{workspace}/settlement/upload",
+    response_model=SettlementParseResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
+@workspace_api.post(
+    "/settlement/upload",
+    response_model=SettlementParseResponse,
+    dependencies=[Depends(require_workspace_editor)],
+)
 async def upload_settlement_file_endpoint(
     file: UploadFile = File(...),
-    cny_rate: int = Form(default=0),
+    cny_rate: int = Form(default=0, ge=0),
+    default_currency: Literal["VND", "CNY"] = Form(default="VND"),
     workspace: str = "default",
     current_ws: str = Depends(current_workspace),
 ):
@@ -1983,7 +2762,15 @@ async def upload_settlement_file_endpoint(
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="File vượt quá dung lượng cho phép.")
     
-    result = parse_settlement_file(content, file.filename or "settlement.xlsx", cny_rate=cny_rate)
+    try:
+        result = parse_settlement_file(
+            content,
+            file.filename or "settlement.xlsx",
+            cny_rate=cny_rate,
+            default_currency=default_currency,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.log_audit_event(
         actor="USER",
         action_type="UPLOAD_SETTLEMENT",
@@ -1992,8 +2779,14 @@ async def upload_settlement_file_endpoint(
     return result
 
 
-@workspace_api.post("/ws/{workspace}/settlement/import-to-inflows")
-@workspace_api.post("/settlement/import-to-inflows")
+@workspace_api.post(
+    "/ws/{workspace}/settlement/import-to-inflows",
+    dependencies=[Depends(require_workspace_editor)],
+)
+@workspace_api.post(
+    "/settlement/import-to-inflows",
+    dependencies=[Depends(require_workspace_editor)],
+)
 def import_settlement_to_inflows_endpoint(
     req: SettlementImportRequest,
     workspace: str = "default",
@@ -2012,14 +2805,21 @@ def import_settlement_to_inflows_endpoint(
     existing_inflows = []
     try:
         existing_inflows = json.loads(ctx.get("expected_inflows_json") or "[]")
-    except Exception:
-        existing_inflows = []
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=500, detail="Dữ liệu khoản thu đã lưu bị lỗi định dạng.") from exc
+    if not isinstance(existing_inflows, list):
+        raise HTTPException(status_code=500, detail="Dữ liệu khoản thu đã lưu không đúng cấu trúc.")
 
     new_inflows = [
         {"day": inf.day, "amount_vnd": inf.amount_vnd, "label": inf.label, "is_uncertain": False}
         for inf in req.inflows
     ]
     merged = existing_inflows + new_inflows
+    if len(merged) > 100:
+        raise HTTPException(
+            status_code=422,
+            detail="Workspace đã có quá nhiều khoản thu. Xóa hoặc gộp dữ liệu cũ trước khi nhập thêm (tối đa 100).",
+        )
 
     db.upsert_business_context(
         workspace_id=target_ws,
@@ -2118,7 +2918,12 @@ def list_reminders_endpoint(
     """Tổng hợp lịch nhắc hạn thuế, thanh toán nhà cung cấp và lịch đối soát."""
     target_ws = workspace if workspace != "default" else current_ws
     check_workspace(current_ws, target_ws)
-    return generate_upcoming_reminders()
+    context = db.get_business_context(target_ws) or {}
+    return generate_upcoming_reminders(
+        purchase_outflows=context.get("purchase_outflows", []),
+        fixed_costs=context.get("fixed_costs", []),
+        expected_inflows=context.get("expected_inflows", []),
+    )
 
 
 @workspace_api.post("/ws/{workspace}/survival/true-margin", response_model=TrueMarginResponse)

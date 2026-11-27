@@ -49,6 +49,12 @@ class TestBusinessContextAndComparison(unittest.TestCase):
             "expected_inflows": [
                 {"day": 15, "amount_vnd": 25000000, "description": "Thu tiền khách sỉ", "is_realized": True}
             ],
+            "fixed_costs": [
+                {"day": 5, "amount_vnd": 8000000, "label": "Thuê kho", "recurs_monthly": True}
+            ],
+            "purchase_outflows": [
+                {"day": 10, "amount_vnd": 12000000, "label": "Đặt cọc đơn hàng"}
+            ],
             "short_term_loan_rate_annual": 0.085,
             "platform_settlement_delay_days": 7,
             "target_retail_price_vnd": 120000,
@@ -59,6 +65,9 @@ class TestBusinessContextAndComparison(unittest.TestCase):
         self.assertEqual(saved["initial_cash_vnd"], 60000000)
         self.assertEqual(saved["min_reserve_vnd"], 10000000)
         self.assertEqual(len(saved["expected_inflows"]), 1)
+        self.assertEqual(saved["fixed_costs"][0]["label"], "Thuê kho")
+        self.assertTrue(saved["fixed_costs"][0]["recurs_monthly"])
+        self.assertEqual(saved["purchase_outflows"][0]["amount_vnd"], 12000000)
         self.assertEqual(saved["workspace_id"], self.ws)
 
         # 4. Đọc lại qua GET
@@ -66,6 +75,55 @@ class TestBusinessContextAndComparison(unittest.TestCase):
         self.assertEqual(res_get.status_code, 200)
         data = res_get.json()
         self.assertEqual(data["initial_cash_vnd"], 60000000)
+        self.assertEqual(data["fixed_costs"][0]["label"], "Thuê kho")
+        self.assertEqual(data["purchase_outflows"][0]["label"], "Đặt cọc đơn hàng")
+
+        reminders = client.get("/api/survival/reminders", headers=self.headers)
+        self.assertEqual(reminders.status_code, 200)
+        self.assertEqual(
+            {item["category"] for item in reminders.json()["reminders"]},
+            {"FIXED_COST", "SUPPLIER_PAYMENT", "SETTLEMENT"},
+        )
+        self.assertEqual(reminders.json()["total_upcoming_due_vnd"], 20000000)
+
+    def test_business_context_rejects_outflows_outside_simulation_horizon(self):
+        response = client.post(
+            "/api/business-context",
+            json={
+                "initial_cash_vnd": 10000000,
+                "min_reserve_vnd": 1000000,
+                "fixed_costs": [
+                    {"day": 0, "amount_vnd": 1000000, "label": "Chi phí"}
+                ],
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 422)
+
+    def test_runway_uses_only_submitted_cashflow_outflows(self):
+        response = client.post(
+            "/api/runway/compute",
+            json={
+                "initial_cash_vnd": 20000000,
+                "min_reserve_vnd": 5000000,
+                "fixed_costs": [
+                    {"day": 1, "amount_vnd": 7000000, "label": "Chi vận hành"}
+                ],
+                "purchase_outflows": [
+                    {"day": 3, "amount_vnd": 2000000, "label": "Thanh toán nhà cung cấp"}
+                ],
+                "settlement_inflows": [
+                    {"day": 2, "amount_vnd": 1000000, "label": "Thu đối soát"}
+                ],
+                "simulation_days": 30,
+            },
+            headers=self.headers,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["min_balance_vnd"], 12000000)
+        self.assertEqual(response.json()["min_balance_day"], 3)
 
     def test_supplier_comparison_requires_2_to_5_quotes(self):
         """Yêu cầu từ 2 đến 5 báo giá để so sánh."""

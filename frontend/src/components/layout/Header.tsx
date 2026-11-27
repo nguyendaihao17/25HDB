@@ -1,31 +1,60 @@
-import { ChevronRight, Columns2, Layers, Moon, PanelRightClose, RefreshCw, Sparkles, Sun } from 'lucide-react';
-import { Breadcrumbs, BreadcrumbItem } from '@astryxdesign/core/Breadcrumbs';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
+import { useState } from 'react';
+import {
+  ChevronDown,
+  CreditCard,
+  FlaskConical,
+  HeartPulse,
+  LogIn,
+  LogOut,
+  Menu,
+  Moon,
+  RefreshCw,
+  Sparkles,
+  Sun,
+  X,
+} from 'lucide-react';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import type { SystemHealth } from '../../types';
+import type { StepId } from '../common/Stepper';
 import { useTheme } from '../../context/ThemeContext';
+import { primaryNavigation, toolNavigation } from './navigation';
 
 interface HeaderProps {
+  activeStep: StepId;
+  onSelectStep: (step: StepId) => void;
   health: SystemHealth | null;
   onVerify: () => void;
   isVerifying: boolean;
-  step: string;
+  isOverview?: boolean;
+  isGuest?: boolean;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
   isAdvisorDocked?: boolean;
   onToggleAdvisorDock?: () => void;
+  showThemeToggle?: boolean;
 }
 
 export function Header({
+  activeStep,
+  onSelectStep,
   health,
   onVerify,
   isVerifying,
-  step,
+  isOverview = false,
+  isGuest = false,
+  onSignIn,
+  onSignOut,
   isAdvisorDocked = false,
   onToggleAdvisorDock,
+  showThemeToggle = true,
 }: HeaderProps) {
   const { theme, toggleTheme } = useTheme();
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [isToolsOpen, setIsToolsOpen] = useState(false);
   const verified = health?.state === 'CONNECTION_VERIFIED';
-  const connection = isVerifying
+  const connection = isGuest
+    ? 'Đang xem trước'
+    : isVerifying
     ? 'Đang kiểm tra…'
     : verified
     ? 'Sẵn sàng'
@@ -34,112 +63,126 @@ export function Header({
     : health?.state === 'KEY_CONFIGURED_UNVERIFIED'
     ? 'Chưa xác minh'
     : 'Mất kết nối';
+  const connectionTone = isGuest || isVerifying || health?.state === 'UNCONFIGURED' || health?.state === 'KEY_CONFIGURED_UNVERIFIED'
+    ? 'neutral'
+    : verified
+    ? 'success'
+    : 'error';
+  const hasActiveTool = toolNavigation.some(item => item.id === activeStep);
 
-  const connectionStyle =
-    isVerifying || health?.state === 'UNCONFIGURED' || health?.state === 'KEY_CONFIGURED_UNVERIFIED'
-      ? 'border-border bg-surface-2 text-muted'
-      : verified
-      ? 'border-success/20 bg-success/10 text-success'
-      : 'border-danger/20 bg-danger/10 text-danger';
+  const selectStep = (step: StepId) => {
+    setIsMobileNavOpen(false);
+    setIsToolsOpen(false);
+    onSelectStep(step);
+  };
 
-  const connectionTone =
-    isVerifying || health?.state === 'UNCONFIGURED' || health?.state === 'KEY_CONFIGURED_UNVERIFIED'
-      ? 'neutral'
-      : verified
-      ? 'success'
-      : 'error';
-
-  const themeLabel = theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
-  const dockLabel = isAdvisorDocked ? 'Chuyển Cố vấn sang cửa sổ nổi' : 'Ghim Cố vấn AI cạnh bên (Canvas View)';
+  const signInButton = isGuest && onSignIn ? (
+    <button type="button" className="vb-login-button" onClick={onSignIn} aria-label="Đăng nhập vào không gian làm việc">
+      <LogIn aria-hidden="true" />
+      Đăng nhập
+    </button>
+  ) : null;
 
   return (
-    <header className="workspace-topbar lg:sticky lg:top-0 z-20 border-b border-border bg-surface/90 backdrop-blur-md">
-      <div className="workspace-width flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
-        <div className="hidden min-w-0 lg:block">
-          <Breadcrumbs
-            variant="supporting"
-            label="Vị trí trong không gian làm việc"
-            separator={<ChevronRight className="size-3.5" aria-hidden="true" />}
-          >
-            <BreadcrumbItem>Không gian làm việc</BreadcrumbItem>
-            <BreadcrumbItem isCurrent>{step}</BreadcrumbItem>
-          </Breadcrumbs>
-        </div>
+    <header className={`workspace-topbar vb-topbar${isOverview ? ' is-overview' : ''}`}>
+      <div className="vb-nav-shell">
+        <button
+          type="button"
+          className="vb-brand app-brand"
+          onClick={() => selectStep('overview')}
+          aria-label="Về trang Tổng quan VietBiz Genesis"
+        >
+          <img src={theme === 'dark' ? '/vietbiz-genesis-logo-dark.webp' : '/vietbiz-genesis-logo.webp'} alt="" width={184} height={72} />
+        </button>
 
-        <div className="flex w-full items-center justify-between gap-2 lg:w-auto lg:gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span
-              role="status"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-semibold ${connectionStyle}`}
+        <nav id="workspace-navigation" className={`vb-nav-links ${isMobileNavOpen ? 'is-open' : ''}`} aria-label="Điều hướng chính">
+          {primaryNavigation.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={item.id === activeStep ? 'page' : undefined}
+              className={item.id === activeStep ? 'is-active' : ''}
+              onClick={() => selectStep(item.id)}
             >
-              <StatusDot label={connection} variant={connectionTone} isPulsing={isVerifying} aria-hidden="true" />
-              <span>
-                <span className="sm:hidden">AI &bull; </span>
-                <span className="hidden sm:inline">Cố vấn VietBiz &bull; </span>
-                {connection}
-              </span>
-            </span>
-            {!verified && !isVerifying && (
-              <div className="hidden sm:block">
-                <Button variant="ghost" size="sm" label="Kiểm tra lại" onClick={onVerify} />
+              {item.label}
+            </button>
+          ))}
+          <div className="vb-tools-wrap">
+            <button
+              type="button"
+              aria-expanded={isToolsOpen}
+              aria-controls="workspace-tools-panel"
+              aria-current={hasActiveTool ? 'page' : undefined}
+              className={`${isToolsOpen || hasActiveTool ? 'is-active' : ''} vb-tools-trigger`}
+              onClick={() => setIsToolsOpen(open => !open)}
+            >
+              Công cụ <ChevronDown aria-hidden="true" />
+            </button>
+            {isToolsOpen && (
+              <div id="workspace-tools-panel" className="vb-tools-panel">
+                {toolNavigation.map(item => {
+                  const Icon = item.id === 'survival' ? HeartPulse : item.id === 'benchmark' ? FlaskConical : CreditCard;
+                  return (
+                    <button key={item.id} type="button" aria-current={item.id === activeStep ? 'page' : undefined} onClick={() => selectStep(item.id)}>
+                      <Icon aria-hidden="true" />
+                      <span><strong>{item.label}</strong><small>{item.description}</small></span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
+        </nav>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {/* OpenAI Canvas style Co-pilot Toggle Button (Desktop) */}
-            {onToggleAdvisorDock && (
-              <button
-                type="button"
-                onClick={onToggleAdvisorDock}
-                title={dockLabel}
-                className={`hidden lg:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-all ${
-                  isAdvisorDocked
-                    ? 'border-primary/40 bg-primary/10 text-primary shadow-2xs'
-                    : 'border-border bg-surface text-muted hover:border-primary/30 hover:bg-surface-2 hover:text-fg'
-                }`}
-              >
-                <Sparkles className="size-3.5" />
-                <span>{isAdvisorDocked ? 'Bảng AI: Ghim' : 'Ghim Cố vấn AI'}</span>
-                {isAdvisorDocked ? (
-                  <PanelRightClose className="size-3 text-muted" />
-                ) : (
-                  <Columns2 className="size-3 text-muted" />
-                )}
-              </button>
-            )}
-
-            {!verified && !isVerifying && (
-              <div className="sm:hidden">
-                <IconButton
-                  label="Kiểm tra lại kết nối AI"
-                  tooltip="Kiểm tra lại kết nối AI"
-                  icon={<RefreshCw className="size-4" />}
-                  variant="ghost"
-                  className="min-h-11 min-w-11"
-                  onClick={onVerify}
-                />
-              </div>
-            )}
-
-            <a
-              href="/design"
-              title="Xem Hệ thống Thiết kế Astryx & Spec UI"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-muted transition-colors hover:border-primary/40 hover:bg-surface-2 hover:text-fg"
+        <div className="vb-header-actions app-header-actions">
+          <span className={`app-connection-pill app-assistant-pill tone-${connectionTone}`} role="status" aria-live="polite">
+            <StatusDot label={connection} variant={connectionTone} isPulsing={isVerifying} aria-hidden="true" />
+            <span><span className="app-connection-prefix">Cố vấn AI · </span>{connection}</span>
+          </span>
+          {!isGuest && !verified && !isVerifying && (
+            <button type="button" className="vb-icon-button app-verify-button" onClick={onVerify} aria-label="Kiểm tra lại kết nối" title="Kiểm tra lại kết nối">
+              <RefreshCw aria-hidden="true" />
+            </button>
+          )}
+          {signInButton}
+          {onToggleAdvisorDock && !isOverview && (
+            <button
+              type="button"
+              className={`vb-icon-button app-dock-button ${isAdvisorDocked ? 'is-active' : ''}`}
+              onClick={onToggleAdvisorDock}
+              aria-label={isAdvisorDocked ? 'Bỏ ghim Cố vấn AI' : 'Ghim Cố vấn AI'}
+              aria-pressed={isAdvisorDocked}
+              title={isAdvisorDocked ? 'Bỏ ghim Cố vấn AI' : 'Ghim Cố vấn AI'}
             >
-              <Layers className="size-3.5 text-primary" />
-              <span>Hệ thiết kế</span>
-            </a>
-
-            <IconButton
-              label={themeLabel}
-              tooltip={themeLabel}
-              icon={theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-              variant="secondary"
-              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9"
+              <Sparkles aria-hidden="true" />
+            </button>
+          )}
+          {showThemeToggle && (
+            <button
+              type="button"
+              className="vb-icon-button app-theme-button"
               onClick={toggleTheme}
-            />
-          </div>
+              aria-label={theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              title={theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}
+            >
+              {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+            </button>
+          )}
+          {onSignOut && (
+            <button type="button" className="vb-icon-button app-signout-button" onClick={onSignOut} aria-label="Đăng xuất" title="Đăng xuất">
+              <LogOut aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="vb-menu-button"
+            onClick={() => setIsMobileNavOpen(open => !open)}
+            aria-expanded={isMobileNavOpen}
+            aria-controls="workspace-navigation"
+            aria-label={isMobileNavOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}
+          >
+            {isMobileNavOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+          </button>
         </div>
       </div>
     </header>

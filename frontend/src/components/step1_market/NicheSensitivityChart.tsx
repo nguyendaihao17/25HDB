@@ -166,9 +166,17 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
   };
 
   return (
-    <section id="niche-screening" tabIndex={-1} className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(14rem,1fr)]" aria-label="Đánh giá và so sánh ngách">
-      <Card className="space-y-4">
-        <SectionHeader title="Đánh giá một ngách" description="Điền dữ liệu để chấm điểm tiềm năng của ngách." icon={<Compass className="size-4" />} action={
+    <section id="niche-screening" tabIndex={-1} className="market-niche-layout grid items-start gap-4 md:grid-cols-[minmax(0,1.8fr)_minmax(17rem,0.82fr)]" aria-label="Đánh giá và so sánh ngách">
+      <header className="market-stage-heading md:col-span-2">
+        <span className="market-stage-number" aria-hidden="true">02</span>
+        <div className="min-w-0">
+          <p className="market-stage-kicker">CHẤM ĐIỂM CƠ HỘI</p>
+          <h2>Đánh giá ngách trước khi nhập hàng</h2>
+          <p>Đối chiếu nhu cầu, cạnh tranh, năng lực bán và vốn trên cùng một thang điểm.</p>
+        </div>
+      </header>
+      <Card className="market-niche-form space-y-4">
+        <SectionHeader title="Thông tin ngách" description="Điền căn cứ bạn có hoặc nhờ Data Hub gợi ý dữ liệu ban đầu." icon={<Compass className="size-4" />} action={
           <Button
             type="button"
             variant="secondary"
@@ -322,8 +330,8 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
           </div>
         </form>
       </Card>
-      <Card id="niche-results" tabIndex={-1} className="scroll-mt-20 space-y-4">
-        <SectionHeader title="So sánh các ngách" />
+      <Card id="niche-results" tabIndex={-1} className="market-niche-results scroll-mt-20 space-y-4">
+        <SectionHeader title="So sánh cơ hội" description={results.length ? `${results.length} ngách đã được chấm điểm` : 'Kết quả sẽ được xếp theo điểm tổng.'} />
         {!selected ? (
           <div className="space-y-1.5">
             <p className="text-sm font-semibold">Chưa có ngách được đánh giá</p>
@@ -331,6 +339,17 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
           </div>
         ) : (
           <>
+            <div className="market-score-summary" aria-label={`Điểm tổng ${selected.total_score_out_of_12 ?? 'chưa đủ dữ liệu'} trên 12`}>
+              <div className="flex items-end justify-between gap-3">
+                <span className="text-caption font-medium text-muted">Điểm tổng</span>
+                <strong className="font-display text-2xl font-bold tabular-nums text-fg">
+                  {selected.total_score_out_of_12 == null ? '—' : selected.total_score_out_of_12}
+                  <span className="ml-1 text-sm font-medium text-muted">/ 12</span>
+                </strong>
+              </div>
+              <progress className="market-score-progress" max={12} value={selected.total_score_out_of_12 ?? 0} aria-label="Điểm tổng trên 12" />
+              <p className="text-caption text-muted">{selected.all_four_criteria_complete ? 'Đã đủ dữ liệu cho cả 4 tiêu chí.' : `Còn thiếu ${selected.missing_fields.length} dữ kiện để đánh giá đầy đủ.`}</p>
+            </div>
             <ul className="divide-y divide-border">
               {results.map(item => (
                 <li key={item.sku}>
@@ -341,7 +360,7 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
                     className="focus-ring flex w-full items-center justify-between gap-3 rounded-control px-2 py-3 text-left text-sm transition-colors hover:bg-primary/10 aria-pressed:bg-primary/10 aria-pressed:text-primary"
                   >
                     <span className="min-w-0 break-words font-semibold">{item.name}</span>
-                    <span className="shrink-0 tabular-nums text-xs">
+                    <span className={`market-score-chip shrink-0 tabular-nums text-xs ${selectedSku === item.sku ? 'is-selected' : ''}`}>
                       {item.total_score_out_of_12 == null ? 'Chưa đủ dữ liệu' : `${item.total_score_out_of_12} / 12`}
                     </span>
                   </button>

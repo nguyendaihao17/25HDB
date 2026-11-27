@@ -20,6 +20,7 @@ RATE_LIMIT_RULES: Dict[str, Tuple[int, int]] = {
     "/api/quotes/extract-image": (20, 60),# 20 requests / 60s
     "/api/chat": (30, 60),                # 30 requests / 60s (endpoint chatbox chính)
     "/api/ai/chat": (30, 60),             # 30 requests / 60s (alias tương thích)
+    "/api/ai/health": (5, 60),            # 5 lần xác minh Gemini trực tiếp / 60s
 }
 
 # Bộ nhớ in-memory lưu trữ lịch sử timestamp: "path:client_ip" -> [timestamps]
@@ -78,6 +79,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         path = request.url.path
         rule = RATE_LIMIT_RULES.get(path)
+        verify_live = (
+            request.query_params.get("verify", "").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
+        if path == "/api/ai/health" and not verify_live:
+            rule = None
 
         if rule:
             max_requests, window_seconds = rule

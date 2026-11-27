@@ -198,6 +198,7 @@ class TestQuoteDataIntegrity(unittest.TestCase):
             "quantity": 2000,
             "moq": 500,
             "base_unit_price_vnd": 40000,  # 80.000.000 đ
+            "quote_valid_until_day": 30,
             "shipping_fee_vnd": 3000000,   # + 3.000.000 đ
             "tax_vnd": 8000000,            # + 8.000.000 đ
             "other_cost_vnd": 500000,      # +   500.000 đ

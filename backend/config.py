@@ -61,7 +61,7 @@ def redact_api_key(text: str) -> str:
         out = out.replace(key, "[REDACTED_API_KEY]")
     out = re.sub(r"AIza[0-9A-Za-z\-_]{20,}", "[REDACTED_API_KEY]", out)
     out = re.sub(
-        r"\b(?:sk-[a-zA-Z0-9_\-]{20,}|bearer\s+[a-zA-Z0-9_\-\.]{20,}|[a-zA-Z0-9_\-]{32,})\b",
+        r"\b(?:sk-[a-zA-Z0-9_\-]{20,}|bearer\s+[a-zA-Z0-9_\-\.]{20,}|(?!QUOTE-[0-9a-f\-]{16,}\b)(?![0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b)[a-zA-Z0-9_\-]{32,})\b",
         "[REDACTED_API_KEY]",
         out,
         flags=re.IGNORECASE,

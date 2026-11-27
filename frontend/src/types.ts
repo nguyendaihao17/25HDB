@@ -136,6 +136,151 @@ export interface NicheSuggestionResponse {
   evidence_by_field: Record<string, string[]>;
 }
 
+export interface MarketIntelligenceCoverage {
+  record_count: number;
+  topic_count: number;
+  source_count: number;
+  actual_count: number;
+  assumption_count: number;
+  synthetic_count: number;
+  actual_ratio_pct: number;
+  status: 'READY' | 'PARTIAL' | 'LIMITED';
+  fresh_source_count: number;
+  latest_source_date: string | null;
+  max_topic_share_pct: number;
+  risk_flags: string[];
+}
+
+export interface MarketIntelligenceTopic {
+  name: string;
+  record_count: number;
+}
+
+export interface MarketIntelligenceSource {
+  name: string;
+  url: string;
+  date: string;
+  records: number;
+}
+
+export interface MarketIntelligenceInsight {
+  title: string;
+  summary: string;
+  source: string;
+  source_url: string;
+  source_date: string;
+  data_label: 'actual' | 'assumption' | 'synthetic';
+}
+
+export interface MarketIntelligenceRecord {
+  record_id: string;
+  topic: string;
+  metric: string;
+  content: string;
+  unit: string;
+  period: string | null;
+  region: string | null;
+  source: string;
+  source_url: string;
+  source_date: string;
+  data_label: 'actual' | 'assumption' | 'synthetic';
+  provenance: string;
+}
+
+export interface MarketIntelligenceResponse {
+  coverage: MarketIntelligenceCoverage;
+  topics: MarketIntelligenceTopic[];
+  sources: MarketIntelligenceSource[];
+  insights: MarketIntelligenceInsight[];
+  records: MarketIntelligenceRecord[];
+  records_total: number;
+  filters: {
+    region: string | null;
+    period: string | null;
+    search: string | null;
+    topic: string | null;
+    data_label: string | null;
+  };
+  pagination: { limit: number; offset: number };
+}
+
+export type MarketObservationMetric = 'gmv' | 'orders' | 'price';
+
+export interface MarketObservationImportResult {
+  parsed_count: number;
+  inserted_count: number;
+  updated_count: number;
+  unchanged_count: number;
+  workspace_id: string;
+}
+
+export interface MarketAnalyticsRecord {
+  observation_id: string;
+  platform: string;
+  category: string;
+  product_id: string;
+  product_name: string;
+  seller_name: string;
+  metric: MarketObservationMetric;
+  metric_value: number;
+  unit: string;
+  currency: string;
+  period_start: string;
+  period_end: string;
+  period_granularity: 'day' | 'month' | 'year';
+  region: string;
+  source_ref: string;
+  source_url: string;
+  data_label: 'actual' | 'assumption' | 'synthetic';
+  imported_at: string;
+}
+
+export interface MarketAnalyticsResponse {
+  metric: MarketObservationMetric;
+  aggregation: 'sum' | 'average';
+  summary: {
+    observation_count: number;
+    source_count: number;
+    product_count: number;
+    category_count: number;
+    first_period: string | null;
+    last_period: string | null;
+  };
+  currencies: string[];
+  series: Array<{
+    period_start: string;
+    period_end: string;
+    granularity: 'day' | 'month' | 'year';
+    currency: string;
+    platform: string;
+    value: number;
+    observation_count: number;
+    product_count: number;
+  }>;
+  platforms: Array<{ platform: string; currency: string; metric_value: number; observation_count: number }>;
+  categories: Array<{ category: string; currency: string; metric_value: number; observation_count: number }>;
+  records: MarketAnalyticsRecord[];
+  records_total: number;
+  available_filters: {
+    platform: string[];
+    category: string[];
+    region: string[];
+    currency: string[];
+    period_granularity: string[];
+  };
+  filters: {
+    granularity: string | null;
+    platform: string | null;
+    category: string | null;
+    region: string | null;
+    currency: string | null;
+    from_date: string | null;
+    to_date: string | null;
+    search: string | null;
+  };
+  pagination: { limit: number; offset: number };
+}
+
 export interface PaymentScheduleItem {
   day: number;
   amount_vnd: number;
@@ -366,6 +511,18 @@ export interface ChatResponse {
   citations: Citation[];
   warnings: string[];
   chart_spec?: ChartSpec;
+  tool_result?: AgentToolResult | null;
+}
+
+export interface ChatHistoryTurn {
+  question: string;
+  context: Record<string, unknown>;
+  reply: ChatResponse;
+  created_at: string;
+}
+
+export interface ChatHistoryResponse {
+  turns: ChatHistoryTurn[];
 }
 
 export interface BusinessContextInflow {
@@ -375,10 +532,25 @@ export interface BusinessContextInflow {
   is_realized?: boolean;
 }
 
+export interface BusinessFixedCost {
+  day: number;
+  amount_vnd: number;
+  label: string;
+  recurs_monthly?: boolean;
+}
+
+export interface BusinessPurchaseOutflow {
+  day: number;
+  amount_vnd: number;
+  label: string;
+}
+
 export interface BusinessContextInput {
   initial_cash_vnd: number;
   min_reserve_vnd: number;
   expected_inflows?: BusinessContextInflow[];
+  fixed_costs?: BusinessFixedCost[];
+  purchase_outflows?: BusinessPurchaseOutflow[];
   short_term_loan_rate_annual?: number;
   platform_settlement_delay_days?: number;
   target_retail_price_vnd?: number | null;
@@ -389,10 +561,28 @@ export interface BusinessContextResponse {
   initial_cash_vnd: number;
   min_reserve_vnd: number;
   expected_inflows: BusinessContextInflow[];
+  fixed_costs?: BusinessFixedCost[];
+  purchase_outflows?: BusinessPurchaseOutflow[];
   short_term_loan_rate_annual: number;
   platform_settlement_delay_days: number;
   target_retail_price_vnd?: number | null;
   updated_at: string;
+}
+
+export interface BillingPlan {
+  id: 'free' | 'pro_monthly' | 'pro_quarterly' | 'enterprise';
+  name: string;
+  price_amount: number | null;
+  currency: 'VND';
+  billing_interval: 'month' | 'quarter' | null;
+  status: 'pilot' | 'proposed' | 'custom';
+  description: string;
+  features: string[];
+}
+
+export interface BillingCatalog {
+  billing_model: 'subscription';
+  plans: BillingPlan[];
 }
 
 export interface ConfirmedQuoteItem {
@@ -661,8 +851,8 @@ export interface MonthlyRunwaySnapshot {
 export interface RunwayComputeRequest {
   initial_cash_vnd: number;
   min_reserve_vnd: number;
-  fixed_costs?: { day: number; amount_vnd: number; label: string; recurs_monthly?: boolean }[];
-  purchase_outflows?: { day: number; amount_vnd: number; label: string }[];
+  fixed_costs?: BusinessFixedCost[];
+  purchase_outflows?: BusinessPurchaseOutflow[];
   settlement_inflows?: { day: number; amount_vnd: number; label: string }[];
   simulation_days?: number;
 }
@@ -747,6 +937,7 @@ export interface SkuMarginInput {
   platform_fee_pct?: number;
   shipping_subsidy_vnd?: number;
   return_rate_pct?: number;
+  return_cost_per_return_vnd?: number;
   packaging_vnd?: number;
   ad_spend_per_order_vnd?: number;
 }
@@ -757,6 +948,7 @@ export interface SkuMarginResult {
   selling_price_vnd: number;
   net_revenue_vnd: number;
   total_variable_costs_vnd: number;
+  expected_return_cost_per_order_vnd: number;
   gross_margin_vnd: number;
   gross_margin_pct: number;
   net_contribution_margin_vnd: number;

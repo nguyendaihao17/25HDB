@@ -40,62 +40,54 @@ def compute_ccc(req: CccComputeRequest) -> CccMetrics:
     )
 
 
-def generate_upcoming_reminders(purchase_outflows: List[dict] = None, fixed_costs: List[dict] = None) -> RemindersResponse:
-    """Tổng hợp lịch nhắc nợ, hạn trả thuế và các mốc chi phí trọng yếu."""
+def generate_upcoming_reminders(
+    purchase_outflows: List[dict] | None = None,
+    fixed_costs: List[dict] | None = None,
+    expected_inflows: List[dict] | None = None,
+) -> RemindersResponse:
+    """Tổng hợp các mốc thu chi do doanh nghiệp đã khai báo trong 30 ngày đầu."""
     reminders: List[ReminderItem] = []
 
-    # 1. Hạn thuế định kỳ (ngày 20 và 30 hàng tháng)
-    reminders.append(ReminderItem(
-        reminder_id="REM_TAX_VAT",
-        due_day=20,
-        title="Kê khai và nộp thuế GTGT & TNCN sàn TMĐT",
-        category="TAX",
-        amount_vnd=5000000,
-        is_urgent=True,
-    ))
-
-    # 2. Các đợt thanh toán NCC theo đơn hàng
-    if purchase_outflows:
-        for idx, po in enumerate(purchase_outflows):
+    for index, outflow in enumerate(purchase_outflows or []):
+        day = int(outflow.get("day", 0))
+        amount = int(outflow.get("amount_vnd", 0))
+        if 1 <= day <= 30 and amount > 0:
             reminders.append(ReminderItem(
-                reminder_id=f"REM_PO_{idx}",
-                due_day=po.get("day", 15),
-                title=f"Thanh toán đợt hàng: {po.get('label', 'Nhà cung cấp')}",
+                reminder_id=f"REM_PO_{index}",
+                due_day=day,
+                title=f"Thanh toán nhà cung cấp: {outflow.get('label') or 'Khoản chi'}",
                 category="SUPPLIER_PAYMENT",
-                amount_vnd=po.get("amount_vnd", 0),
-                is_urgent=po.get("day", 15) <= 7,
+                amount_vnd=amount,
+                is_urgent=day <= 7,
             ))
-    else:
-        reminders.append(ReminderItem(
-            reminder_id="REM_PO_DEMO",
-            due_day=15,
-            title="Thanh toán 70% còn lại cho xưởng sản xuất",
-            category="SUPPLIER_PAYMENT",
-            amount_vnd=45000000,
-            is_urgent=False,
-        ))
 
-    # 3. Tiền thuê kho / dịch vụ
-    reminders.append(ReminderItem(
-        reminder_id="REM_RENT_WAREHOUSE",
-        due_day=30,
-        title="Tiền thuê kho bãi & hoàn tất đơn hàng (Fulfillment)",
-        category="FIXED_COST",
-        amount_vnd=8000000,
-        is_urgent=False,
-    ))
+    for index, cost in enumerate(fixed_costs or []):
+        day = int(cost.get("day", 0))
+        amount = int(cost.get("amount_vnd", 0))
+        if 1 <= day <= 30 and amount > 0:
+            reminders.append(ReminderItem(
+                reminder_id=f"REM_COST_{index}",
+                due_day=day,
+                title=f"Chi phí vận hành: {cost.get('label') or 'Khoản chi'}",
+                category="FIXED_COST",
+                amount_vnd=amount,
+                is_urgent=day <= 7,
+            ))
 
-    # 4. Dự kiến tiền đối soát về tài khoản
-    reminders.append(ReminderItem(
-        reminder_id="REM_SETTLE_INFLOW",
-        due_day=7,
-        title="Đợt đối soát tiền bán Shopee về ví",
-        category="SETTLEMENT",
-        amount_vnd=32000000,
-        is_urgent=False,
-    ))
+    for index, inflow in enumerate(expected_inflows or []):
+        day = int(inflow.get("day", 0))
+        amount = int(inflow.get("amount_vnd", 0))
+        if 1 <= day <= 30 and amount > 0:
+            reminders.append(ReminderItem(
+                reminder_id=f"REM_INFLOW_{index}",
+                due_day=day,
+                title=f"Khoản thu dự kiến: {inflow.get('description') or 'Thu tiền'}",
+                category="SETTLEMENT",
+                amount_vnd=amount,
+                is_urgent=False,
+            ))
 
-    reminders.sort(key=lambda x: x.due_day)
+    reminders.sort(key=lambda x: (x.due_day, x.reminder_id))
     total_due = sum(r.amount_vnd for r in reminders if r.category != "SETTLEMENT")
 
     return RemindersResponse(

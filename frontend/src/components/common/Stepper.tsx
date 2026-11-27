@@ -2,7 +2,7 @@ import React from 'react';
 import { Check, Lock } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 
-export type StepId = 'overview' | 'step1' | 'step2' | 'step3' | 'step4' | 'survival' | 'benchmark';
+export type StepId = 'overview' | 'ai' | 'step1' | 'step2' | 'step3' | 'step4' | 'survival' | 'benchmark' | 'pricing';
 
 export interface StepItem {
   id: StepId;
