@@ -167,3 +167,9 @@ def test_order_options_endpoint():
         assert "cons" in opt
         assert "rank" in opt
         assert "rank_score_explanation" in opt
+        assert isinstance(opt["scenario_quantity"], int) and opt["scenario_quantity"] > 0
+        sched = opt["scenario_payment_schedule"]
+        assert isinstance(sched, list) and len(sched) >= 1
+        assert sum(item["amount_vnd"] for item in sched) == opt["total_cost_vnd"]
+        day0_sum = sum(item["amount_vnd"] for item in sched if item["day"] == 0)
+        assert day0_sum == opt["day0_cash_required_vnd"]

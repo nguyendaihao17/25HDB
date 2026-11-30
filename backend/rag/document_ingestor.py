@@ -62,36 +62,92 @@ def parse_file(filename: str, content_bytes: bytes) -> Tuple[List[Dict[str, Any]
     elif ext == ".pdf":
         reader = PdfReader(io.BytesIO(content_bytes))
         total_chars = 0
+        sparse_indices: List[int] = []
         for idx, p in enumerate(reader.pages):
             page_text = p.extract_text() or ""
-            total_chars += len(page_text.strip())
+            stripped_len = len(page_text.strip())
+            total_chars += stripped_len
             pages.append({"page": idx + 1, "text": page_text})
+            if stripped_len < 20:
+                sparse_indices.append(idx)
 
-        if total_chars == 0:
+        if sparse_indices:
             if gateway.api_key and gateway.client is not None:
-                try:
-                    ocr_text = gateway.generate_multimodal_text(
-                        media_bytes=content_bytes,
-                        mime_type="application/pdf",
-                        prompt="Hãy trích xuất toàn bộ nội dung văn bản, bảng biểu và số liệu từ tệp PDF scan này một cách chính xác, giữ nguyên cấu trúc.",
-                    )
-                    if ocr_text and ocr_text.strip():
-                        pages = [{"page": 1, "text": ocr_text.strip()}]
-                        disclaimer = f"Trích xuất văn bản từ PDF scan ({len(reader.pages)} trang) qua Gemini Multimodal OCR."
-                    else:
-                        disclaimer = (
-                            "CẢNH BÁO: PDF không chứa lớp ký tự số hóa và Gemini OCR không nhận dạng được văn bản."
+                from concurrent.futures import ThreadPoolExecutor, as_completed
+                from pypdf import PdfWriter
+
+                ocr_pages_done = 0
+                ocr_errors = 0
+                target_indices = sparse_indices[:20]
+
+                def _ocr_single_page(idx: int) -> Tuple[int, Optional[str], Optional[Exception]]:
+                    try:
+                        writer = PdfWriter()
+                        writer.add_page(reader.pages[idx])
+                        page_buf = io.BytesIO()
+                        writer.write(page_buf)
+                        single_page_bytes = page_buf.getvalue()
+                        ocr_text = gateway.generate_multimodal_text(
+                            media_bytes=single_page_bytes,
+                            mime_type="application/pdf",
+                            prompt=(
+                                f"Hãy trích xuất toàn bộ nội dung văn bản, bảng biểu và số liệu từ trang {idx + 1} "
+                                "của tệp PDF này một cách chính xác, giữ nguyên cấu trúc."
+                            ),
                         )
-                except Exception as e:
-                    logger.warning("Gemini OCR for PDF scan failed: %s", e)
+                        return idx, ocr_text, None
+                    except Exception as exc:
+                        return idx, None, exc
+
+                if target_indices:
+                    max_workers = min(4, len(target_indices))
+                    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                        futures = [pool.submit(_ocr_single_page, idx) for idx in target_indices]
+                        for fut in as_completed(futures):
+                            idx, ocr_text, err = fut.result()
+                            if err is not None:
+                                ocr_errors += 1
+                                logger.warning("Gemini OCR for PDF page %s failed: %s", idx + 1, err)
+                            elif ocr_text and ocr_text.strip():
+                                existing_txt = pages[idx]["text"].strip()
+                                pages[idx]["text"] = (
+                                    f"{existing_txt}\n{ocr_text.strip()}".strip()
+                                    if existing_txt
+                                    else ocr_text.strip()
+                                )
+                                ocr_pages_done += 1
+
+                if total_chars == 0 and ocr_pages_done > 0:
                     disclaimer = (
-                        f"CẢNH BÁO: PDF scan không có lớp chữ số hóa. Lỗi OCR: {e}"
+                        f"Trích xuất văn bản theo từng trang từ PDF scan ({ocr_pages_done}/{len(reader.pages)} trang) "
+                        "qua Gemini Multimodal OCR."
                     )
+                elif total_chars > 0 and ocr_pages_done > 0:
+                    disclaimer = (
+                        f"Trích xuất chữ kết hợp Gemini Multimodal OCR cho {ocr_pages_done} trang ảnh trong "
+                        f"tổng số {len(reader.pages)} trang PDF lai."
+                    )
+                elif total_chars == 0 and ocr_errors > 0:
+                    disclaimer = (
+                        "CẢNH BÁO: PDF scan không có lớp chữ số hóa. Lỗi OCR trên các trang ảnh."
+                    )
+                elif total_chars == 0:
+                    disclaimer = (
+                        "CẢNH BÁO: PDF không chứa lớp ký tự số hóa và Gemini OCR không nhận dạng được văn bản."
+                    )
+                else:
+                    disclaimer = f"Trích xuất chữ từ {len(reader.pages)} trang PDF."
             else:
-                disclaimer = (
-                    "CẢNH BÁO: PDF không chứa lớp ký tự số hóa (có thể là PDF scan/ảnh). "
-                    "Vui lòng sử dụng PDF có lớp chữ hoặc cấu hình Gemini API để OCR."
-                )
+                if total_chars == 0:
+                    disclaimer = (
+                        "CẢNH BÁO: PDF không chứa lớp ký tự số hóa (có thể là PDF scan/ảnh). "
+                        "Vui lòng sử dụng PDF có lớp chữ hoặc cấu hình Gemini API để OCR."
+                    )
+                else:
+                    disclaimer = (
+                        f"Trích xuất chữ từ {len(reader.pages)} trang PDF "
+                        f"(có {len(sparse_indices)} trang ít chữ/ảnh chưa bật Gemini OCR)."
+                    )
         else:
             disclaimer = f"Trích xuất chữ từ {len(reader.pages)} trang PDF."
 
@@ -126,20 +182,27 @@ def parse_file(filename: str, content_bytes: bytes) -> Tuple[List[Dict[str, Any]
 
 
 def chunk_tabular_text(text: str, max_chunk_size: int = CHUNK_SIZE) -> List[str]:
-    """Chia văn bản bảng biểu (CSV/XLSX) theo từng dòng, không cắt giữa dòng hoặc số."""
+    """Chia văn bản bảng biểu (CSV/XLSX) theo từng dòng, lặp lại dòng tiêu đề ở mỗi chunk và không cắt giữa dòng hoặc số."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return []
 
-    chunks = []
-    current_lines = []
+    header = lines[0] if len(lines) > 1 else ""
+    can_repeat_header = bool(header) and len(header) < max(60, max_chunk_size // 2)
+
+    chunks: List[str] = []
+    current_lines: List[str] = []
     current_len = 0
 
-    for line in lines:
+    for idx, line in enumerate(lines):
         if current_len + len(line) + 1 > max_chunk_size and current_lines:
             chunks.append("\n".join(current_lines))
-            current_lines = [line]
-            current_len = len(line)
+            if can_repeat_header and idx > 0 and len(header) + len(line) + 1 <= max_chunk_size:
+                current_lines = [header, line]
+                current_len = len(header) + len(line) + 1
+            else:
+                current_lines = [line]
+                current_len = len(line)
         else:
             current_lines.append(line)
             current_len += len(line) + 1
@@ -150,35 +213,45 @@ def chunk_tabular_text(text: str, max_chunk_size: int = CHUNK_SIZE) -> List[str]
 
 
 def chunk_prose_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) -> List[str]:
-    """Chia văn bản đoạn văn (PDF, TXT, MD) có bảo toàn ranh giới câu/đoạn."""
+    """Chia văn bản đoạn văn (PDF, TXT, MD) có bảo toàn ranh giới câu/đoạn và áp dụng overlap."""
     if len(text) <= chunk_size:
         return [text] if text.strip() else []
 
+    eff_overlap = max(0, min(overlap, chunk_size // 2))
     paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
     if not paragraphs:
         paragraphs = [text.strip()]
 
-    chunks = []
-    current_chunk = ""
-
+    # Cắt nhỏ các đoạn/dòng vượt quá chunk_size trước khi gom nhóm
+    atomic_units: List[str] = []
     for para in paragraphs:
-        if len(current_chunk) + len(para) + 2 <= chunk_size:
-            current_chunk = f"{current_chunk}\n\n{para}".strip()
+        if len(para) <= chunk_size:
+            atomic_units.append(para)
         else:
-            if current_chunk:
-                chunks.append(current_chunk)
-            if len(para) <= chunk_size:
-                current_chunk = para
+            for ln in [ln.strip() for ln in para.split("\n") if ln.strip()]:
+                if len(ln) <= chunk_size:
+                    atomic_units.append(ln)
+                else:
+                    step = max(1, chunk_size - eff_overlap)
+                    for i in range(0, len(ln), step):
+                        part = ln[i : i + chunk_size].strip()
+                        if part:
+                            atomic_units.append(part)
+
+    chunks: List[str] = []
+    current_chunk = ""
+    for unit in atomic_units:
+        if not current_chunk:
+            current_chunk = unit
+        elif len(current_chunk) + len(unit) + 2 <= chunk_size:
+            current_chunk = f"{current_chunk}\n\n{unit}".strip()
+        else:
+            chunks.append(current_chunk)
+            tail = current_chunk[-eff_overlap:].strip() if eff_overlap > 0 else ""
+            if tail and len(tail) + len(unit) + 2 <= chunk_size:
+                current_chunk = f"{tail}\n{unit}".strip()
             else:
-                # Nếu một đoạn quá dài, chia theo ranh giới dòng hoặc câu
-                lines = [ln.strip() for ln in para.split("\n") if ln.strip()]
-                for ln in lines:
-                    if len(current_chunk) + len(ln) + 1 <= chunk_size:
-                        current_chunk = f"{current_chunk}\n{ln}".strip()
-                    else:
-                        if current_chunk:
-                            chunks.append(current_chunk)
-                        current_chunk = ln
+                current_chunk = unit
 
     if current_chunk and current_chunk not in chunks:
         chunks.append(current_chunk)

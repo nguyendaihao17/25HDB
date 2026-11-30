@@ -20,7 +20,7 @@ interface OrderOptionsComparisonProps {
   baseQuantity?: number;
   moq?: number;
   rawPlanRequest?: any;
-  onSelectOption?: (optionId: string) => void;
+  onSelectOption?: (optionId: string, optionItem?: OrderOptionItem) => void;
 }
 
 export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
@@ -34,13 +34,20 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<OrderOptionsResponse | null>(null);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
+  const requestIdRef = React.useRef(0);
+  const inFlightRequestRef = React.useRef<{ key: string; id: number } | null>(null);
 
   const fetchOptions = async () => {
     if (!rawPlanRequest) return;
+    const requestKey = JSON.stringify(rawPlanRequest);
+    if (inFlightRequestRef.current?.key === requestKey) return;
+    const reqId = ++requestIdRef.current;
+    inFlightRequestRef.current = { key: requestKey, id: reqId };
     setLoading(true);
     setError(null);
     try {
       const res = await api.getOrderOptions(rawPlanRequest);
+      if (reqId !== requestIdRef.current) return;
       setData(res);
       if (res.recommended_option_id) {
         setSelectedOptionId(res.recommended_option_id);
@@ -48,9 +55,13 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
         setSelectedOptionId(res.options[0].option_id);
       }
     } catch (err: any) {
+      if (reqId !== requestIdRef.current) return;
       setError(err?.message || 'Không thể tải phương án nhập hàng từ máy chủ');
     } finally {
-      setLoading(false);
+      if (inFlightRequestRef.current?.id === reqId) {
+        inFlightRequestRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -66,9 +77,9 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
     JSON.stringify(rawPlanRequest?.expected_inflows),
   ]);
 
-  const handleSelect = (id: string) => {
-    setSelectedOptionId(id);
-    if (onSelectOption) onSelectOption(id);
+  const handleSelect = (opt: OrderOptionItem) => {
+    setSelectedOptionId(opt.option_id);
+    if (onSelectOption) onSelectOption(opt.option_id, opt);
   };
 
   if (!rawPlanRequest) {
@@ -77,7 +88,7 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
         <EmptyState
           icon={<Layers className="w-6 h-6" />}
           title="Chưa có dữ liệu so sánh phương án"
-          description="Vui lòng hoàn tất trích xuất và xác nhận thông số báo giá để máy chủ tính toán 4 phương án nhập hàng."
+          description="Vui lòng hoàn tất phân tích và xác nhận thông số báo giá để máy chủ tính toán 4 phương án nhập hàng."
         />
       </Card>
     );
@@ -106,10 +117,10 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
           size="sm"
           onClick={fetchOptions}
           disabled={loading}
+          isLoading={loading}
           className="self-start sm:self-auto text-caption"
-          leftIcon={<RefreshCw className="size-4" />}
+          leftIcon={<RefreshCw className={`size-4 ${loading ? 'loading-indicator' : ''}`} />}
         >
-          <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loading ? 'loading-indicator' : ''}`} />
           Tính lại
         </Button>
       </div>
@@ -136,7 +147,7 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
-          <Button variant="secondary" size="sm" onClick={fetchOptions}>
+          <Button variant="secondary" size="sm" onClick={fetchOptions} disabled={loading} isLoading={loading}>
             Thử lại
           </Button>
         </div>
@@ -266,16 +277,22 @@ export const OrderOptionsComparison: React.FC<OrderOptionsComparisonProps> = ({
                     </div>
                   </div>
 
-                  {/* Select Button */}
+                  {/* Select / Apply Button */}
                   <div className="pt-2">
                     <Button
                       variant={isSelected ? 'primary' : 'secondary'}
                       size="sm"
                       className="w-full text-caption"
                       aria-pressed={isSelected}
-                      onClick={() => handleSelect(opt.option_id)}
+                      onClick={() => handleSelect(opt)}
                     >
-                      {isSelected ? 'Đang chọn' : 'Chọn phương án'}
+                      {onSelectOption
+                        ? isSelected
+                          ? 'Áp dụng lại vào mô phỏng'
+                          : 'Áp dụng vào mô phỏng'
+                        : isSelected
+                        ? 'Đang chọn'
+                        : 'Chọn phương án'}
                     </Button>
                   </div>
                 </div>

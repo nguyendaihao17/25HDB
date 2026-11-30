@@ -34,7 +34,19 @@ def evaluate_clause_risks(
     )
     tax_field = fields.get("tax_vnd")
     has_tax_val = tax_field is not None and getattr(tax_field, "value", None) is not None
-    if not has_vat_term and not has_tax_val:
+    if re.search(r"chưa\s*(?:bao\s*)?gồm\s*(?:thuế\s*)?(?:vat|gtgt)", text_lower) and not (
+        tax_field is not None and int(getattr(tax_field, "value", 0) or 0) > 0
+    ):
+        risks.append(
+            ClauseRisk(
+                code="VAT_EXCLUDED_SURPRISE",
+                severity="warning",
+                message="Báo giá ghi 'chưa gồm VAT/thuế GTGT' nhưng chưa cộng tiền thuế vào tổng thanh toán.",
+                evidence="Cần cộng thêm thuế GTGT (thường 8%–10%) vào giá về kho và lịch chi để tránh hụt dòng tiền.",
+                source="rule",
+            )
+        )
+    elif not has_vat_term and not has_tax_val:
         risks.append(
             ClauseRisk(
                 code="VAT_NOT_MENTIONED",

@@ -51,6 +51,7 @@ class TestQuoteParser(unittest.TestCase):
             "Giá 60.000.000 VND nếu trả ngay\n"
         )
         res = extract_quote_fields_rule_based(raw)
+        self.assertEqual(res.extraction_mode, "rule_based")
         self.assertEqual(res.fields["quote_valid_until_day"].value, 14)
         sched = res.fields["payment_schedule"].value
         self.assertEqual(len(sched), 2)
@@ -92,6 +93,7 @@ class TestQuoteParser(unittest.TestCase):
         resp = client.post("/api/quotes/extract", json={"raw_text": raw})
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
+        self.assertEqual(data["extraction_mode"], "rule_based")
         self.assertIn("quantity", data["missing_required_fields"])
 
     def test_pathological_4kb_text_processes_in_less_than_half_second(self):
@@ -219,6 +221,72 @@ class TestQuoteParser(unittest.TestCase):
         sched = res.fields["payment_schedule"].value
         self.assertEqual(sched[0]["amount_vnd"], 35_000_000)
         self.assertEqual(sched[1]["amount_vnd"], 25_000_000)
+
+    def test_quote_audit_summary_computed_deterministically(self):
+        """Phân tích báo giá luôn trả về audit_summary với tổng tiền hàng, phụ phí, giá về kho & hành động."""
+        raw = (
+            "BÁO GIÁ XƯỞNG BAO BÌ AN PHÁT\n"
+            "Mã hàng (SKU): BOX-CARTON-01\n"
+            "Sản phẩm: Hộp bao bì carton đóng gói\n"
+            "Số lượng đặt: 1.000 hộp (MOQ: 1.000 hộp)\n"
+            "Đơn giá: 65.000 VND/hộp (Giá trả ngay 1 lần: 60.000.000 VND)\n"
+            "Cước vận chuyển nội địa: 2.000.000 VND\n"
+            "Thuế VAT: 3.000.000 VND\n"
+            "Đợt 1 (Ngày 0): 35.000.000 VND\n"
+            "Đợt 2 (Ngày 14): 30.000.000 VND\n"
+            "Hiệu lực báo giá: 7 ngày\n"
+        )
+        resp = client.post("/api/quotes/extract", json={"raw_text": raw})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        audit = data.get("audit_summary")
+        self.assertIsNotNone(audit)
+        self.assertEqual(audit["merchandise_total_vnd"], 65_000_000)
+        self.assertEqual(audit["surcharge_total_vnd"], 5_000_000)
+        self.assertEqual(audit["total_landed_cost_vnd"], 70_000_000)
+        self.assertEqual(audit["effective_unit_landed_cost_vnd"], 70_000)
+        self.assertEqual(data["fields"]["sku"]["value"], "BOX-CARTON-01")
+        self.assertEqual(data["fields"]["spot_total_price_vnd"]["value"], 60_000_000)
+        self.assertEqual(audit["spot_vs_installment_spread_vnd"], 10_000_000)
+        self.assertEqual(audit["detected_supplier_name"], "XƯỞNG BAO BÌ AN PHÁT")
+        self.assertTrue(len(audit["action_items"]) >= 1)
+
+    def test_freeship_vat_percent_exclusion_and_deep_audit_endpoint(self):
+        """Freeship => 0 VND; 'chưa gồm VAT 8%' không parse nhầm 8% thành 8 VND; Deep Audit trả 3 kịch bản đàm phán."""
+        raw = (
+            "BÁO GIÁ CÔNG TY BAO BÌ MINH TÂM\n"
+            "Mã hàng (SKU): BOX-MT-08\tSản phẩm: Hộp quà carton cao cấp\n"
+            "Số lượng đặt: 500 hộp\n"
+            "MOQ: 500\n"
+            "Đơn giá: 60.000 VND\n"
+            "Freeship nội thành | Giá chưa gồm VAT 8%\n"
+            "Đợt 1 (Ngày 0): 30.000.000 VND\n"
+            "Hiệu lực báo giá: 10 ngày\n"
+        )
+        res = extract_quote_fields_rule_based(raw)
+        self.assertEqual(res.fields["shipping_fee_vnd"].value, 0)
+        self.assertNotIn("tax_vnd", res.fields)
+        self.assertTrue(any(r.code == "VAT_EXCLUDED_SURPRISE" for r in res.clause_risks))
+
+        audit_resp = client.post(
+            "/api/quotes/ai-audit",
+            json={
+                "raw_text": raw,
+                "sku": "BOX-MT-08",
+                "product_name": "Hộp quà carton cao cấp",
+                "quantity": 500,
+                "moq": 500,
+                "base_unit_price_vnd": 60_000,
+                "shipping_fee_vnd": 0,
+                "tax_vnd": 0,
+                "quote_valid_until_day": 10,
+                "payment_schedule": [{"day": 0, "amount_vnd": 30_000_000, "label": "Đợt 1"}],
+            },
+        )
+        self.assertEqual(audit_resp.status_code, 200, audit_resp.text)
+        body = audit_resp.json()
+        self.assertEqual(len(body["negotiation_scripts"]), 3)
+        self.assertTrue(len(body["hidden_cost_findings"]) >= 1)
 
 
 if __name__ == "__main__":

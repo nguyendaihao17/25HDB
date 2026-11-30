@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, AlertCircle, RefreshCw } from 'lucide-react';
 import { Button, Card } from '../common';
-import { api } from '../../services/api';
+import { api, isAuthRequiredError } from '../../services/api';
 import { formatVnd } from '../../utils/formatters';
 import type { RemindersResponse, ReminderItem } from '../../types';
 
@@ -9,6 +9,7 @@ export function RemindersCalendarPanel() {
   const [remindersData, setRemindersData] = useState<RemindersResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
 
   useEffect(() => {
     void loadReminders();
@@ -17,12 +18,17 @@ export function RemindersCalendarPanel() {
   const loadReminders = async () => {
     setIsLoading(true);
     setError('');
+    setAuthRequired(false);
     try {
       const res = await api.getReminders();
       setRemindersData(res);
     } catch (loadError) {
       setRemindersData(null);
-      setError(loadError instanceof Error ? loadError.message : 'Không tải được lịch thu chi.');
+      if (isAuthRequiredError(loadError)) {
+        setAuthRequired(true);
+      } else {
+        setError(loadError instanceof Error ? loadError.message : 'Không tải được lịch thu chi.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -62,6 +68,10 @@ export function RemindersCalendarPanel() {
 
       {isLoading ? (
         <p className="text-sm text-muted animate-pulse text-center py-4">Đang tải lịch nhắc…</p>
+      ) : authRequired ? (
+        <p className="rounded-control border border-dashed border-border p-4 text-sm text-muted">
+          Đăng nhập để xem lịch thu chi và nhắc hạn trong 30 ngày từ Bối cảnh tài chính của bạn.
+        </p>
       ) : error ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-danger/20 bg-danger/5 p-3">
           <p role="alert" className="text-sm text-danger">{error}</p>
@@ -74,7 +84,62 @@ export function RemindersCalendarPanel() {
           Chưa có khoản thu hoặc chi đến hạn trong 30 ngày. Thêm lịch vào Bối cảnh tài chính để theo dõi tại đây.
         </p>
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-4">
+          {/* 30-Day Cashflow Calendar Heatmap Grid */}
+          <div className="rounded-panel border border-border bg-surface-2/30 p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-2xs">
+              <span className="font-semibold text-fg"> Bản đồ Nhiệt Thu – Chi 30 Ngày Tới (Ngày +1 → +30)</span>
+              <div className="flex flex-wrap items-center gap-2 text-muted">
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-2.5 rounded-xs bg-danger/70 inline-block" /> Ngày phải chi
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-2.5 rounded-xs bg-success/70 inline-block" /> Ngày tiền sàn về
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="size-2.5 rounded-xs bg-warning/80 inline-block" /> Có cả Thu & Chi (Chi trước)
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-10">
+              {Array.from({ length: 30 }, (_, idx) => {
+                const dayNum = idx + 1;
+                const dayEvents = (remindersData?.reminders ?? []).filter((r) => r.due_day === dayNum);
+                const hasOutflow = dayEvents.some((r) => r.category !== 'SETTLEMENT');
+                const hasInflow = dayEvents.some((r) => r.category === 'SETTLEMENT');
+
+                let cellStyle = 'border-border/70 bg-surface text-muted';
+                if (hasOutflow && hasInflow) {
+                  cellStyle = 'border-warning/50 bg-warning/20 text-warning font-bold';
+                } else if (hasOutflow) {
+                  cellStyle = 'border-danger/40 bg-danger/15 text-danger font-bold';
+                } else if (hasInflow) {
+                  cellStyle = 'border-success/40 bg-success/15 text-success font-bold';
+                }
+
+                const tooltipText = dayEvents.length
+                  ? dayEvents
+                      .map((e) => `${e.title}: ${e.category === 'SETTLEMENT' ? '+' : '-'}${formatVnd(e.amount_vnd)}`)
+                      .join(' | ')
+                  : `Ngày +${dayNum}: Không có lịch thu chi`;
+
+                return (
+                  <div
+                    key={dayNum}
+                    title={tooltipText}
+                    className={`flex flex-col items-center justify-center rounded-control border py-1.5 text-center font-mono text-2xs transition-transform hover:scale-105 ${cellStyle}`}
+                  >
+                    <span>+{dayNum}d</span>
+                    <span className="text-[9px] opacity-80">
+                      {dayEvents.length > 0 ? `${dayEvents.length} mục` : '·'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
           {remindersData?.reminders.map((rem: ReminderItem) => (
             <div
               key={rem.reminder_id}
@@ -115,6 +180,7 @@ export function RemindersCalendarPanel() {
               </span>
             </div>
           ))}
+          </div>
         </div>
       )}
     </Card>

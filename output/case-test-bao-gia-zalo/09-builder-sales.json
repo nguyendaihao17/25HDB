@@ -1,0 +1,37 @@
+{
+  "data_type": "DỮ LIỆU GIẢ LẬP — CHỈ DÙNG DEMO/TEST",
+  "mode": "sales_quote",
+  "seller": "Công ty Demo Việt — KHÔNG PHẢI DOANH NGHIỆP THẬT",
+  "buyer": "Cửa hàng Demo B",
+  "items": [
+    {
+      "sku": "KRAFT-GATE-201510",
+      "name": "Hộp giấy kraft nắp gài 20 x 15 x 10 cm",
+      "quantity": 1000,
+      "unit": "hộp",
+      "unit_price_vnd": 8500,
+      "discount_percent": 5,
+      "vat_percent": 8,
+      "cost_price_vnd": 5500
+    }
+  ],
+  "shipping_fee_vnd": 300000,
+  "order_discount_vnd": 0,
+  "payment_schedule_percent": [
+    30,
+    70
+  ],
+  "delivery_days": 10,
+  "expected": {
+    "gross_vnd": 8500000,
+    "discount_vnd": 425000,
+    "taxable_vnd": 8075000,
+    "vat_vnd": 646000,
+    "total_vnd": 9021000,
+    "cost_vnd": 5500000,
+    "gross_profit_vnd": 2575000,
+    "margin_percent_approx": 31.9,
+    "payment_day0_vnd": 2706300,
+    "payment_day14_vnd": 6314700
+  }
+}

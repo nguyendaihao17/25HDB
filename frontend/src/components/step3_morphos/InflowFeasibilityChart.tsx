@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { chartAxis, chartGrid, ChartTooltip } from '../common/ChartTooltip';
 import {
@@ -27,39 +27,57 @@ export function InflowFeasibilityChart({ rawPlanRequest }: { rawPlanRequest: Mor
   const [stressData, setStressData] = useState<StressMatrixResponse | null>(null);
   const [isLoadingStress, setIsLoadingStress] = useState<boolean>(false);
   const [matrixError, setMatrixError] = useState(false);
+  const stressRequestIdRef = useRef(0);
+  const stressRequestRef = useRef<{ key: string; id: number } | null>(null);
 
   useEffect(() => {
-    let isMounted = true;
+    const requestKey = JSON.stringify(rawPlanRequest);
+    if (stressRequestRef.current?.key === requestKey) return;
+    const requestId = ++stressRequestIdRef.current;
+    stressRequestRef.current = { key: requestKey, id: requestId };
     const fetchMatrix = async () => {
       if (!rawPlanRequest) return;
       setIsLoadingStress(true);
       setMatrixError(false);
       try {
         const res = await api.getStressMatrix(rawPlanRequest);
-        if (isMounted) setStressData(res);
+        if (stressRequestRef.current?.id === requestId) setStressData(res);
       } catch (err) {
-        if (isMounted) setMatrixError(true);
+        if (stressRequestRef.current?.id === requestId) setMatrixError(true);
       } finally {
-        if (isMounted) setIsLoadingStress(false);
+        if (stressRequestRef.current?.id === requestId) {
+          stressRequestRef.current = null;
+          setIsLoadingStress(false);
+        }
       }
     };
-    fetchMatrix();
-    return () => {
-      isMounted = false;
-    };
+    void fetchMatrix();
   }, [rawPlanRequest]);
 
   const [scenario, setScenario] = useState<MorphosEvaluationResponse | null>(null);
   const [scenarioError, setScenarioError] = useState(false);
+  const [isEvaluatingScenario, setIsEvaluatingScenario] = useState(false);
+  const scenarioRequestIdRef = useRef(0);
+  const scenarioRequestRef = useRef<{ key: string; id: number } | null>(null);
 
   useEffect(() => {
-    let active = true;
+    const scenarioPlan = { ...rawPlanRequest, inflow_realization_rate: realizationRate / 100, inflow_delay_days: delayDays };
+    const requestKey = JSON.stringify(scenarioPlan);
+    if (scenarioRequestRef.current?.key === requestKey) return;
+    const requestId = ++scenarioRequestIdRef.current;
+    scenarioRequestRef.current = { key: requestKey, id: requestId };
+    setIsEvaluatingScenario(true);
     setScenario(null);
     setScenarioError(false);
-    api.evaluateMorphos({ ...rawPlanRequest, inflow_realization_rate: realizationRate / 100, inflow_delay_days: delayDays })
-      .then(result => { if (active) setScenario(result); })
-      .catch(() => { if (active) setScenarioError(true); });
-    return () => { active = false; };
+    api.evaluateMorphos(scenarioPlan)
+      .then(result => { if (scenarioRequestRef.current?.id === requestId) setScenario(result); })
+      .catch(() => { if (scenarioRequestRef.current?.id === requestId) setScenarioError(true); })
+      .finally(() => {
+        if (scenarioRequestRef.current?.id === requestId) {
+          scenarioRequestRef.current = null;
+          setIsEvaluatingScenario(false);
+        }
+      });
   }, [rawPlanRequest, realizationRate, delayDays]);
 
   const chartData = (scenario?.cashflow_timeline ?? []).map(point => ({
@@ -108,6 +126,7 @@ export function InflowFeasibilityChart({ rawPlanRequest }: { rawPlanRequest: Mor
               id="feasibility-rate-select"
               aria-label="Chọn tỷ lệ thu hồi tiền hàng"
               value={realizationRate}
+              disabled={isEvaluatingScenario}
               onChange={(e) => setRealizationRate(Number(e.target.value))}
               className="bg-transparent font-semibold text-primary focus-ring text-caption cursor-pointer rounded"
             >
@@ -126,6 +145,7 @@ export function InflowFeasibilityChart({ rawPlanRequest }: { rawPlanRequest: Mor
               id="feasibility-delay-select"
               aria-label="Chọn số ngày chậm trễ thanh toán"
               value={delayDays}
+              disabled={isEvaluatingScenario}
               onChange={(e) => setDelayDays(Number(e.target.value))}
               className="bg-transparent font-semibold text-primary text-caption cursor-pointer rounded"
             >

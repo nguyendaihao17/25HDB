@@ -13,7 +13,7 @@ Bao gồm:
 import unittest
 from fastapi.testclient import TestClient
 
-from backend.main import app, _generate_chat_expert_response
+from backend.main import app, _generate_chat_expert_response, sanitize_copilot_reply
 from backend.ai.gemini_gateway import gateway
 from backend.engines.morphos_engine_b import evaluate_morphos_plan, MorphosInput
 from backend.engines.counterfactual_solver import compute_counterfactual_adjustments
@@ -29,6 +29,16 @@ class TestChatAndIntegrityEnhancements(unittest.TestCase):
 
     def tearDown(self):
         reset_rate_limit_store()
+
+    def test_internal_action_markers_are_removed_without_losing_markdown_or_latex(self):
+        reply = "Kết quả **an toàn** [ui_actions] navigate_workspace() và navigate_workspace $x^2$."
+
+        cleaned = sanitize_copilot_reply(reply)
+
+        self.assertNotIn("[ui_actions]", cleaned)
+        self.assertNotIn("navigate_workspace", cleaned)
+        self.assertIn("**an toàn**", cleaned)
+        self.assertIn("$x^2$", cleaned)
 
     def test_a_chat_15_consecutive_turns_without_error(self):
         """(a) Chat 15 lượt liên tiếp không lỗi."""

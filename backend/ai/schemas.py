@@ -4,7 +4,9 @@ backend/ai/schemas.py — Pydantic v2 Models cho toàn bộ giao diện API củ
 
 from enum import Enum
 from typing import Dict, List, Optional, Any, Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MAX_SAFE_INTEGER = 9007199254740991
 
 
 # ============================================================================
@@ -247,7 +249,25 @@ class RawPaymentItem(BaseModel):
     label: str = ""
 
 
+class RawPriceTier(BaseModel):
+    min_qty: int = Field(default=1, ge=1)
+    max_qty: Optional[int] = Field(default=None, ge=1)
+    unit_price: int = Field(default=0, ge=0)
+    currency: str = "VND"
+
+
+class RawLineItem(BaseModel):
+    sku: str = ""
+    product_name: str = ""
+    quantity: int = Field(default=0, ge=0)
+    unit: str = ""
+    unit_price: int = Field(default=0, ge=0)
+    amount: int = Field(default=0, ge=0)
+    currency: str = "VND"
+
+
 class RawImageQuoteExtraction(BaseModel):
+    supplier_name: Optional[str] = None
     sku: Optional[str] = None
     product_name: Optional[str] = None
     quantity: Optional[int] = None
@@ -265,15 +285,37 @@ class RawImageQuoteExtraction(BaseModel):
     has_penalty_clause: bool = False
     has_warranty_clause: bool = False
     ai_risk_notes: List[str] = []
+    currency: Optional[str] = "VND"
+    exchange_rate_to_vnd: Optional[int] = None
+    incoterms: Optional[str] = None
+    price_tiers: List[RawPriceTier] = Field(default_factory=list)
+    line_items: List[RawLineItem] = Field(default_factory=list)
+
+
+class QuoteAuditSummary(BaseModel):
+    merchandise_total_vnd: int = 0
+    surcharge_total_vnd: int = 0
+    total_landed_cost_vnd: int = 0
+    effective_unit_landed_cost_vnd: int = 0
+    hidden_surcharge_pct: float = 0.0
+    spot_vs_installment_spread_vnd: Optional[int] = None
+    spot_vs_installment_spread_pct: Optional[float] = None
+    day0_upfront_pct: Optional[float] = None
+    risk_score: int = 0
+    audit_verdict: str = "CẦN ĐỐI CHIẾU"
+    detected_supplier_name: Optional[str] = None
+    action_items: List[str] = Field(default_factory=list)
 
 
 class QuoteExtractionResponse(BaseModel):
     document_name: str
+    extraction_mode: Literal["rule_based", "hybrid_ai", "multimodal_ai"] = "rule_based"
     security_warnings: List[str] = []
     fields: Dict[str, ExtractedField]
     missing_required_fields: List[str]
     cross_check: Optional[QuoteCrossCheckResult] = None
     clause_risks: List[ClauseRisk] = Field(default_factory=list)
+    audit_summary: Optional[QuoteAuditSummary] = None
     disclaimer: str = (
         "Mọi trường trích xuất từ AI chỉ là ĐỀ XUẤT (confirmed=False). "
         "Người dùng bắt buộc phải xác nhận từng trường trước khi đưa vào tính toán MORPHOS."
@@ -358,6 +400,23 @@ class MorphosBenchmarkCase(BaseModel):
     actual_ending_cash_vnd: Optional[int] = None
     actual_deficit_count: Optional[int] = None
     passed: Optional[bool] = None
+    engine_group: Optional[str] = "morphos"
+    metric_label: Optional[str] = None
+    expected_summary_text: Optional[str] = None
+    actual_summary_text: Optional[str] = None
+    input_summary: Optional[List[str]] = None
+    diagnostics: Optional[List[str]] = None
+    simulation_payload: Optional[Dict[str, Any]] = None
+    elapsed_ms: Optional[float] = None
+
+
+class MultiEngineBenchmarkSuiteResponse(BaseModel):
+    total_cases: int
+    passed_count: int
+    failed_count: int
+    pending_count: int
+    elapsed_ms: float = 0.0
+    cases: List[MorphosBenchmarkCase] = Field(default_factory=list)
 
 
 class PriceTier(BaseModel):
@@ -386,7 +445,7 @@ class MorphosEvaluationRequest(BaseModel):
     price_tiers: List[PriceTier] = Field(default_factory=list, max_length=50)
     quote_valid_until_day: Optional[int] = Field(None, ge=0)
     acceptance_day: int = Field(default=0, ge=0)
-    initial_cash_vnd: Optional[int] = Field(None, ge=0)
+    initial_cash_vnd: Optional[int] = Field(None, ge=0, le=MAX_SAFE_INTEGER)
     min_reserve_vnd: int = Field(default=0, ge=0)
     payment_schedule: List[PaymentScheduleItem] = Field(default_factory=list, max_length=100)
     expected_inflows: List[ExpectedInflowItem] = Field(default_factory=list, max_length=100)
@@ -636,6 +695,8 @@ class OrderOptionItem(BaseModel):
     is_recommended: bool = False
     rank: int = 1
     rank_score_explanation: str = ""
+    scenario_quantity: Optional[int] = None
+    scenario_payment_schedule: List[PaymentScheduleItem] = Field(default_factory=list)
 
 
 class OrderOptionsResponse(BaseModel):
@@ -657,12 +718,39 @@ class ConfigureApiKeyRequest(BaseModel):
 
 class ChatMessage(BaseModel):
     role: str  # "user" | "assistant" | "model"
-    content: str = Field(..., max_length=4_000)
+    content: str = Field(..., min_length=1, max_length=4_000)
+
+    @field_validator("content")
+    @classmethod
+    def _reject_blank_content(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("Nội dung tin nhắn không được để trống.")
+        return value
 
 
 class ChatRequest(BaseModel):
     messages: List[ChatMessage] = Field(..., min_length=1, max_length=20)
     context: Optional[Dict[str, Any]] = None
+    conversation_id: Optional[str] = Field(default=None, max_length=80)
+    model_tier: Optional[str] = None
+
+
+class UiNavigationAction(BaseModel):
+    action_id: str
+    type: Literal[
+        "NAVIGATE_STEP",
+        "OPEN_FINANCE_DRAWER",
+        "PREFILL_MORPHOS",
+        "PREFILL_NICHE",
+        "PREFILL_QUOTE_BUILDER",
+        "RUN_SURVIVAL_RADAR",
+    ]
+    step: Optional[str] = None
+    subtab: Optional[str] = None
+    label: str
+    description: str = ""
+    auto_navigate: bool = False
+    payload: Dict[str, Any] = Field(default_factory=dict)
 
 
 class AgentToolCall(BaseModel):
@@ -676,6 +764,7 @@ class AgentToolResult(BaseModel):
     data: Dict[str, Any] = Field(default_factory=dict)
     summary_for_user: str
     ui_card_type: Optional[str] = None
+    ui_actions: List[UiNavigationAction] = Field(default_factory=list)
 
 
 class ChatResponse(BaseModel):
@@ -686,6 +775,10 @@ class ChatResponse(BaseModel):
     warnings: List[str] = []
     chart_spec: Optional["ChartSpec"] = None
     tool_result: Optional["AgentToolResult"] = None
+    tool_results: List[AgentToolResult] = Field(default_factory=list)
+    ui_actions: List[UiNavigationAction] = Field(default_factory=list)
+    credits_charged: Optional[int] = None
+    credits_remaining: Optional[int] = None
 
 
 class AdvisorChatHistoryTurn(BaseModel):
@@ -699,6 +792,17 @@ class AdvisorChatHistoryResponse(BaseModel):
     turns: List[AdvisorChatHistoryTurn] = Field(default_factory=list)
 
 
+class AdvisorChatConversation(BaseModel):
+    conversation_id: str
+    title: str
+    created_at: str
+    updated_at: str
+
+
+class AdvisorChatConversationsResponse(BaseModel):
+    conversations: List[AdvisorChatConversation] = Field(default_factory=list)
+
+
 # ============================================================================
 # 10. BỐI CẢNH DOANH NGHIỆP, SO SÁNH NHÀ CUNG CẤP & HIỆU QUẢ KINH DOANH
 # ============================================================================
@@ -708,6 +812,7 @@ class ExpectedInflowItem(BaseModel):
     amount_vnd: int = Field(..., ge=0)
     description: str = Field(default="")
     is_realized: bool = Field(default=True)
+    recurs_monthly: bool = False
 
 
 class FixedCostItem(BaseModel):
@@ -715,16 +820,21 @@ class FixedCostItem(BaseModel):
     amount_vnd: int = Field(..., gt=0)
     label: str = Field(..., min_length=1, max_length=160)
     recurs_monthly: bool = False
+    can_cut: bool = True
+    cost_category: str = "operations"
 
 
 class PurchaseOutflowItem(BaseModel):
     day: int = Field(..., ge=1, le=730)
     amount_vnd: int = Field(..., gt=0)
     label: str = Field(..., min_length=1, max_length=160)
+    recurs_monthly: bool = False
+    quote_id: Optional[str] = None
+    cost_category: str = "inventory"
 
 
 class BusinessContextInput(BaseModel):
-    initial_cash_vnd: int = Field(..., ge=0)
+    initial_cash_vnd: int = Field(..., ge=0, le=MAX_SAFE_INTEGER)
     min_reserve_vnd: int = Field(..., ge=0)
     expected_inflows: List[ExpectedInflowItem] = Field(default_factory=list, max_length=100)
     fixed_costs: List[FixedCostItem] = Field(default_factory=list, max_length=200)
@@ -795,7 +905,11 @@ class SourcingOptimizationInput(BaseModel):
     daily_holding_cost_per_unit_vnd: int = Field(default=50, ge=0)
     cod_return_rate: float = Field(default=0.0, ge=0.0, le=0.50)
     return_shipping_cost_vnd: int = Field(default=0, ge=0)
-    initial_cash_vnd: Optional[int] = Field(default=None, ge=0)
+    damage_rate_on_return_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    ad_spend_per_order_vnd: int = Field(default=0, ge=0)
+    tax_rate_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    fixed_fee_per_order_vnd: int = Field(default=0, ge=0)
+    initial_cash_vnd: Optional[int] = Field(default=None, ge=0, le=MAX_SAFE_INTEGER)
     min_reserve_vnd: Optional[int] = Field(default=None, ge=0)
 
 
@@ -864,6 +978,23 @@ class DecisionRecordCreate(BaseModel):
     morphos_status: Optional[str] = None
     notes: Optional[str] = None
 
+    @field_validator("planned_payment_schedule", "planned_inflows")
+    @classmethod
+    def reject_negative_schedule_days(cls, items: List[Any]) -> List[Any]:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            for key in ("day", "day_offset"):
+                value = item.get(key)
+                if value is not None:
+                    try:
+                        is_negative = float(value) < 0
+                    except (TypeError, ValueError):
+                        continue
+                    if is_negative:
+                        raise ValueError("Mốc ngày trong lịch kế hoạch phải từ 0 trở lên.")
+        return items
+
 
 class DecisionRecordResponse(BaseModel):
     decision_id: str
@@ -880,10 +1011,10 @@ class DecisionRecordResponse(BaseModel):
 
 class ActualEventCreate(BaseModel):
     event_type: Literal["payment", "delivery", "inflow", "other"]
-    planned_day: Optional[int] = None
-    actual_day: Optional[int] = None
-    planned_amount_vnd: Optional[int] = None
-    actual_amount_vnd: Optional[int] = None
+    planned_day: Optional[int] = Field(default=None, ge=0)
+    actual_day: Optional[int] = Field(default=None, ge=0)
+    planned_amount_vnd: Optional[int] = Field(default=None, ge=0)
+    actual_amount_vnd: Optional[int] = Field(default=None, ge=0)
     description: Optional[str] = ""
 
 
@@ -908,6 +1039,20 @@ class VarianceSummaryResponse(BaseModel):
     total_actual_amount_vnd: int = 0
     total_variance_amount_vnd: int = 0
     total_events_count: int = 0
+    total_planned_inflow_vnd: int = 0
+    total_actual_inflow_vnd: int = 0
+    inflow_variance_vnd: int = 0
+    total_planned_outflow_vnd: int = 0
+    total_actual_outflow_vnd: int = 0
+    outflow_variance_vnd: int = 0
+    net_planned_cashflow_vnd: int = 0
+    net_actual_cashflow_vnd: int = 0
+    net_cashflow_variance_vnd: int = 0
+    baseline_planned_inflow_vnd: int = 0
+    baseline_planned_outflow_vnd: int = 0
+    avg_delivery_delay_days: Optional[float] = None
+    avg_inflow_delay_days: Optional[float] = None
+    avg_payment_delay_days: Optional[float] = None
     ai_summary_note: str = (
         "Tóm tắt: Xem sai lệch bên dưới. Đây là theo dõi và mô phỏng dòng tiền "
         "theo dữ liệu cập nhật — không phải dự báo AI."
@@ -935,6 +1080,11 @@ class SettlementParseResponse(BaseModel):
     total_expected_vnd: int = 0
     earliest_day: int = 0
     latest_day: int = 0
+    aggregated_count: int = 0
+    projected_inflows: List[SettlementInflow] = Field(default_factory=list)
+    estimated_daily_net_vnd: int = 0
+    avg_order_value_vnd: int = 0
+    parsed_orders_count: int = 0
 
 
 class SettlementImportRequest(BaseModel):
@@ -942,10 +1092,10 @@ class SettlementImportRequest(BaseModel):
 
 
 class CurrencyConvertRequest(BaseModel):
-    amount_foreign: int = Field(..., ge=0)
+    amount_foreign: float = Field(..., gt=0)
     currency: str = "CNY"
-    rate_vnd_per_unit: int = Field(..., gt=0)
-    transfer_fee_vnd: int = 0
+    rate_vnd_per_unit: float = Field(..., gt=0)
+    transfer_fee_vnd: int = Field(default=0, ge=0)
 
 
 class CurrencyConvertResponse(BaseModel):
@@ -962,12 +1112,35 @@ class MonthlyRunwaySnapshot(BaseModel):
 
 
 class RunwayComputeRequest(BaseModel):
-    initial_cash_vnd: int = Field(..., ge=0)
+    initial_cash_vnd: int = Field(..., ge=0, le=MAX_SAFE_INTEGER)
     min_reserve_vnd: int = Field(default=0, ge=0)
     fixed_costs: List[Dict[str, Any]] = Field(default_factory=list, max_length=200)
     purchase_outflows: List[Dict[str, Any]] = Field(default_factory=list, max_length=200)
     settlement_inflows: List[Dict[str, Any]] = Field(default_factory=list, max_length=100)
     simulation_days: int = 365
+    platform_settlement_delay_days: Optional[int] = Field(default=None, ge=0, le=365)
+    tax_regime: Literal["hkd", "enterprise"] = "hkd"
+    prepaid_ads_wallet_vnd: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_cashflow_entries(self) -> "RunwayComputeRequest":
+        for group_name, entries, min_day, min_amt in (
+            ("fixed_costs", self.fixed_costs, 1, 1),
+            ("purchase_outflows", self.purchase_outflows, 1, 1),
+            ("settlement_inflows", self.settlement_inflows, 0, 0),
+        ):
+            for idx, item in enumerate(entries):
+                raw_day = item.get("day", min_day)
+                raw_amt = item.get("amount_vnd", 0)
+                if isinstance(raw_day, bool) or not isinstance(raw_day, int) or not (min_day <= raw_day <= 730):
+                    raise ValueError(
+                        f"{group_name}[{idx}].day phải là số nguyên từ {min_day} đến 730."
+                    )
+                if isinstance(raw_amt, bool) or not isinstance(raw_amt, int) or raw_amt < min_amt:
+                    raise ValueError(
+                        f"{group_name}[{idx}].amount_vnd phải là số nguyên >= {min_amt}."
+                    )
+        return self
 
 
 class RunwayResult(BaseModel):
@@ -994,23 +1167,30 @@ class ShockResult(BaseModel):
     shocked_runway_days: int
     days_shifted: int
     severity_label: str
+    shocked_min_balance_vnd: Optional[int] = None
+    delta_min_balance_vnd: Optional[int] = None
+    monthly_snapshots: List[MonthlyRunwaySnapshot] = Field(default_factory=list)
 
 
 class ShockMatrixResponse(BaseModel):
     base_runway_days: int
     shocks: List[ShockResult] = Field(default_factory=list)
+    compound_shocks: List[ShockResult] = Field(default_factory=list)
 
 
 # Bước 3: Đòn bẩy sinh tồn AI (AI Survival Levers)
 class SurvivalLever(BaseModel):
     lever_id: str
     action_title: str
-    category: str  # "PAYMENT_TERMS" | "INVENTORY_SPLIT" | "COST_CUTTING" | "PRICE_PROMOTION"
+    category: str  # "PAYMENT_TERMS" | "INVENTORY_SPLIT" | "COST_CUTTING" | "PRICE_PROMOTION" | "MULTI_LEVER_COMBO"
     delta_days_survived: int
     difficulty: str  # "EASY" | "MEDIUM" | "HARD"
     cash_freed_vnd: int
     action_steps: List[str] = Field(default_factory=list)
     trade_off: str = ""
+    is_combo: bool = False
+    combined_lever_ids: List[str] = Field(default_factory=list)
+    monthly_snapshots: List[MonthlyRunwaySnapshot] = Field(default_factory=list)
 
 
 class SurvivalLeversResponse(BaseModel):
@@ -1018,6 +1198,49 @@ class SurvivalLeversResponse(BaseModel):
     levers: List[SurvivalLever] = Field(default_factory=list)
     ai_strategic_brief: str = ""
     disclaimer: str = "Đòn bẩy do mô hình toán MORPHOS đo lường ngày sống sót. AI hỗ trợ diễn đạt hành động."
+
+
+class SurvivalAiBriefResponse(BaseModel):
+    mode: Literal["gemini_live", "deterministic"]
+    risk_level: Literal["CRITICAL", "WARNING", "HEALTHY"]
+    headline: str
+    executive_summary: str
+    priority_actions: List[str] = Field(default_factory=list)
+    shock_defense_note: str = ""
+    recommended_lever_id: Optional[str] = None
+
+
+class QuoteDeepAuditRequest(BaseModel):
+    workspace_id: Optional[str] = None
+    raw_text: str = Field(default="", max_length=20_000)
+    sku: str = ""
+    product_name: str = ""
+    quantity: int = Field(default=1, ge=1)
+    moq: int = Field(default=1, ge=1)
+    base_unit_price_vnd: int = Field(default=0, ge=0)
+    shipping_fee_vnd: int = Field(default=0, ge=0)
+    tax_vnd: int = Field(default=0, ge=0)
+    other_cost_vnd: int = Field(default=0, ge=0)
+    spot_total_price_vnd: Optional[int] = Field(default=None, ge=0)
+    quote_valid_until_day: Optional[int] = Field(default=None, ge=0)
+    payment_schedule: List[PaymentScheduleItem] = Field(default_factory=list)
+    supplier_name: Optional[str] = None
+
+
+class QuoteNegotiationScript(BaseModel):
+    script_id: str
+    title: str
+    goal: str
+    message_text: str
+
+
+class QuoteDeepAuditResponse(BaseModel):
+    mode: Literal["gemini_live", "deterministic"]
+    verdict: str
+    risk_score: int
+    executive_summary: str
+    hidden_cost_findings: List[str] = Field(default_factory=list)
+    negotiation_scripts: List[QuoteNegotiationScript] = Field(default_factory=list)
 
 
 # Bước 4: Vòng quay tiền & Lịch nhắc nợ (CCC & Reminders)
@@ -1062,6 +1285,15 @@ class SkuMarginInput(BaseModel):
     return_cost_per_return_vnd: int = Field(default=15000, ge=0)
     packaging_vnd: int = Field(default=3000, ge=0)
     ad_spend_per_order_vnd: int = Field(default=0, ge=0)
+    tax_rate_pct: float = Field(default=0.0, ge=0.0, le=100.0)  # Thuế khoán hộ KD (1.5%) hoặc GTGT/TNDN
+    monthly_fixed_overhead_vnd: Optional[int] = Field(default=None, ge=0)  # Định phí tháng thực tế để tính điểm hòa vốn
+    damage_rate_on_return_pct: Optional[float] = Field(default=None, ge=0.0, le=100.0)
+    fixed_fee_per_order_vnd: int = Field(default=0, ge=0)
+    tax_regime: Literal["hkd", "enterprise"] = "hkd"
+    affiliate_fee_pct: float = Field(default=0.0, ge=0.0, le=50.0)
+    shop_voucher_per_order_vnd: int = Field(default=0, ge=0)
+    has_input_vat_invoice: bool = Field(default=True)
+    vat_rate_pct: float = Field(default=8.0, ge=0.0, le=20.0)
 
 
 class SkuMarginResult(BaseModel):
@@ -1071,14 +1303,27 @@ class SkuMarginResult(BaseModel):
     net_revenue_vnd: int
     total_variable_costs_vnd: int
     expected_return_cost_per_order_vnd: int
+    tax_per_order_vnd: int = 0
+    affiliate_fee_vnd: int = 0
+    shop_voucher_vnd: int = 0
+    vat_payable_vnd: int = 0
+    cit_tax_vnd: int = 0
     gross_margin_vnd: int
     gross_margin_pct: float
     net_contribution_margin_vnd: int
     net_contribution_margin_pct: float
     break_even_units: int
+    break_even_revenue_vnd: int = 0
+    fixed_overhead_used_vnd: int = 10_000_000
+    roas_breakeven: Optional[float] = None
     is_profitable: bool
     status_label: str  # "EXCELLENT" | "HEALTHY" | "RISKY" | "LOSS_MAKING"
     improvement_levers: List[str] = Field(default_factory=list)
+    cash_break_even_units: Optional[int] = None
+    return_loss_per_order_vnd: Optional[int] = None
+    fixed_fee_per_order_vnd: int = 0
+    tax_regime: str = "hkd"
+    tax_regime_note: str = ""
 
 
 class TrueMarginResponse(BaseModel):
@@ -1104,13 +1349,15 @@ class CfoInsightItem(BaseModel):
 class CfoInsightsRequest(BaseModel):
     quote_id: Optional[str] = None
     sku: Optional[str] = None
-    initial_cash_vnd: Optional[int] = None
+    initial_cash_vnd: Optional[int] = Field(default=None, ge=0, le=MAX_SAFE_INTEGER)
     min_reserve_vnd: Optional[int] = None
     morphos_status: Optional[str] = None
     negative_milestones: List[Dict[str, Any]] = Field(default_factory=list)
     ending_cash_balance_vnd: Optional[int] = None
     implicit_capital_cost_vnd: Optional[int] = None
     trade_credit_implied_annual_rate_pct: Optional[float] = None
+    platform_settlement_delay_days: Optional[int] = None
+    upcoming_outflows_30d_vnd: Optional[int] = None
 
 
 class CfoInsightsResponse(BaseModel):

@@ -27,7 +27,27 @@ from backend.engines.negotiation_advisor import compute_split_shipment
 from backend.ai.schemas import (
     OrderOptionItem,
     OrderOptionsResponse,
+    PaymentScheduleItem,
 )
+
+
+def _to_payment_items(schedule: List[Any]) -> List[PaymentScheduleItem]:
+    items: List[PaymentScheduleItem] = []
+    for i, item in enumerate(schedule):
+        if isinstance(item, (list, tuple)):
+            d = int(item[0])
+            amt = int(item[1])
+            lbl = str(item[2]) if len(item) > 2 else f"Đợt {i + 1}"
+        elif hasattr(item, "day") and hasattr(item, "amount_vnd"):
+            d = int(item.day)
+            amt = int(item.amount_vnd)
+            lbl = str(getattr(item, "label", "") or f"Đợt {i + 1}")
+        else:
+            d = int(item.get("day", 0))
+            amt = int(item.get("amount_vnd", 0))
+            lbl = str(item.get("label", "") or f"Đợt {i + 1}")
+        items.append(PaymentScheduleItem(day=d, amount_vnd=amt, label=lbl))
+    return items
 
 
 def _format_schedule_desc(schedule: List[Any]) -> str:
@@ -150,6 +170,8 @@ def generate_and_rank_order_options(
         pros=pros_1,
         cons=cons_1,
         is_recommended=False,
+        scenario_quantity=qty,
+        scenario_payment_schedule=_to_payment_items(sim_base.payment_schedule),
     )
     options.append(opt_original)
 
@@ -240,6 +262,8 @@ def generate_and_rank_order_options(
         pros="Khắc phục điểm nghẽn âm quỹ giữa chu kỳ, dòng tiền được bổ sung từ nguồn thu bán lẻ.",
         cons=f"Cần thương lượng lùi lịch thanh toán từ Ngày {old_batch2_day} sang Ngày {proposed_delay_day} với nhà cung cấp.",
         is_recommended=False,
+        scenario_quantity=qty,
+        scenario_payment_schedule=_to_payment_items(plan_delay.payment_schedule),
     )
     options.append(opt_delay)
 
@@ -310,6 +334,8 @@ def generate_and_rank_order_options(
         pros="Chủ động 100% trong giới hạn vốn hiện có, tránh mọi rủi ro thanh khoản.",
         cons=f"Số lượng giảm còn {reduced_qty:,} {unit} có thể không tối ưu hóa biên lợi nhuận trên mỗi sản phẩm.",
         is_recommended=False,
+        scenario_quantity=reduced_qty,
+        scenario_payment_schedule=_to_payment_items(plan_reduce.payment_schedule),
     )
     options.append(opt_reduce)
 
@@ -347,6 +373,8 @@ def generate_and_rank_order_options(
         pros="Giữ trọn vẹn giá sỉ theo tổng số lượng lớn, vừa dàn trải gánh nặng dòng tiền thành 2 đợt.",
         cons=f"Phát sinh công tác điều phối 2 đợt giao hàng (Ngày 0 và Ngày {split_cand_day}).",
         is_recommended=False,
+        scenario_quantity=qty,
+        scenario_payment_schedule=_to_payment_items(plan_split.payment_schedule),
     )
     options.append(opt_split)
 

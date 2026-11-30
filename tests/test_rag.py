@@ -42,6 +42,27 @@ class TestRAGPhase3(unittest.TestCase):
         self.assertEqual(data["data_status"], "DATA_INCOMPLETE")
         self.assertEqual(len(data["citations"]), 0)
 
+    def test_irrelevant_retrieved_file_is_not_cited_even_with_bm25_rank(self):
+        stale_chunk = {
+            "chunk_id": "stale-market-file",
+            "document_id": "stale-market-file",
+            "filename": "old_market_export.pdf",
+            "topic": "supplier pricing",
+            "content": "Supplier pricing and carton packaging benchmarks.",
+            "bm25_rank": 1,
+            "provenance": "user_upload",
+            "rrf_score": 0.9,
+        }
+        with patch("backend.main.hybrid_search", return_value=[stale_chunk]):
+            response = self.client.post(
+                "/api/rag/query",
+                json={"query": "quasar", "workspace_id": "default", "top_k": 5},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["chunks"], [])
+        self.assertEqual(response.json()["citations"], [])
+
     def test_workspace_isolation(self):
         """Tài liệu ở Workspace A không thể bị truy xuất từ Workspace B."""
         ws_a = "workspace_alpha_test"

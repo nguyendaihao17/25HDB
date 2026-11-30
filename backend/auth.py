@@ -1,15 +1,19 @@
 """Supabase access-token verification and workspace-role dependencies."""
 
+import logging
 import os
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import jwt
 from fastapi import Depends, Header, HTTPException
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError, PyJWTError
+
+logger = logging.getLogger("vietbiz.auth")
 
 WORKSPACE_ROLES = frozenset({"owner", "admin", "editor", "viewer"})
 WRITE_ROLES = frozenset({"owner", "admin", "editor"})
@@ -47,6 +51,18 @@ def auth_required() -> bool:
     return True
 
 
+def _is_http_url(value: str) -> bool:
+    parsed = urlsplit(value.strip())
+    return parsed.scheme.lower() in {"http", "https"} and bool(parsed.netloc)
+
+
+def _resolve_jwks_url(supabase_url: str) -> str:
+    configured_secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+    if _is_http_url(configured_secret) and configured_secret.startswith(f"{supabase_url}/"):
+        return configured_secret
+    return f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+
+
 def validate_auth_startup_config() -> None:
     """Fail fast at startup if prod/staging is missing required auth/admin secrets."""
     app_env = os.getenv("APP_ENV", "").strip().lower()
@@ -59,12 +75,18 @@ def validate_auth_startup_config() -> None:
             raise RuntimeError(
                 f"APP_ENV={app_env} requires ADMIN_TOKEN with at least 32 characters."
             )
+    configured_secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
+    if _is_http_url(configured_secret):
+        logger.warning(
+            "SUPABASE_JWT_SECRET is set to a URL (%s); ignoring it for HS256 and using JWKS.",
+            configured_secret,
+        )
 
 
 @lru_cache(maxsize=4)
-def _jwks_client(url: str) -> PyJWKClient:
+def _jwks_client(jwks_url: str) -> PyJWKClient:
     return PyJWKClient(
-        f"{url.rstrip('/')}/auth/v1/.well-known/jwks.json",
+        jwks_url,
         cache_keys=True,
         timeout=5,
     )
@@ -80,11 +102,16 @@ def _decode_access_token(token: str) -> dict[str, Any]:
         algorithm = jwt.get_unverified_header(token).get("alg")
         if algorithm == "HS256":
             secret = os.getenv("SUPABASE_JWT_SECRET", "").strip()
-            if not secret:
+            if not secret or _is_http_url(secret):
+                if _is_http_url(secret):
+                    logger.warning(
+                        "Rejecting HS256 token because SUPABASE_JWT_SECRET is configured as a URL instead of an HS256 secret."
+                    )
                 raise HTTPException(401, "Invalid access token.")
             key: Any = secret
         elif algorithm in {"ES256", "RS256"}:
-            key = _jwks_client(supabase_url).get_signing_key_from_jwt(token).key
+            jwks_url = _resolve_jwks_url(supabase_url)
+            key = _jwks_client(jwks_url).get_signing_key_from_jwt(token).key
         else:
             raise HTTPException(401, "Invalid access token.")
 
@@ -122,7 +149,11 @@ def get_workspace_principal(
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Cần đăng nhập để truy cập không gian làm việc.")
 
-    claims = _decode_access_token(authorization[7:].strip())
+    token = authorization[7:].strip()
+    if not token:
+        raise HTTPException(401, "Cần đăng nhập để truy cập không gian làm việc.")
+
+    claims = _decode_access_token(token)
     memberships = claims.get("workspace_memberships")
     if not isinstance(memberships, list):
         raise HTTPException(403, "Tài khoản chưa được gán vào workspace nào.")

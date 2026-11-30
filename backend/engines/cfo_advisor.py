@@ -95,6 +95,38 @@ def analyze_cfo_insights(req: CfoInsightsRequest) -> CfoInsightsResponse:
                 action_prompt="Tại sao mức dự phòng dưới 15% lại nguy hiểm trong kinh doanh TMĐT?",
             ))
 
+    # 4. Phân tích áp lực nghĩa vụ thanh toán 30 ngày tới so với tiền mặt khả dụng
+    upcoming_due = req.upcoming_outflows_30d_vnd or 0
+    available_cash = max(0, init_cash - reserve)
+    if upcoming_due > 0 and init_cash > 0 and upcoming_due > available_cash:
+        gap_30d = upcoming_due - available_cash
+        score -= 15
+        insights.append(CfoInsightItem(
+            insight_id="CFO_UPCOMING_30D_PRESSURE",
+            severity="CRITICAL",
+            title="Nghĩa vụ chi 30 ngày tới vượt tiền mặt khả dụng",
+            summary=f"Tổng chi 30 ngày tới ({format_vnd(upcoming_due)}) vượt quỹ khả dụng sau dự phòng {format_vnd(gap_30d)}.",
+            detail=(
+                "Doanh nghiệp đang phụ thuộc vào các đợt tiền đối soát về đúng hạn trong 30 ngày tới để đủ tiền trả nhà cung cấp và định phí."
+            ),
+            action_label="Mô phỏng đòn bẩy sinh tồn",
+            action_prompt="Hãy chạy công cụ đánh giá đòn bẩy sinh tồn để xử lý áp lực chi trả 30 ngày tới.",
+        ))
+
+    # 5. Phân tích chu kỳ đối soát sàn kéo dài (giam vốn lưu động)
+    delay_days = req.platform_settlement_delay_days or 0
+    if delay_days > 10:
+        score -= 10
+        insights.append(CfoInsightItem(
+            insight_id="CFO_SETTLEMENT_DELAY_RISK",
+            severity="WARNING",
+            title=f"Chu kỳ đối soát sàn kéo dài ({delay_days} ngày)",
+            summary="Thời gian tiền bị giam trên sàn quá 10 ngày làm tăng nguy cơ đứt thanh khoản ngắn hạn.",
+            detail="Cần kiểm tra kịch bản cú sốc đối soát trễ thêm hoặc đàm phán giãn kỳ hạn thanh toán NCC tương ứng.",
+            action_label="Kiểm tra cú sốc trễ đối soát",
+            action_prompt=f"Hãy chạy cú sốc đối soát sàn trễ {delay_days} ngày để xem runway co hẹp bao nhiêu.",
+        ))
+
     score = max(10, min(100, score))
 
     if score >= 80:

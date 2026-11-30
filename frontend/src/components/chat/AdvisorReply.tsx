@@ -1,10 +1,166 @@
 import { useId } from 'react';
 import { BookOpen, Check, ChevronDown, Copy } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useReducedMotion } from 'framer-motion';
-import type { ChatResponse } from '../../types';
+import type { ChartSpec, ChatResponse } from '../../types';
 import { AnalysisText } from '../common/AnalysisText';
 import { chartAxis, chartGrid, ChartTooltip } from '../common/ChartTooltip';
+
+const SERIES_PALETTE = [
+  'rgb(var(--primary))',
+  '#10b981',
+  '#f59e0b',
+  '#ef4444',
+  '#8b5cf6',
+];
+
+function renderChartByType(chart: ChartSpec, reduceMotion: boolean) {
+  const commonMargin = { top: 6, right: 8, bottom: 2, left: 0 };
+  const tooltipElement = (
+    <Tooltip
+      content={({ active, label, payload }) => (
+        <ChartTooltip
+          active={active}
+          title={label}
+          rows={(payload ?? []).map(entry => ({
+            label: String(entry.name ?? entry.dataKey),
+            color: entry.color ?? 'rgb(var(--primary))',
+            value: typeof entry.value === 'number' ? entry.value.toLocaleString('vi-VN') : entry.value,
+          }))}
+        />
+      )}
+    />
+  );
+
+  if (chart.chart_type === 'line') {
+    return (
+      <LineChart data={chart.data} margin={commonMargin}>
+        <CartesianGrid {...chartGrid} />
+        <XAxis dataKey={chart.x_key} {...chartAxis} />
+        <YAxis {...chartAxis} />
+        {tooltipElement}
+        {chart.y_keys.map((series, idx) => {
+          const color = series.color || SERIES_PALETTE[idx % SERIES_PALETTE.length];
+          return (
+            <Line
+              key={series.key}
+              type="monotone"
+              dataKey={series.key}
+              name={series.name}
+              stroke={color}
+              strokeWidth={2.25}
+              dot={{ r: 3, fill: color }}
+              activeDot={{ r: 5 }}
+              isAnimationActive={!reduceMotion}
+              animationDuration={350}
+            />
+          );
+        })}
+      </LineChart>
+    );
+  }
+
+  if (chart.chart_type === 'area') {
+    return (
+      <AreaChart data={chart.data} margin={commonMargin}>
+        <CartesianGrid {...chartGrid} />
+        <XAxis dataKey={chart.x_key} {...chartAxis} />
+        <YAxis {...chartAxis} />
+        {tooltipElement}
+        {chart.y_keys.map((series, idx) => {
+          const color = series.color || SERIES_PALETTE[idx % SERIES_PALETTE.length];
+          return (
+            <Area
+              key={series.key}
+              type="monotone"
+              dataKey={series.key}
+              name={series.name}
+              stroke={color}
+              fill={color}
+              fillOpacity={0.18}
+              strokeWidth={2}
+              isAnimationActive={!reduceMotion}
+              animationDuration={350}
+            />
+          );
+        })}
+      </AreaChart>
+    );
+  }
+
+  if (chart.chart_type === 'composed') {
+    return (
+      <ComposedChart data={chart.data} margin={commonMargin}>
+        <CartesianGrid {...chartGrid} />
+        <XAxis dataKey={chart.x_key} {...chartAxis} />
+        <YAxis {...chartAxis} />
+        {tooltipElement}
+        {chart.y_keys.map((series, idx) => {
+          const color = series.color || SERIES_PALETTE[idx % SERIES_PALETTE.length];
+          if (idx === 0) {
+            return (
+              <Bar
+                key={series.key}
+                dataKey={series.key}
+                name={series.name}
+                fill={color}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={!reduceMotion}
+                animationDuration={350}
+              />
+            );
+          }
+          return (
+            <Line
+              key={series.key}
+              type="monotone"
+              dataKey={series.key}
+              name={series.name}
+              stroke={color}
+              strokeWidth={2.25}
+              dot={{ r: 3, fill: color }}
+              isAnimationActive={!reduceMotion}
+              animationDuration={350}
+            />
+          );
+        })}
+      </ComposedChart>
+    );
+  }
+
+  return (
+    <BarChart data={chart.data} margin={commonMargin}>
+      <CartesianGrid {...chartGrid} />
+      <XAxis dataKey={chart.x_key} {...chartAxis} />
+      <YAxis {...chartAxis} />
+      {tooltipElement}
+      {chart.y_keys.map((series, idx) => (
+        <Bar
+          key={series.key}
+          dataKey={series.key}
+          name={series.name}
+          fill={series.color || SERIES_PALETTE[idx % SERIES_PALETTE.length]}
+          radius={[4, 4, 0, 0]}
+          isAnimationActive={!reduceMotion}
+          animationDuration={350}
+        />
+      ))}
+    </BarChart>
+  );
+}
 
 export function AdvisorReply({ reply, copied, onCopy }: { reply: ChatResponse; copied: boolean; onCopy: () => void }) {
   const reduceMotion = useReducedMotion();
@@ -20,13 +176,7 @@ export function AdvisorReply({ reply, copied, onCopy }: { reply: ChatResponse; c
           {chart.data && chart.data.length > 0 ? (
             <div className="mt-3 h-52 min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chart.data} margin={{ top: 6, right: 8, bottom: 2, left: 0 }}>
-                  <CartesianGrid {...chartGrid} />
-                  <XAxis dataKey={chart.x_key} {...chartAxis} />
-                  <YAxis {...chartAxis} />
-                  <Tooltip content={({ active, label, payload }) => <ChartTooltip active={active} title={label} rows={(payload ?? []).map(entry => ({ label: String(entry.name ?? entry.dataKey), color: entry.color ?? 'rgb(var(--primary))', value: typeof entry.value === 'number' ? entry.value.toLocaleString('vi-VN') : entry.value }))} />} />
-                  {chart.y_keys.map(series => <Bar key={series.key} dataKey={series.key} name={series.name} fill={series.color || 'rgb(var(--primary))'} radius={[4, 4, 0, 0]} isAnimationActive={!reduceMotion} animationDuration={350} />)}
-                </BarChart>
+                {renderChartByType(chart, Boolean(reduceMotion))}
               </ResponsiveContainer>
             </div>
           ) : (

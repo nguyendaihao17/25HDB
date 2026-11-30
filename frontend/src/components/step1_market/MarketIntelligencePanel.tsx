@@ -21,6 +21,14 @@ function isExternalHttpUrl(value: string) {
   }
 }
 
+function isAuthRequiredError(reason: unknown): boolean {
+  if (!reason || typeof reason !== 'object') return false;
+  const err = reason as { status?: unknown; code?: unknown; message?: unknown };
+  if (err.status === 401 || err.code === 'AUTH_REQUIRED' || err.code === 'UNAUTHORIZED') return true;
+  const msg = reason instanceof Error ? reason.message : typeof err.message === 'string' ? err.message : '';
+  return /đăng nhập|unauthorized|401|cần xác thực/i.test(msg);
+}
+
 export function MarketIntelligencePanel() {
   const [region, setRegion] = useState('');
   const [period, setPeriod] = useState('');
@@ -31,11 +39,13 @@ export function MarketIntelligencePanel() {
   const [data, setData] = useState<MarketIntelligenceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [authRequired, setAuthRequired] = useState(false);
   const requestId = useRef(0);
 
   const load = async (request = ++requestId.current) => {
     setLoading(true);
     setError('');
+    setAuthRequired(false);
     try {
       const response = await api.getMarketIntelligence(region || undefined, period || undefined, {
         search: search.trim() || undefined,
@@ -50,7 +60,12 @@ export function MarketIntelligencePanel() {
       if (request === requestId.current) setData(response);
     } catch (reason) {
       if (request === requestId.current) {
-        setError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu thị trường.');
+        if (isAuthRequiredError(reason)) {
+          setAuthRequired(true);
+          setError('');
+        } else {
+          setError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu thị trường.');
+        }
       }
     } finally {
       if (request === requestId.current) setLoading(false);
@@ -96,6 +111,7 @@ export function MarketIntelligencePanel() {
               <option value="">Mọi khu vực</option>
               <option value="Việt Nam">Việt Nam</option>
               <option value="TP.HCM">TP.HCM</option>
+              <option value="Hà Nội">Hà Nội</option>
               <option value="Toàn quốc">Toàn quốc</option>
             </select>
           </label>
@@ -120,27 +136,36 @@ export function MarketIntelligencePanel() {
 
       {loading && !data && <div role="status" aria-label="Đang tải dữ liệu thị trường" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div>}
       {loading && data && <p role="status" className="text-caption text-muted">Đang cập nhật dữ liệu theo bộ lọc…</p>}
+      {authRequired && !data && (
+        <Card className="border-dashed bg-surface-2/50">
+          <EmptyState
+            icon={<Database className="size-5" />}
+            title="Đăng nhập để xem kho bằng chứng thị trường"
+            description="Kho dữ liệu bằng chứng và biểu đồ độ phủ tài liệu theo workspace sẽ hiển thị sau khi bạn đăng nhập."
+          />
+        </Card>
+      )}
       {error && <p role="alert" className="rounded-control border border-danger/30 bg-danger/10 p-4 text-sm text-danger">{error}</p>}
 
       {data && (
         <>
           <div className={`grid gap-3 sm:grid-cols-2 xl:grid-cols-4 ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
-            <Card className="market-intelligence-metric">
+            <Card className="market-intelligence-metric" title="Tổng số đoạn văn bản / bảng biểu được trích xuất từ tài liệu bạn đã tải hoặc nạp mẫu.">
               <div className="flex items-center gap-2 text-caption text-muted"><Database className="size-4 text-primary" />Đoạn dữ liệu</div>
               <strong className="mt-2 block font-display text-2xl font-bold tabular-nums">{data.coverage.record_count}</strong>
               <p className="mt-1 text-caption text-muted">đoạn được lưu trong database</p>
             </Card>
-            <Card className="market-intelligence-metric">
+            <Card className="market-intelligence-metric" title="Số nhóm chủ đề thị trường (ngành hàng, chi phí, đối thủ...) có bằng chứng hỗ trợ.">
               <div className="flex items-center gap-2 text-caption text-muted"><BarChart3 className="size-4 text-primary" />Chủ đề thị trường</div>
               <strong className="mt-2 block font-display text-2xl font-bold tabular-nums">{data.coverage.topic_count}</strong>
               <p className="mt-1 text-caption text-muted">nhóm dữ kiện phân tích</p>
             </Card>
-            <Card className="market-intelligence-metric">
+            <Card className="market-intelligence-metric" title="Số tài liệu / báo cáo độc lập làm nguồn đối chiếu cho AI khi trả lời.">
               <div className="flex items-center gap-2 text-caption text-muted"><BookOpen className="size-4 text-primary" />Nguồn tham chiếu</div>
               <strong className="mt-2 block font-display text-2xl font-bold tabular-nums">{data.coverage.source_count}</strong>
               <p className="mt-1 text-caption text-muted">mã nguồn trong database</p>
             </Card>
-            <Card className="market-intelligence-metric">
+            <Card className="market-intelligence-metric" title="Tỷ lệ dữ liệu thực tế do bạn tự tải lên so với dữ liệu giả định hoặc dữ liệu mẫu.">
               <div className="flex items-center gap-2 text-caption text-muted"><ShieldCheck className="size-4 text-primary" />Nhãn “thực tế”</div>
               <strong className="mt-2 block font-display text-2xl font-bold tabular-nums">{data.coverage.actual_ratio_pct}%</strong>
               <p className="mt-1 text-caption text-muted">{data.coverage.actual_count} đoạn do người tải gắn nhãn</p>
@@ -339,7 +364,14 @@ export function MarketIntelligencePanel() {
             </div>
 
             {data.records.length === 0 ? (
-              <EmptyState title="Không tìm thấy đoạn dữ liệu" description="Thử bỏ bớt bộ lọc hoặc từ khóa để xem thêm kết quả." />
+              <EmptyState
+                title={search.trim() || topic || dataLabel || region || period ? 'Không tìm thấy đoạn dữ liệu khớp bộ lọc' : 'Chưa có dữ liệu trong kho bằng chứng'}
+                description={
+                  search.trim() || topic || dataLabel || region || period
+                    ? 'Thử bỏ bớt bộ lọc hoặc từ khóa để xem thêm kết quả.'
+                    : 'Tải lên tài liệu PDF/CSV hoặc nạp bộ tri thức TMĐT chuẩn ở phía trên để bắt đầu.'
+                }
+              />
             ) : (
               <>
                 <div className="overflow-x-auto rounded-control border border-border">

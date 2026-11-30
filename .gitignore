@@ -13,3 +13,6 @@ dist/
 .pytest_cache/
 graphify-out/
 *.zip
+
+.env.local
+desktop.ini

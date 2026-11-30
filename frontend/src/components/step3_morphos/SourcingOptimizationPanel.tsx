@@ -53,7 +53,18 @@ export function SourcingOptimizationPanel({ quoteId }: SourcingOptimizationPanel
   return (
     <Card className="space-y-5">
       <SectionHeader title="Hiệu quả kinh doanh và lượng nhập" description="Ước tính biên lợi nhuận và thời gian thu hồi vốn khi giá bán hoặc tốc độ bán thay đổi." icon={<TrendingUp className="size-4" />} action={<StatusPill tone="warning" showIcon={false}>Giả định đầu ra</StatusPill>} />
-      <form className="space-y-3 rounded-card border border-border bg-surface-2 p-3 sm:p-4" onChange={() => setHasEdits(true)} onSubmit={event => { event.preventDefault(); void calculate(); }}>
+      <form noValidate className="space-y-3 rounded-card border border-border bg-surface-2 p-3 sm:p-4" onChange={() => setHasEdits(true)} onSubmit={event => {
+        event.preventDefault();
+        if (!Number.isFinite(retailPrice) || retailPrice < 1) {
+          setError('Giá bán lẻ phải lớn hơn hoặc bằng 1 VND.');
+          return;
+        }
+        if (!Number.isFinite(salesVelocity) || salesVelocity < 0.1) {
+          setError('Tốc độ bán phải lớn hơn hoặc bằng 0,1 sản phẩm/ngày.');
+          return;
+        }
+        void calculate();
+      }}>
         <fieldset disabled={loading} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
           <div className="space-y-1">
             <label htmlFor="sourcing-retail" className="text-sm font-medium">
@@ -221,9 +232,12 @@ export function SourcingOptimizationPanel({ quoteId }: SourcingOptimizationPanel
 
           {/* Sensitivity Stress Test Table */}
           <div className="space-y-3">
-            <h3 className="flex items-center gap-2"><Sliders className="size-4 shrink-0 text-primary" aria-hidden="true" /> Kịch bản giá bán và tốc độ bán</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2"><Sliders className="size-4 shrink-0 text-primary" aria-hidden="true" /> Kịch bản giá bán và tốc độ bán</h3>
+              <span className="text-[11px] font-medium text-muted sm:hidden">Vuốt ngang để xem thêm →</span>
+            </div>
 
-            <div className="focus-ring overflow-x-auto rounded-control border border-border" role="region" aria-label="Bảng kịch bản kinh doanh" tabIndex={0}>
+            <div className="focus-ring overflow-x-auto overscroll-x-contain scroll-smooth rounded-control border border-border" role="region" aria-label="Bảng kịch bản kinh doanh" tabIndex={0}>
               <table className="finance-table min-w-[750px] text-left">
                 <thead>
                   <tr>

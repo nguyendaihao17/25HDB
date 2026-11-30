@@ -79,10 +79,10 @@ def build_morphos_input(
     configured_min_reserve = int(biz_ctx.get("min_reserve_vnd") or 0)
     
     req_reserve = req_dict.get("min_reserve_vnd")
-    if req_reserve is None or (isinstance(req_reserve, (int, float)) and req_reserve <= 0 and configured_min_reserve > 0):
+    if req_reserve is None:
         min_reserve = configured_min_reserve
     else:
-        min_reserve = int(req_reserve)
+        min_reserve = max(0, int(req_reserve))
 
     req_initial_cash = req_dict.get("initial_cash_vnd")
     if req_initial_cash is None:
@@ -168,7 +168,19 @@ def build_morphos_input(
     unit = raw_saved.get("unit") or req_dict.get("unit") or saved.get("unit") or "hộp"
     moq = int(raw_saved.get("moq") or req_dict.get("moq") or saved.get("moq") or 0)
     base_unit_price = int(raw_saved.get("base_unit_price_vnd") or req_dict.get("base_unit_price_vnd") or req_dict.get("unit_price_vnd") or saved.get("base_unit_price_vnd") or 0)
-    valid_until = int(raw_saved.get("quote_valid_until_day") or req_dict.get("quote_valid_until_day") or saved.get("quote_valid_until_day") or 30)
+    valid_until_raw = next(
+        (
+            v
+            for v in (
+                raw_saved.get("quote_valid_until_day"),
+                req_dict.get("quote_valid_until_day"),
+                saved.get("quote_valid_until_day"),
+            )
+            if v is not None
+        ),
+        30,
+    )
+    valid_until = int(valid_until_raw)
     
     ship_val = raw_saved.get("shipping_fee_vnd")
     if ship_val is None:

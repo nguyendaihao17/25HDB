@@ -230,7 +230,11 @@ def evaluate_confirmed_morphos_plan(
 # ============================================================================
 
 @mcp.tool()
-def evaluate_niche_4_criteria(candidate_data: Dict[str, Any]) -> Dict[str, Any]:
+def evaluate_niche_4_criteria(
+    candidate_data: Dict[str, Any],
+    workspace_id: Optional[str] = None,
+    auth_token: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Chấm điểm ngách thị trường theo khung 4 tiêu chí (Chức năng A):
     1. Nhu cầu (Demand): 0-3
@@ -239,6 +243,7 @@ def evaluate_niche_4_criteria(candidate_data: Dict[str, Any]) -> Dict[str, Any]:
     4. Vốn (Capital tie-up): 0-3
     Tối đa 12 điểm. Nếu thiếu dữ kiện tiêu chí nào sẽ trả về null cho tiêu chí đó.
     """
+    _resolve_mcp_workspace(workspace_id, auth_token)
     candidate = NicheCandidateInput(**candidate_data)
     score_res = score_niche_candidate(candidate)
     return score_res.model_dump()

@@ -3,7 +3,7 @@ import { Layers, CheckCircle2, AlertTriangle, Award, RefreshCw, BarChart2 } from
 import { ToggleButton } from '@astryxdesign/core/ToggleButton';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Card, Button, EmptyState, StatusBadge } from '../common';
-import { api } from '../../services/api';
+import { api, isAuthRequiredError } from '../../services/api';
 import type { ConfirmedQuoteItem, SupplierComparisonResponse } from '../../types';
 import { formatCompactVnd, formatVnd } from '../../utils/formatters';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
@@ -22,6 +22,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   const [loading, setLoading] = useState(false);
   const [loadingQuotes, setLoadingQuotes] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const comparisonRequest = useRef(0);
   const reduceMotion = useReducedMotion();
@@ -29,6 +30,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   const loadQuotes = async () => {
     setLoadingQuotes(true);
     setLoadError(false);
+    setAuthRequired(false);
     try {
       const list = await api.listConfirmedQuotes();
       if (list.length >= 2) {
@@ -44,14 +46,29 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
           if (combined.length >= 2 && selectedIds.length === 0) {
             setSelectedIds(combined.slice(0, Math.min(3, combined.length)).map(q => q.quote_id));
           }
-        } catch {
+        } catch (sampleErr) {
           setConfirmedQuotes(list);
-          if (list.length < 2) setLoadError(true);
+          if (list.length < 2) {
+            if (isAuthRequiredError(sampleErr)) setAuthRequired(true);
+            else setLoadError(true);
+          }
         }
       }
-    } catch {
-      setConfirmedQuotes([]);
-      setLoadError(true);
+    } catch (confirmedErr) {
+      try {
+        const samples = await api.listSampleQuotes();
+        setConfirmedQuotes(samples);
+        if (samples.length >= 2 && selectedIds.length === 0) {
+          setSelectedIds(samples.slice(0, Math.min(3, samples.length)).map(q => q.quote_id));
+        }
+      } catch (sampleErr) {
+        setConfirmedQuotes([]);
+        if (isAuthRequiredError(confirmedErr) || isAuthRequiredError(sampleErr)) {
+          setAuthRequired(true);
+        } else {
+          setLoadError(true);
+        }
+      }
     } finally {
       setLoadingQuotes(false);
     }
@@ -96,7 +113,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
     }
   }, [selectedIds]);
 
-  if (loadingQuotes || loadError || confirmedQuotes.length < 2) {
+  if (loadingQuotes || loadError || authRequired || confirmedQuotes.length < 2) {
     return (
       <Card className="quote-comparison-state border-t-2 border-t-[rgb(var(--step-accent)/.55)]">
         {loadingQuotes ? (
@@ -104,6 +121,13 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
             <ProgressBar isIndeterminate label="Đang tải báo giá đã xác nhận…" className="workspace-progress w-full max-w-48" />
             <p className="text-sm text-muted">Đang chuẩn bị danh sách để so sánh.</p>
           </div>
+        ) : authRequired ? (
+          <EmptyState
+            icon={<Layers className="size-5" />}
+            title="Đăng nhập để so sánh báo giá đã lưu"
+            description="Đăng nhập để tải danh sách báo giá đã xác nhận và bảng đối chiếu chi phí vốn. Bạn vẫn có thể dán và phân tích báo giá ở phía trên."
+            className="min-h-40 border-0 bg-transparent py-5"
+          />
         ) : loadError ? (
           <div className="mx-auto flex min-h-40 max-w-lg flex-col items-center justify-center gap-3 text-center" role="alert">
             <span className="grid size-11 place-items-center rounded-control bg-warning/10 text-warning">
@@ -130,7 +154,7 @@ export const SupplierComparisonView: React.FC<SupplierComparisonViewProps> = ({ 
   ] as const;
 
   return (
-    <Card id="supplier-comparison" className="quote-comparison-card space-y-5 sm:space-y-6">
+    <Card id="supplier-comparison" className="quote-comparison-card scroll-mt-24 space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>
           <div className="flex items-center gap-2.5">

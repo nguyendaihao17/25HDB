@@ -1,18 +1,38 @@
-import React, { useId } from 'react';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
+import React, { useId, useState } from 'react';
+import {
+  ResponsiveContainer,
+  ComposedChart,
+  Area,
+  Line,
+  ReferenceLine,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+} from 'recharts';
 import { AlertTriangle, CheckCircle, ShieldAlert, TrendingDown } from 'lucide-react';
 import { Card } from '../common';
 import { formatVnd, formatCompactVnd } from '../../utils/formatters';
-import type { RunwayResult } from '../../types';
+import type { RunwayResult, ShockResult, SurvivalLever } from '../../types';
 
 interface RunwayGaugeProps {
   result: RunwayResult | null;
   isLoading?: boolean;
   minReserveVnd?: number;
+  shocks?: ShockResult[];
+  levers?: SurvivalLever[];
 }
 
-export function RunwayGauge({ result, isLoading = false, minReserveVnd }: RunwayGaugeProps) {
+export function RunwayGauge({
+  result,
+  isLoading = false,
+  minReserveVnd,
+  shocks = [],
+  levers = [],
+}: RunwayGaugeProps) {
   const balanceGradientId = `balanceGrad-${useId().replace(/:/g, '')}`;
+  const [showShockOverlay, setShowShockOverlay] = useState(true);
+  const [showLeverOverlay, setShowLeverOverlay] = useState(true);
 
   if (isLoading) {
     return (
@@ -65,11 +85,30 @@ export function RunwayGauge({ result, isLoading = false, minReserveVnd }: Runway
         ? 'Chạm ngưỡng trong < 3 tháng'
         : 'Chạm ngưỡng sau ≥ 3 tháng';
 
-  const chartData = monthly_snapshots.map((s) => ({
-    name: `T${s.month}`,
-    balance: s.closing_balance_vnd,
-    outflows: s.cumulative_outflows_vnd,
-  }));
+  const topLever = levers[0] ?? null;
+  const worstShock = shocks.length
+    ? [...shocks].sort((a, b) => a.shocked_runway_days - b.shocked_runway_days)[0]
+    : null;
+
+  const leverByMonth = new Map<number, number>(
+    (topLever?.monthly_snapshots ?? []).map((m) => [m.month, m.closing_balance_vnd]),
+  );
+  const shockByMonth = new Map<number, number>(
+    (worstShock?.monthly_snapshots ?? []).map((m) => [m.month, m.closing_balance_vnd]),
+  );
+
+  const chartData = monthly_snapshots.map((s) => {
+    const baseBal = s.closing_balance_vnd;
+    const leverBal = leverByMonth.get(s.month);
+    const shockBal = shockByMonth.get(s.month);
+    return {
+      name: `T${s.month}`,
+      balance: baseBal,
+      leverBalance: leverBal !== undefined ? leverBal : undefined,
+      shockBalance: shockBal !== undefined ? shockBal : undefined,
+      outflows: s.cumulative_outflows_vnd,
+    };
+  });
 
   return (
     <Card className="survival-runway-card border-border">
@@ -165,23 +204,75 @@ export function RunwayGauge({ result, isLoading = false, minReserveVnd }: Runway
           </div>
 
           <div className="rounded-control border border-border bg-surface-2/40 p-3">
-            <span className="mb-1 block text-caption text-muted">Số dư cuối tháng trong kỳ mô phỏng (VNĐ)</span>
-            <div className="h-24 w-full">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-caption font-semibold text-fg">
+                Biểu đồ Đa kịch bản Dòng tiền theo tháng (Cơ sở vs Cú sốc vs Đòn bẩy)
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-medium text-primary">
+                  ● Cơ sở
+                </span>
+                {topLever && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLeverOverlay((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium transition-colors ${
+                      showLeverOverlay
+                        ? 'border-success/40 bg-success/15 text-success'
+                        : 'border-border bg-surface text-muted'
+                    }`}
+                  >
+                    ● +Đòn bẩy (+{topLever.delta_days_survived}d)
+                  </button>
+                )}
+                {worstShock && (
+                  <button
+                    type="button"
+                    onClick={() => setShowShockOverlay((v) => !v)}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium transition-colors ${
+                      showShockOverlay
+                        ? 'border-danger/40 bg-danger/15 text-danger'
+                        : 'border-border bg-surface text-muted'
+                    }`}
+                  >
+                    ● Cú sốc ({worstShock.shocked_runway_days}d)
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
+                <ComposedChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                   <defs>
                     <linearGradient id={balanceGradientId} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.4} />
+                      <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.35} />
                       <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                   <YAxis tickFormatter={(v) => formatCompactVnd(v)} tick={{ fontSize: 10 }} />
                   <Tooltip
-                    formatter={(val: any) => [formatVnd(Number(val)), 'Số dư cuối kỳ']}
+                    formatter={(val: any, name: any) => {
+                      const label =
+                        name === 'leverBalance'
+                          ? 'Sau bật đòn bẩy tối ưu'
+                          : name === 'shockBalance'
+                          ? 'Khi dính cú sốc'
+                          : 'Số dư kịch bản cơ sở';
+                      return [formatVnd(Number(val)), label];
+                    }}
                     labelFormatter={(lbl) => `Tháng: ${lbl}`}
                     contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)', fontSize: '12px' }}
                   />
+                  {minReserveVnd !== undefined && minReserveVnd > 0 && (
+                    <ReferenceLine
+                      y={minReserveVnd}
+                      stroke="#d97706"
+                      strokeDasharray="4 4"
+                      label={{ value: 'Dự phòng', position: 'insideTopRight', fontSize: 10, fill: '#d97706' }}
+                    />
+                  )}
                   <Area
                     type="monotone"
                     dataKey="balance"
@@ -190,7 +281,26 @@ export function RunwayGauge({ result, isLoading = false, minReserveVnd }: Runway
                     fillOpacity={1}
                     fill={`url(#${balanceGradientId})`}
                   />
-                </AreaChart>
+                  {topLever && showLeverOverlay && (
+                    <Line
+                      type="monotone"
+                      dataKey="leverBalance"
+                      stroke="#16a34a"
+                      strokeWidth={2}
+                      dot={false}
+                    />
+                  )}
+                  {worstShock && showShockOverlay && (
+                    <Line
+                      type="monotone"
+                      dataKey="shockBalance"
+                      stroke="#dc2626"
+                      strokeWidth={1.75}
+                      strokeDasharray="4 4"
+                      dot={false}
+                    />
+                  )}
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </div>

@@ -38,24 +38,29 @@ def compare_supplier_quotes(
         raise ValueError("Số lượng báo giá để so sánh phải từ 2 đến 5.")
 
     ctx = business_context or {}
-    init_cash = int(ctx.get("initial_cash_vnd", 40_000_000))
-    min_res = int(ctx.get("min_reserve_vnd", 5_000_000))
-    raw_inflows = ctx.get("expected_inflows", [])
+    init_cash = int(ctx["initial_cash_vnd"]) if ctx.get("initial_cash_vnd") is not None else 40_000_000
+    min_res = int(ctx["min_reserve_vnd"]) if ctx.get("min_reserve_vnd") is not None else 5_000_000
+    raw_inflows = ctx.get("expected_inflows") or []
     expected_inflows = []
     for inf in raw_inflows:
         if isinstance(inf, dict):
+            is_uncertain = (
+                bool(inf["is_uncertain"])
+                if "is_uncertain" in inf
+                else not bool(inf.get("is_realized", True))
+            )
             expected_inflows.append((
-                int(inf.get("day", 0)),
-                int(inf.get("amount_vnd", 0)),
-                str(inf.get("description", "")),
-                bool(inf.get("is_realized", True)),
+                int(inf.get("day") or 0),
+                int(inf.get("amount_vnd") or 0),
+                str(inf.get("description") or inf.get("label") or ""),
+                is_uncertain,
             ))
         elif isinstance(inf, (list, tuple)) and len(inf) >= 2:
             expected_inflows.append((
                 int(inf[0]),
                 int(inf[1]),
                 str(inf[2]) if len(inf) > 2 else "",
-                bool(inf[3]) if len(inf) > 3 else True,
+                not bool(inf[3]) if len(inf) > 3 else False,
             ))
 
     items: List[SupplierComparisonItem] = []
@@ -219,9 +224,10 @@ def compare_supplier_quotes(
     best_cost_item = min(items, key=lambda x: x.landed_cost_per_unit_vnd)
     safest_cash_item = max(items, key=lambda x: x.min_balance_vnd)
 
+    sku_label = f" · SKU {best_candidate.sku}" if best_candidate.sku else ""
     summary = (
         f"Đã thẩm định so sánh {len(items)} báo giá. "
-        + (f"Khuyến nghị ưu tiên '{best_candidate.supplier_name}' ({best_candidate.quote_id}) do tối ưu giá về kho ({best_candidate.landed_cost_per_unit_vnd:,} đ/sp) và đảm bảo an toàn thanh khoản."
+        + (f"Khuyến nghị ưu tiên '{best_candidate.supplier_name}'{sku_label} do tối ưu giá về kho ({best_candidate.landed_cost_per_unit_vnd:,} đ/sp) và đảm bảo an toàn thanh khoản."
            if recommended_id else "Cảnh báo: Tất cả phương án đều gặp rủi ro thâm hụt tiền mặt hoặc chưa đủ dữ liệu.")
     )
 

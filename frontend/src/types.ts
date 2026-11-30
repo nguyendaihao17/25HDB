@@ -16,6 +16,17 @@ export interface SystemHealth {
   error_detail?: string;
 }
 
+export interface UserProfile {
+  displayName: string;
+  email?: string;
+  initial: string;
+  isAuthenticated: boolean;
+  avatarUrl?: string;
+  provider?: 'google' | 'email' | 'local';
+  workspaceName?: string;
+  roleLabel?: string;
+}
+
 export interface McpStatus {
   status: string;
   server_name: string;
@@ -58,6 +69,22 @@ export interface RAGQueryResponse {
   model_id: string;
 }
 
+export interface KnowledgePackStatus {
+  pack_version: string;
+  source_ref: string;
+  total_records: number;
+  seeded_records: number;
+  embedded_records: number;
+  is_fully_seeded: boolean;
+  topics: string[];
+}
+
+export interface KnowledgePackSeedResponse extends KnowledgePackStatus {
+  inserted_count: number;
+  embeddings_updated: number;
+  embedding_model: string;
+}
+
 export interface ExtractedField {
   field_name: string;
   value: any;
@@ -83,14 +110,82 @@ export interface ClauseRisk {
   source: "rule" | "ai";
 }
 
+export interface QuoteAuditSummary {
+  merchandise_total_vnd: number;
+  surcharge_total_vnd: number;
+  total_landed_cost_vnd: number;
+  effective_unit_landed_cost_vnd: number;
+  hidden_surcharge_pct: number;
+  spot_vs_installment_spread_vnd?: number | null;
+  spot_vs_installment_spread_pct?: number | null;
+  day0_upfront_pct?: number | null;
+  risk_score: number;
+  audit_verdict: string;
+  detected_supplier_name?: string | null;
+  action_items: string[];
+}
+
+export interface QuotePriceTier {
+  min_qty?: number;
+  max_qty?: number | null;
+  unit_price?: number;
+  currency?: string;
+  label?: string;
+  [key: string]: any;
+}
+
 export interface QuoteExtractionResponse {
   document_name: string;
+  extraction_mode?: 'rule_based' | 'hybrid_ai' | 'multimodal_ai';
   security_warnings: string[];
   fields: Record<string, ExtractedField>;
   missing_required_fields: string[];
   cross_check?: QuoteCrossCheckResult;
   clause_risks?: ClauseRisk[];
+  audit_summary?: QuoteAuditSummary | null;
+  currency?: string | null;
+  exchange_rate_to_vnd?: number | null;
+  incoterms?: string | null;
+  price_tiers?: QuotePriceTier[];
+  line_items?: Array<Record<string, any>>;
   disclaimer: string;
+}
+
+export interface ExtractionTelemetryRequest {
+  quote_id: string;
+  model_id?: string;
+  ai_suggested_json: string;
+  user_confirmed_json: string;
+  edited_fields_count: number;
+  time_to_confirm_ms: number;
+}
+
+export type QuoteDraftMode = 'sales' | 'rfq';
+
+export interface QuoteBuilderLineItem {
+  id: string;
+  sku: string;
+  product_name: string;
+  unit: string;
+  quantity: number;
+  unit_price_vnd: number;
+  discount_pct: number;
+  vat_rate_pct: 0 | 5 | 8 | 10;
+  cost_unit_vnd?: number;
+}
+
+export interface QuoteBuilderSeedDraft {
+  mode?: QuoteDraftMode;
+  sku?: string;
+  productName?: string;
+  unit?: string;
+  quantity?: number;
+  costUnitVnd?: number;
+  unitPriceVnd?: number;
+  supplierOrPartnerName?: string;
+  shippingFeeVnd?: number;
+  validDays?: number;
+  notes?: string;
 }
 
 export interface NicheCandidateInput {
@@ -227,12 +322,269 @@ export interface MarketAnalyticsRecord {
   currency: string;
   period_start: string;
   period_end: string;
-  period_granularity: 'day' | 'month' | 'year';
+  period_granularity: 'day' | 'month' | 'quarter' | 'year';
   region: string;
   source_ref: string;
   source_url: string;
+  traffic_channel?: string;
+  creator_count?: number;
+  commission_pct?: number;
+  ad_spend_vnd?: number;
   data_label: 'actual' | 'assumption' | 'synthetic';
+  period?: string;
+  category_l1?: string;
+  category_l2?: string;
+  shop_id?: string;
+  units?: number;
+  source?: 'kalodata' | 'shopee' | 'tiktok' | 'manual';
+  quality_flags_json?: string;
   imported_at: string;
+}
+
+export interface MarketAnalyticsPlatformItem {
+  platform: string;
+  currency: string;
+  metric_value: number;
+  observation_count: number;
+  share_pct?: number | null;
+  take_rate_pct?: number;
+  tax_rate_pct?: number;
+  net_take_home_pct?: number;
+  settlement_delay_days?: number;
+  return_rate_benchmark_pct?: number;
+  orders_total?: number;
+  aov?: number | null;
+  fee_note?: string;
+}
+
+export interface MarketForecastFanPoint {
+  period_start: string;
+  horizon: number;
+  p10: number;
+  p50: number;
+  p90: number;
+}
+
+export interface MarketPriceVolumeDecomposition {
+  total_delta_vnd: number;
+  volume_effect_vnd: number;
+  price_effect_vnd: number;
+  dominant_driver: 'DEMAND_PULL' | 'PRICE_WAR' | 'PREMIUMIZATION' | 'CONTRACTION' | 'STABLE';
+}
+
+export interface MarketTrafficChannelItem {
+  channel: string;
+  label: string;
+  gmv_total: number;
+  orders_total: number;
+  share_pct: number;
+  creator_count: number;
+  avg_commission_pct: number;
+  ad_spend_vnd: number;
+  roas: number | null;
+}
+
+export interface MarketTrafficMixSummary {
+  channels: MarketTrafficChannelItem[];
+  total_creators: number;
+  avg_affiliate_commission_pct: number;
+  total_ad_spend_vnd: number;
+  paid_dependency_ratio_pct: number | null;
+  max_affordable_affiliate_pct: number | null;
+}
+
+export interface MarketAnalyticsKpis {
+  total_metric_value: number | null;
+  total_gmv: number | null;
+  total_orders: number;
+  aov: number | null;
+  aov_currency: string | null;
+  growth_pct: number | null;
+  cagr_pct?: number | null;
+  volatility_cv_pct?: number | null;
+  period_count?: number;
+  projected_next_value?: number | null;
+  projected_change_pct?: number | null;
+  peak_period?: string | null;
+  peak_value?: number | null;
+  pareto_top20_sku_share_pct?: number | null;
+  sweet_spot_price_band?: string | null;
+  gmv_sweet_spot_price_band?: string | null;
+  price_volume_decomposition?: MarketPriceVolumeDecomposition | null;
+  anomalies_count?: number;
+  latest_period: string | null;
+  previous_period: string | null;
+  latest_value: number | null;
+  previous_value: number | null;
+  strategic_takeaways?: string[];
+  confidence?: Record<string, 'Cao' | 'Vừa' | 'Thấp' | 'Không đủ dữ liệu'>;
+}
+
+export interface MarketConcentration {
+  seller_count: number;
+  cr4_pct: number | null;
+  hhi: number | null;
+  cr4_velocity_pct?: number | null;
+  cr4_first_pct?: number | null;
+  cr4_last_pct?: number | null;
+  saturation_warning?: boolean;
+  tier: 'FRAGMENTED' | 'MODERATE' | 'CONCENTRATED' | 'UNKNOWN';
+  basis: 'gmv' | 'orders';
+  confidence?: 'Cao' | 'Vừa' | 'Thấp' | 'Không đủ dữ liệu';
+}
+
+export interface MarketPriceBucket {
+  label: string;
+  min_price: number;
+  max_price: number;
+  currency: string;
+  product_count: number;
+  observation_count: number;
+  total_orders: number;
+  total_gmv?: number;
+  gmv_share_pct?: number;
+  avg_price: number;
+}
+
+export interface MarketCategoryScorecard {
+  category: string;
+  currency: string;
+  gmv_total: number;
+  orders_total: number;
+  aov: number | null;
+  product_count: number;
+  seller_count: number;
+  growth_pct: number | null;
+  cr4_pct: number | null;
+  dominant_platform: string;
+  opportunity_score: number | null;
+  score_components?: {
+    demand: number;
+    growth: number | null;
+    competition: number | null;
+  };
+  strategy_label: string;
+  confidence?: 'Cao' | 'Vừa' | 'Thấp' | 'Không đủ dữ liệu';
+  sparkline?: Array<{ period: string; gmv: number; orders: number }>;
+}
+
+export interface MarketAiBriefResponse {
+  mode: 'gemini_live' | 'deterministic' | 'data_incomplete';
+  has_market_data: boolean;
+  summary: string;
+  highlights: string[];
+  recommended_actions: string[];
+  insights?: Array<{
+    conclusion: string;
+    evidence: Record<string, number | string | null>;
+    scope: {
+      period_start: string | null;
+      period_end: string | null;
+      platforms: string[];
+    };
+    confidence: 'Cao' | 'Vừa' | 'Thấp' | 'Không đủ dữ liệu';
+    action: string;
+  }>;
+  metrics_snapshot: Record<string, any>;
+  sources_used: string[];
+  top_opportunity_candidate?: {
+    sku: string;
+    name: string;
+    category: string;
+    platform: string;
+    unit_price_vnd?: number;
+    recommended_max_cogs?: number;
+    opportunity_score?: number;
+  } | null;
+}
+
+export interface QuoteNegotiationScript {
+  script_id: string;
+  title: string;
+  goal: string;
+  message_text: string;
+}
+
+export interface QuoteDeepAuditResponse {
+  mode: 'gemini_live' | 'deterministic';
+  verdict: string;
+  risk_score: number;
+  executive_summary: string;
+  hidden_cost_findings: string[];
+  negotiation_scripts: QuoteNegotiationScript[];
+}
+
+export interface MarketProductEnterpriseFit {
+  is_fit?: boolean;
+  status?: 'FIT' | 'STRETCH' | 'OVER_BUDGET' | 'UNKNOWN' | string;
+  fit_label?: string;
+  score?: number | null;
+  reason?: string | null;
+  available_capital_vnd?: number | null;
+  required_capital_vnd?: number | null;
+  max_safe_lot_qty?: number | null;
+  estimated_dio_days?: number | null;
+  net_margin_pct?: number | null;
+  [key: string]: any;
+}
+
+export interface MarketTopProduct {
+  product_id: string;
+  product_name: string;
+  platform: string;
+  category: string;
+  region: string;
+  seller_name: string;
+  currency: string;
+  gmv_total: number;
+  orders_total: number;
+  avg_price: number | null;
+  share_pct: number | null;
+  growth_pct?: number | null;
+  bcg_quadrant?: 'STAR' | 'CASH_COW' | 'RISING_NICHE' | 'SATURATED' | 'UNKNOWN';
+  bcg_label?: string;
+  platform_fee_pct?: number;
+  est_net_revenue_per_unit?: number | null;
+  recommended_max_cogs?: number | null;
+  traffic_channel?: string;
+  creator_count?: number;
+  commission_pct?: number;
+  ad_spend_vnd?: number;
+  volume_effect_vnd?: number | null;
+  price_effect_vnd?: number | null;
+  growth_driver?: 'DEMAND_PULL' | 'PRICE_WAR' | 'PREMIUMIZATION' | 'CONTRACTION' | 'STABLE' | null;
+  anomaly_flag?: 'SPIKE_UP' | 'DROP_ALERT' | null;
+  anomaly_zscore?: number | null;
+  risk_adjusted_score?: number | null;
+  confidence?: 'Cao' | 'Vừa' | 'Thấp' | 'Không đủ dữ liệu';
+  sparkline?: Array<{ period: string; gmv: number; orders: number }>;
+  enterprise_fit?: MarketProductEnterpriseFit | null;
+  observation_count: number;
+}
+
+export interface MarketTopSeller {
+  seller_id: string;
+  seller_name: string;
+  platform: string;
+  region: string;
+  currency: string;
+  gmv_total: number;
+  orders_total: number;
+  product_count: number;
+  share_pct: number;
+  confidence?: 'Cao' | 'Vừa' | 'Thấp' | 'Không đủ dữ liệu';
+  sparkline?: Array<{ period: string; gmv: number; orders: number }>;
+}
+
+export interface NichePrefillCandidate {
+  sku: string;
+  name: string;
+  category?: string;
+  region?: string;
+  unit_price_vnd?: number;
+  competitor_count?: number;
+  source?: string;
+  nonce: number;
 }
 
 export interface MarketAnalyticsResponse {
@@ -250,15 +602,28 @@ export interface MarketAnalyticsResponse {
   series: Array<{
     period_start: string;
     period_end: string;
-    granularity: 'day' | 'month' | 'year';
+    granularity: 'day' | 'month' | 'quarter' | 'year';
     currency: string;
     platform: string;
     value: number;
     observation_count: number;
     product_count: number;
   }>;
-  platforms: Array<{ platform: string; currency: string; metric_value: number; observation_count: number }>;
+  platforms: MarketAnalyticsPlatformItem[];
   categories: Array<{ category: string; currency: string; metric_value: number; observation_count: number }>;
+  category_scorecards?: MarketCategoryScorecard[];
+  bcg_counts?: Record<'STAR' | 'CASH_COW' | 'RISING_NICHE' | 'SATURATED', number>;
+  kpis?: MarketAnalyticsKpis;
+  concentration?: MarketConcentration;
+  price_buckets?: MarketPriceBucket[];
+  top_products?: MarketTopProduct[];
+  top_sellers?: MarketTopSeller[];
+  traffic_mix?: MarketTrafficMixSummary | null;
+  forecast_fan?: MarketForecastFanPoint[];
+  data_quality?: {
+    invalid_gmv_without_orders: number;
+    ambiguous_currency?: boolean;
+  };
   records: MarketAnalyticsRecord[];
   records_total: number;
   available_filters: {
@@ -292,6 +657,7 @@ export interface ExpectedInflowItem {
   amount_vnd: number;
   label: string;
   is_uncertain?: boolean;
+  recurs_monthly?: boolean;
 }
 
 export interface CashflowDaySnapshot {
@@ -489,6 +855,8 @@ export interface OrderOptionItem {
   is_recommended: boolean;
   rank: number;
   rank_score_explanation: string;
+  scenario_quantity?: number | null;
+  scenario_payment_schedule?: PaymentScheduleItem[];
 }
 
 export interface OrderOptionsResponse {
@@ -499,9 +867,35 @@ export interface OrderOptionsResponse {
   rank_reason: string;
 }
 
+export type UiNavigationActionType =
+  | 'NAVIGATE_STEP'
+  | 'OPEN_FINANCE_DRAWER'
+  | 'PREFILL_MORPHOS'
+  | 'PREFILL_NICHE'
+  | 'PREFILL_QUOTE_BUILDER'
+  | 'RUN_SURVIVAL_RADAR';
+
+export interface UiNavigationAction {
+  action_id: string;
+  type: UiNavigationActionType | string;
+  step?: string | null;
+  subtab?: string | null;
+  label: string;
+  description?: string | null;
+  auto_navigate?: boolean;
+  payload?: Record<string, any>;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'model';
   content: string;
+}
+
+export interface ChatRequest {
+  messages: ChatMessage[];
+  context?: Record<string, unknown>;
+  conversation_id?: string;
+  model_tier?: string;
 }
 
 export interface ChatResponse {
@@ -512,6 +906,10 @@ export interface ChatResponse {
   warnings: string[];
   chart_spec?: ChartSpec;
   tool_result?: AgentToolResult | null;
+  tool_results?: AgentToolResult[];
+  ui_actions?: UiNavigationAction[];
+  credits_charged?: number | null;
+  credits_remaining?: number | null;
 }
 
 export interface ChatHistoryTurn {
@@ -525,11 +923,23 @@ export interface ChatHistoryResponse {
   turns: ChatHistoryTurn[];
 }
 
+export interface ChatConversation {
+  conversation_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatConversationsResponse {
+  conversations: ChatConversation[];
+}
+
 export interface BusinessContextInflow {
   day: number;
   amount_vnd: number;
   description: string;
   is_realized?: boolean;
+  recurs_monthly?: boolean;
 }
 
 export interface BusinessFixedCost {
@@ -537,13 +947,20 @@ export interface BusinessFixedCost {
   amount_vnd: number;
   label: string;
   recurs_monthly?: boolean;
+  can_cut?: boolean;
+  cost_category?: string;
 }
 
 export interface BusinessPurchaseOutflow {
   day: number;
   amount_vnd: number;
   label: string;
+  recurs_monthly?: boolean;
+  quote_id?: string | null;
+  cost_category?: string;
 }
+
+export type PurchaseOutflowItem = BusinessPurchaseOutflow;
 
 export interface BusinessContextInput {
   initial_cash_vnd: number;
@@ -569,6 +986,35 @@ export interface BusinessContextResponse {
   updated_at: string;
 }
 
+export interface BillingCreditCostItem {
+  action_type: string;
+  label: string;
+  credits_cost: number;
+  model_tier: string;
+  estimated_api_cost_vnd: number;
+  value_note: string;
+}
+
+export interface BillingTopupPack {
+  pack_id: 'PACK_200' | 'PACK_500' | string;
+  name: string;
+  credits: number;
+  price_amount: number;
+  currency: 'VND';
+  unit_price_vnd: number;
+  badge?: string | null;
+  description: string;
+}
+
+export interface BillingUnitEconomics {
+  gross_margin_target_pct: number;
+  free_tier_deterministic_cost_vnd: number;
+  avg_active_user_api_cost_vnd: number;
+  blended_arpu_vnd: number;
+  customer_roi_multiple_note: string;
+  cost_guardrail_mechanism: string;
+}
+
 export interface BillingPlan {
   id: 'free' | 'pro_monthly' | 'pro_quarterly' | 'enterprise';
   name: string;
@@ -578,11 +1024,78 @@ export interface BillingPlan {
   status: 'pilot' | 'proposed' | 'custom';
   description: string;
   features: string[];
+  monthly_credits?: number;
+  max_workspaces?: number;
+  max_seats?: number;
+  model_tier_access?: string;
+  estimated_ai_cost_vnd?: number;
+  target_gross_margin_pct?: number;
+  recommended_audience?: string;
+  highlight_badge?: string | null;
+  max_scenarios_per_month?: number;
+  auto_project_365?: boolean;
+  supplier_comparison?: boolean;
+  actual_tracking?: boolean;
+  multimodal_ocr?: boolean;
 }
 
 export interface BillingCatalog {
   billing_model: 'subscription';
   plans: BillingPlan[];
+  credit_costs?: BillingCreditCostItem[];
+  topup_packs?: BillingTopupPack[];
+  unit_economics?: BillingUnitEconomics | null;
+}
+
+export interface WorkspaceUsageBreakdownItem {
+  action_type: string;
+  label: string;
+  calls: number;
+  credits_spent: number;
+  estimated_vnd_cost: number;
+}
+
+export interface WorkspaceBillingUsage {
+  workspace_id: string;
+  plan_id: 'free' | 'pro_monthly' | 'pro_quarterly' | 'enterprise';
+  plan_name: string;
+  billing_period_ym: string;
+  monthly_credits_limit: number;
+  bonus_credits: number;
+  total_credits_available: number;
+  credits_used_this_month: number;
+  credits_remaining: number;
+  usage_pct: number;
+  quota_enforced: boolean;
+  estimated_api_cost_vnd: number;
+  max_workspaces: number;
+  max_seats: number;
+  model_tier_access: string;
+  max_scenarios_per_month: number;
+  auto_project_365: boolean;
+  supplier_comparison: boolean;
+  actual_tracking: boolean;
+  multimodal_ocr: boolean;
+  breakdown: WorkspaceUsageBreakdownItem[];
+  updated_at?: string | null;
+}
+
+export interface EnterpriseLeadPayload {
+  company_name: string;
+  contact_note: string;
+  team_size: string;
+  monthly_gmv_tier: string;
+}
+
+export interface EnterpriseLeadResponse {
+  lead_id: string;
+  workspace_id: string;
+  company_name: string;
+  team_size: string;
+  monthly_gmv_tier: string;
+  status: 'received';
+  message: string;
+  created_at: string;
 }
 
 export interface ConfirmedQuoteItem {
@@ -695,6 +1208,7 @@ export interface ChartSpec {
 
 export interface ConfirmedQuote {
   quote_id: string;
+  supplier_name?: string;
   sku: string;
   product_name: string;
   quantity: number;
@@ -739,6 +1253,23 @@ export interface MorphosBenchmarkCase {
   actual_ending_cash_vnd?: number | null;
   actual_deficit_count?: number;
   passed?: boolean;
+  engine_group?: 'morphos' | 'survival' | 'margin_ccc' | 'tracking' | string;
+  metric_label?: string | null;
+  expected_summary_text?: string | null;
+  actual_summary_text?: string | null;
+  input_summary?: string[] | null;
+  diagnostics?: string[] | null;
+  simulation_payload?: Record<string, any> | null;
+  elapsed_ms?: number | null;
+}
+
+export interface MultiEngineBenchmarkSuiteResponse {
+  total_cases: number;
+  passed_count: number;
+  failed_count: number;
+  pending_count: number;
+  elapsed_ms: number;
+  cases: MorphosBenchmarkCase[];
 }
 
 // ============================================================================
@@ -785,12 +1316,12 @@ export interface ActualEvent {
   event_id: string;
   decision_id: string;
   event_type: ActualEventType;
-  planned_day?: number;
-  actual_day?: number;
-  planned_amount_vnd?: number;
-  actual_amount_vnd?: number;
-  variance_days?: number;
-  variance_amount_vnd?: number;
+  planned_day?: number | null;
+  actual_day?: number | null;
+  planned_amount_vnd?: number | null;
+  actual_amount_vnd?: number | null;
+  variance_days?: number | null;
+  variance_amount_vnd?: number | null;
   description?: string;
   created_at?: string;
 }
@@ -804,6 +1335,20 @@ export interface VarianceSummaryResponse {
   total_actual_amount_vnd: number;
   total_variance_amount_vnd: number;
   total_events_count: number;
+  total_planned_inflow_vnd?: number;
+  total_actual_inflow_vnd?: number;
+  inflow_variance_vnd?: number;
+  total_planned_outflow_vnd?: number;
+  total_actual_outflow_vnd?: number;
+  outflow_variance_vnd?: number;
+  net_planned_cashflow_vnd?: number;
+  net_actual_cashflow_vnd?: number;
+  net_cashflow_variance_vnd?: number;
+  baseline_planned_inflow_vnd?: number;
+  baseline_planned_outflow_vnd?: number;
+  avg_delivery_delay_days?: number | null;
+  avg_inflow_delay_days?: number | null;
+  avg_payment_delay_days?: number | null;
   ai_summary_note: string;
 }
 
@@ -827,6 +1372,23 @@ export interface SettlementParseResponse {
   total_expected_vnd: number;
   earliest_day: number;
   latest_day: number;
+  aggregated_count?: number;
+  projected_inflows?: SettlementInflow[];
+  estimated_daily_net_vnd?: number;
+  avg_order_value_vnd?: number;
+  parsed_orders_count?: number;
+}
+
+export interface TrackingCalibrationResponse {
+  workspace_id: string;
+  has_calibration_data: boolean;
+  decision_count: number;
+  event_count: number;
+  avg_delivery_delay_days?: number | null;
+  avg_inflow_delay_days?: number | null;
+  avg_payment_delay_days?: number | null;
+  inflow_realization_rate?: number | null;
+  summary_notes?: string[];
 }
 
 export interface CurrencyConvertRequest {
@@ -851,10 +1413,13 @@ export interface MonthlyRunwaySnapshot {
 export interface RunwayComputeRequest {
   initial_cash_vnd: number;
   min_reserve_vnd: number;
-  fixed_costs?: BusinessFixedCost[];
-  purchase_outflows?: BusinessPurchaseOutflow[];
-  settlement_inflows?: { day: number; amount_vnd: number; label: string }[];
+  fixed_costs?: Array<BusinessFixedCost & { recurs_monthly?: boolean }>;
+  purchase_outflows?: Array<BusinessPurchaseOutflow & { recurs_monthly?: boolean }>;
+  settlement_inflows?: { day: number; amount_vnd: number; label: string; recurs_monthly?: boolean }[];
   simulation_days?: number;
+  platform_settlement_delay_days?: number;
+  tax_regime?: 'hkd' | 'enterprise';
+  prepaid_ads_wallet_vnd?: number;
 }
 
 export interface RunwayResult {
@@ -875,11 +1440,15 @@ export interface ShockResult {
   shocked_runway_days: number;
   days_shifted: number;
   severity_label: 'CRITICAL' | 'SEVERE' | 'MODERATE' | 'MILD';
+  shocked_min_balance_vnd?: number | null;
+  delta_min_balance_vnd?: number | null;
+  monthly_snapshots?: MonthlyRunwaySnapshot[];
 }
 
 export interface ShockMatrixResponse {
   base_runway_days: number;
   shocks: ShockResult[];
+  compound_shocks?: ShockResult[];
 }
 
 export interface SurvivalLever {
@@ -891,6 +1460,9 @@ export interface SurvivalLever {
   cash_freed_vnd: number;
   action_steps: string[];
   trade_off: string;
+  is_combo?: boolean;
+  combined_lever_ids?: string[];
+  monthly_snapshots?: MonthlyRunwaySnapshot[];
 }
 
 export interface SurvivalLeversResponse {
@@ -898,6 +1470,16 @@ export interface SurvivalLeversResponse {
   levers: SurvivalLever[];
   ai_strategic_brief: string;
   disclaimer: string;
+}
+
+export interface SurvivalAiBriefResponse {
+  mode: 'gemini_live' | 'deterministic';
+  risk_level: 'CRITICAL' | 'WARNING' | 'HEALTHY';
+  headline: string;
+  executive_summary: string;
+  priority_actions: string[];
+  shock_defense_note: string;
+  recommended_lever_id?: string | null;
 }
 
 export interface CccComputeRequest {
@@ -940,6 +1522,15 @@ export interface SkuMarginInput {
   return_cost_per_return_vnd?: number;
   packaging_vnd?: number;
   ad_spend_per_order_vnd?: number;
+  tax_rate_pct?: number;
+  monthly_fixed_overhead_vnd?: number | null;
+  tax_regime?: 'hkd' | 'enterprise';
+  fixed_fee_per_order_vnd?: number;
+  damage_rate_on_return_pct?: number;
+  affiliate_fee_pct?: number;
+  shop_voucher_per_order_vnd?: number;
+  has_input_vat_invoice?: boolean;
+  vat_rate_pct?: number;
 }
 
 export interface SkuMarginResult {
@@ -949,11 +1540,25 @@ export interface SkuMarginResult {
   net_revenue_vnd: number;
   total_variable_costs_vnd: number;
   expected_return_cost_per_order_vnd: number;
+  tax_per_order_vnd?: number;
+  affiliate_fee_vnd?: number;
+  shop_voucher_vnd?: number;
+  vat_payable_vnd?: number;
+  cit_tax_vnd?: number;
   gross_margin_vnd: number;
   gross_margin_pct: number;
   net_contribution_margin_vnd: number;
   net_contribution_margin_pct: number;
   break_even_units: number;
+  break_even_revenue_vnd?: number;
+  cash_break_even_units?: number;
+  cash_break_even_revenue_vnd?: number;
+  return_loss_per_order_vnd?: number;
+  tax_regime?: 'hkd' | 'enterprise' | string;
+  tax_regime_note?: string;
+  fixed_fee_per_order_vnd?: number;
+  fixed_overhead_used_vnd?: number;
+  roas_breakeven?: number | null;
   is_profitable: boolean;
   status_label: 'EXCELLENT' | 'HEALTHY' | 'RISKY' | 'LOSS_MAKING';
   improvement_levers: string[];
@@ -988,6 +1593,8 @@ export interface CfoInsightsRequest {
   ending_cash_balance_vnd?: number;
   implicit_capital_cost_vnd?: number;
   trade_credit_implied_annual_rate_pct?: number;
+  platform_settlement_delay_days?: number;
+  upcoming_outflows_30d_vnd?: number;
 }
 
 export interface CfoInsightsResponse {
@@ -1006,7 +1613,20 @@ export interface AgentToolResult {
   success: boolean;
   data: Record<string, any>;
   summary_for_user: string;
-  ui_card_type?: 'shock_result' | 'runway_result' | 'lever_card' | 'margin_card' | null;
+  ui_card_type?:
+    | 'shock_result'
+    | 'runway_result'
+    | 'lever_card'
+    | 'margin_card'
+    | 'quote_comparison_card'
+    | 'cfo_health_card'
+    | 'market_workbench_card'
+    | 'market_quant_screener_card'
+    | 'navigation_card'
+    | 'web_research_card'
+    | string
+    | null;
+  ui_actions?: UiNavigationAction[];
 }
 
 export interface RoleplayPersona {

@@ -81,6 +81,7 @@ def test_rate_limiter_reset():
 def test_gemini_live_health_check_is_rate_limited():
     client = TestClient(app)
     limit, window = RATE_LIMIT_RULES["/api/ai/health"]
+    assert limit >= 20
     with patch.object(gateway, "check_health", return_value={"state": "CONNECTION_VERIFIED"}):
         for _ in range(limit):
             assert client.get("/api/ai/health?verify=true").status_code == 200
@@ -88,6 +89,35 @@ def test_gemini_live_health_check_is_rate_limited():
 
     assert blocked.status_code == 429
     assert blocked.headers["Retry-After"] == str(window)
+
+
+def test_gateway_check_health_uses_short_ttl_cache_and_invalidates_on_key_change():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    mock_client = MagicMock()
+    mock_client.models.get.return_value = SimpleNamespace(display_name="Gemini 3.5 Flash Lite")
+    original_key = gateway.api_key
+    original_client = gateway._client
+    try:
+        gateway.api_key = "test-health-key"
+        gateway._client = mock_client
+        gateway.reset_health_cache()
+
+        first = gateway.check_health(verify_live=True)
+        second = gateway.check_health(verify_live=True)
+
+        assert first["state"] == "CONNECTION_VERIFIED"
+        assert second["state"] == "CONNECTION_VERIFIED"
+        assert mock_client.models.get.call_count == 1
+
+        gateway.reset_health_cache()
+        gateway.check_health(verify_live=True)
+        assert mock_client.models.get.call_count == 2
+    finally:
+        gateway.api_key = original_key
+        gateway._client = original_client
+        gateway.reset_health_cache()
 
 
 def test_rate_limiter_covers_llm_endpoints_and_isolates_tokens():

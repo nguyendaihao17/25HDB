@@ -7,9 +7,16 @@ import type { SurvivalLeversResponse, SurvivalLever } from '../../types';
 interface SurvivalLeversPanelProps {
   leversData: SurvivalLeversResponse | null;
   isLoading?: boolean;
+  onApplyLever?: (lever: SurvivalLever) => void;
+  appliedLeverId?: string | null;
 }
 
-export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalLeversPanelProps) {
+export function SurvivalLeversPanel({
+  leversData,
+  isLoading = false,
+  onApplyLever,
+  appliedLeverId = null,
+}: SurvivalLeversPanelProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   if (isLoading) {
@@ -92,8 +99,13 @@ export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalL
                     #{index + 1}
                   </span>
                   <span className="min-w-0">
-                    <span className="flex items-center gap-2 text-sm font-semibold text-fg">
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
                       {lever.action_title}
+                      {lever.is_combo && (
+                        <span className="rounded-full bg-primary/15 border border-primary/30 px-2 py-0.5 text-[10px] font-bold text-primary">
+                          Đa đòn bẩy cộng hưởng
+                        </span>
+                      )}
                     </span>
                     <span className="mt-0.5 block text-2xs text-muted">
                       Dòng tiền dịch chuyển (ước tính): <strong className="text-fg">{formatVnd(lever.cash_freed_vnd)}</strong>
@@ -129,6 +141,20 @@ export function SurvivalLeversPanel({ leversData, isLoading = false }: SurvivalL
                   {lever.trade_off && (
                     <div className="rounded-control bg-warning/10 border border-warning/20 p-2.5 text-2xs text-warning">
                       <strong>Điểm đánh đổi (Trade-off): </strong> {lever.trade_off}
+                    </div>
+                  )}
+
+                  {onApplyLever && (
+                    <div className="flex items-center justify-end pt-1">
+                      <Button
+                        type="button"
+                        variant={appliedLeverId === lever.lever_id ? 'primary' : 'secondary'}
+                        size="sm"
+                        onClick={() => onApplyLever(lever)}
+                        leftIcon={appliedLeverId === lever.lever_id ? <Check className="size-3.5" /> : <ArrowUpRight className="size-3.5" />}
+                      >
+                        {appliedLeverId === lever.lever_id ? 'Đang mô phỏng đòn bẩy này' : 'Áp dụng thử vào Runway'}
+                      </Button>
                     </div>
                   )}
               </div>

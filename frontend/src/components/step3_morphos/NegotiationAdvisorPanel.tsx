@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { AlertCircle, CheckCircle2, ClipboardCopy, MessageSquareDiff, Users, XCircle } from 'lucide-react';
 import { Card, Button, SectionHeader, Skeleton } from '../common';
 import { api } from '../../services/api';
@@ -126,6 +126,11 @@ export function NegotiationAdvisorPanel({ quoteId, rawPlanRequest }: Negotiation
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isRoleplayOpen, setIsRoleplayOpen] = useState(false);
+
+  useEffect(() => {
+    setData(null);
+    setError(null);
+  }, [quoteId, rawPlanRequest?.sku, rawPlanRequest?.quantity, rawPlanRequest?.base_unit_price_vnd]);
 
   const generate = async () => {
     setLoading(true);

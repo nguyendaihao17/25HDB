@@ -189,6 +189,67 @@ def build_next_step_candidates(
             "Đánh giá tác động của việc thương lượng lại thời điểm thanh toán.",
             scenario,
         ))
+
+    qty = int(plan.quantity or 0)
+    moq_floor = max(1, int(plan.moq or 1))
+    if qty >= 2 and base_request.payment_schedule:
+        qty1 = qty // 2
+        qty2 = qty - qty1
+        total_sched = sum(int(item.amount_vnd) for item in base_request.payment_schedule)
+        amt1 = int(round(total_sched * (qty1 / qty)))
+        amt2 = max(0, total_sched - amt1)
+        first_day = int(base_request.payment_schedule[0].day)
+        split_day = max(
+            first_day + 14,
+            (int(base_request.payment_schedule[1].day) + 7) if len(base_request.payment_schedule) >= 2 else 14,
+        )
+        first_item = base_request.payment_schedule[0]
+        split_schedule = [
+            first_item.model_copy(update={"day": first_day, "amount_vnd": amt1, "label": f"Đợt 1 (Chia lô {qty1:,})"}),
+            first_item.model_copy(update={"day": split_day, "amount_vnd": amt2, "label": f"Đợt 2 (Chia lô {qty2:,})"}),
+        ]
+        split_scenario = base_request.model_copy(update={
+            "payment_schedule": split_schedule,
+            "quote_id": "",
+            "manual_scenario": True,
+        })
+        candidates.append(_make_candidate(
+            "SPLIT_SHIPMENT",
+            "Chia lô giao hàng làm 2 đợt (50% / 50%)",
+            "MOVE_SECOND_PAYMENT",
+            request,
+            plan,
+            first_day,
+            split_day,
+            f"Chia đơn {qty:,} thành {qty1:,} + {qty2:,} để giảm áp lực chi tiền mặt ban đầu.",
+            split_scenario,
+        ))
+
+    if qty >= 2 and qty > moq_floor and base_request.payment_schedule:
+        reduced_qty = max(moq_floor, qty // 2)
+        ratio = reduced_qty / float(qty)
+        scaled_schedule = [
+            item.model_copy(update={"amount_vnd": max(0, int(round(item.amount_vnd * ratio)))})
+            for item in base_request.payment_schedule
+        ]
+        last_day = int(scaled_schedule[-1].day)
+        reduce_scenario = base_request.model_copy(update={
+            "quantity": reduced_qty,
+            "payment_schedule": scaled_schedule,
+            "quote_id": "",
+            "manual_scenario": True,
+        })
+        candidates.append(_make_candidate(
+            "REDUCE_QUANTITY",
+            f"Giảm số lượng đặt xuống {reduced_qty:,} (từ {qty:,})",
+            "MOVE_SECOND_PAYMENT",
+            request,
+            plan,
+            0,
+            last_day,
+            f"Giảm quy mô lô nhập về {reduced_qty:,} (giữ >= MOQ {moq_floor:,}) để hạ nhu cầu vốn.",
+            reduce_scenario,
+        ))
     return candidates
 
 

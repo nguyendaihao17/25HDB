@@ -188,9 +188,12 @@ class HybridMarketRetriever:
         rrf_results = []
         for rec_id in candidate_ids:
             if rec_id in records_by_id:
-                r_bm25 = bm25_ranks.get(rec_id, 1000)
-                r_vec = vec_ranks.get(rec_id, 1000)
-                rrf_score = (1.0 / (60.0 + r_bm25)) + (1.0 / (60.0 + r_vec))
+                r_bm25 = bm25_ranks.get(rec_id)
+                r_vec = vec_ranks.get(rec_id)
+                rrf_score = (
+                    (1.0 / (60.0 + r_bm25) if r_bm25 is not None else 0.0)
+                    + (1.0 / (60.0 + r_vec) if r_vec is not None else 0.0)
+                )
                 item = dict(records_by_id[rec_id])
                 item["rrf_score"] = round(rrf_score, 6)
                 item["bm25_rank"] = bm25_ranks.get(rec_id)

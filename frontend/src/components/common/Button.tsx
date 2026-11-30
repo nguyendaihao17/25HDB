@@ -37,7 +37,7 @@ export function Button({ children, type = 'button', variant = 'primary', size = 
     </button>
   );
   return unavailable ? (
-    <span tabIndex={0} aria-describedby={id} className={'group relative inline-flex max-w-full focus-ring rounded-control ' + (className.split(/\s+/).includes('w-full') ? 'w-full' : '')}>
+    <span tabIndex={0} aria-describedby={id} className={'group relative inline-flex max-w-full cursor-not-allowed focus-ring rounded-control ' + (className.split(/\s+/).includes('w-full') ? 'w-full' : '')}>
       {button}
       <span id={id} role="tooltip" className="pointer-events-none absolute inset-x-0 bottom-full z-30 mb-2 hidden min-w-full rounded-control bg-fg px-2 py-1 text-center text-caption text-bg shadow-lg group-hover:block group-focus:block">
         {isLoading ? 'Đang xử lý yêu cầu.' : disabledTooltip || 'Hoàn tất thông tin cần thiết để tiếp tục.'}

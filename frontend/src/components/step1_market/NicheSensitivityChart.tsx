@@ -5,7 +5,7 @@ import { ArrowRight, Compass, Sparkles } from 'lucide-react';
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer } from 'recharts';
 import { Button, Card, SectionHeader } from '../common';
 import { api } from '../../services/api';
-import type { NicheScoreResponse } from '../../types';
+import type { NichePrefillCandidate, NicheScoreResponse } from '../../types';
 
 const criteria = [
   { key: 'demand', label: 'Nhu cầu' },
@@ -48,9 +48,10 @@ const PRESETS = [
 interface NicheSensitivityChartProps {
   onSelectOpportunity: (sku: string, name: string) => void;
   initialCashVnd?: number;
+  prefillCandidate?: NichePrefillCandidate | null;
 }
 
-export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: NicheSensitivityChartProps) {
+export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd, prefillCandidate }: NicheSensitivityChartProps) {
   const reduced = useReducedMotion();
   const [results, setResults] = useState<NicheScoreResponse[]>([]);
   const [selectedSku, setSelectedSku] = useState('');
@@ -82,6 +83,23 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
       setFormData(prev => ({ ...prev, working_capital_vnd: String(initialCashVnd) }));
     }
   }, [initialCashVnd]);
+
+  useEffect(() => {
+    if (!prefillCandidate) return;
+    setFormData(prev => ({
+      ...prev,
+      name: prefillCandidate.name || prev.name,
+      sku: prefillCandidate.sku || prev.sku,
+      category: prefillCandidate.category || prev.category,
+      region: prefillCandidate.region || prev.region,
+      unit_price_vnd: prefillCandidate.unit_price_vnd != null ? String(Math.round(prefillCandidate.unit_price_vnd)) : prev.unit_price_vnd,
+      competitor_count: prefillCandidate.competitor_count != null ? String(prefillCandidate.competitor_count) : prev.competitor_count,
+      source: prefillCandidate.source || prev.source,
+    }));
+    setSuggestionMode(null);
+    setSuggestionEvidence(null);
+    setSuggestionNote(`Đã nạp thông số "${prefillCandidate.name}" từ Market Data Workbench. Hãy kiểm tra thêm nguồn cung, kênh bán và MOQ trước khi chấm điểm.`);
+  }, [prefillCandidate?.nonce]);
 
   const selected = results.find(item => item.sku === selectedSku);
 
@@ -131,8 +149,20 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
 
   const score = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!formData.sku || !formData.name) {
-      setError('Nhập tên ngách và mã sản phẩm.');
+    if (!formData.name.trim() || !formData.sku.trim()) {
+      setError('Vui lòng nhập đầy đủ tên ngách và mã sản phẩm (SKU).');
+      return;
+    }
+    if (formData.moq && (!Number.isInteger(Number(formData.moq)) || Number(formData.moq) < 1)) {
+      setError('Số lượng tối thiểu (MOQ) phải là số nguyên từ 1 trở lên.');
+      return;
+    }
+    if (formData.unit_price_vnd && Number(formData.unit_price_vnd) < 0) {
+      setError('Đơn giá không được âm.');
+      return;
+    }
+    if (formData.working_capital_vnd && Number(formData.working_capital_vnd) < 0) {
+      setError('Vốn lưu động không được âm.');
       return;
     }
     setBusy(true);
@@ -232,10 +262,10 @@ export function NicheSensitivityChart({ onSelectOpportunity, initialCashVnd }: N
           </div>
         )}
 
-        <form className="space-y-4" onSubmit={score}>
+        <form noValidate className="space-y-4" onSubmit={score}>
           <fieldset disabled={busy || suggesting} className="space-y-4">
             <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
-            <h3 className="text-sm font-semibold sm:col-span-2">Thông tin ngách</h3>
+            <h3 className="text-sm font-semibold sm:col-span-2">Định danh &amp; Ngành hàng</h3>
             <label className="grid gap-1.5 text-sm">
               Tên ngách
               <input

@@ -13,10 +13,14 @@ from backend.ai.schemas import (
 )
 
 
-def score_niche_candidate(candidate: NicheCandidateInput) -> NicheScoreResponse:
+def score_niche_candidate(
+    candidate: NicheCandidateInput,
+    business_context: Optional[Dict[str, Any]] = None,
+) -> NicheScoreResponse:
     """
     Chấm điểm ngách thị trường theo 4 tiêu chí (0-3 mỗi tiêu chí, tối đa 12).
     Nếu thiếu dữ kiện ở bất kỳ tiêu chí nào → None cho tiêu chí đó.
+    Tích hợp đánh giá Enterprise Fit (vốn khả dụng, DIO tồn kho, biên ròng sau phí 3.000đ/đơn & thuế 1.5%) khi có bối cảnh doanh nghiệp.
     """
     scores: Dict[str, Optional[int]] = {}
     explanations: Dict[str, str] = {}
@@ -106,22 +110,32 @@ def score_niche_candidate(candidate: NicheCandidateInput) -> NicheScoreResponse:
     # 4. Tiêu chí VỐN (capital): 0-3
     # ---------------------------------------------------------------
     capital_tie_up_ratio: Optional[float] = None
+    effective_working_capital = candidate.working_capital_vnd
+    if effective_working_capital is None and business_context and business_context.get("initial_cash_vnd") is not None:
+        effective_working_capital = max(
+            0,
+            int(business_context.get("initial_cash_vnd") or 0) - int(business_context.get("min_reserve_vnd") or 0),
+        )
 
-    if candidate.moq is None or candidate.unit_price_vnd is None or candidate.working_capital_vnd is None:
+    if candidate.moq is None or candidate.unit_price_vnd is None or effective_working_capital is None:
         scores["capital"] = None
         explanations["capital"] = "Thiếu MOQ, đơn giá hoặc vốn lưu động."
         if candidate.moq is None:
             missing_fields.append("moq")
         if candidate.unit_price_vnd is None:
             missing_fields.append("unit_price_vnd")
-        if candidate.working_capital_vnd is None:
+        if effective_working_capital is None:
             missing_fields.append("working_capital_vnd")
     else:
         min_purchase = candidate.moq * candidate.unit_price_vnd
-        if candidate.working_capital_vnd > 0:
-            capital_tie_up_ratio = round(min_purchase / candidate.working_capital_vnd, 4)
+        if effective_working_capital > 0:
+            capital_tie_up_ratio = round(min_purchase / effective_working_capital, 4)
 
-        if min_purchase == 0:
+        if candidate.unit_price_vnd == 0:
+            scores["capital"] = None
+            explanations["capital"] = "Đơn giá nhập bằng 0đ chưa hợp lệ để tính chiếm dụng vốn."
+            missing_fields.append("unit_price_vnd")
+        elif min_purchase == 0:
             scores["capital"] = 3
             explanations["capital"] = "Không cần vốn ban đầu."
         elif capital_tie_up_ratio is None:
@@ -139,6 +153,21 @@ def score_niche_candidate(candidate: NicheCandidateInput) -> NicheScoreResponse:
         else:
             scores["capital"] = 0
             explanations["capital"] = f"Vốn không đủ cho MOQ ({capital_tie_up_ratio:.1%} > 100%)."
+
+    # Đánh giá bổ sung Enterprise Fit (tương thích vốn, phí cố định 3.000đ/đơn + thuế 1.5% & T+)
+    if candidate.unit_price_vnd and candidate.unit_price_vnd > 0:
+        # candidate.unit_price_vnd là giá nhập sỉ (COGS); tính giá bán lẻ tối thiểu để đạt biên ròng 20%
+        fee_tax_margin_ratio = 0.135 + 0.015 + 0.20  # 13.5% phí sàn + 1.5% thuế + 20% biên mục tiêu
+        min_retail_vnd = int((candidate.unit_price_vnd + 3000) / (1.0 - fee_tax_margin_ratio))
+        delay_days = int((business_context or {}).get("platform_settlement_delay_days") or 7)
+        wc_note = (
+            f"Vốn khả dụng ~{effective_working_capital:,}đ"
+            if effective_working_capital is not None
+            else "Chưa nhập vốn khả dụng"
+        )
+        explanations["enterprise_fit"] = (
+            f"{wc_note} · Giá bán lẻ tối thiểu để đạt biên 20% (sau phí 3.000đ/đơn & thuế 1.5%): ≥ {min_retail_vnd:,}đ/sp · Chu kỳ ví T+{delay_days} ngày."
+        )
 
     # ---------------------------------------------------------------
     # Tổng hợp
@@ -168,11 +197,14 @@ def score_niche_candidate(candidate: NicheCandidateInput) -> NicheScoreResponse:
     )
 
 
-def screen_top_three_niches(candidates: List[NicheCandidateInput]) -> Dict[str, Any]:
+def screen_top_three_niches(
+    candidates: List[NicheCandidateInput],
+    business_context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Sàng lọc tối đa 3 hướng kinh doanh hiển thị theo barem điểm 4 tiêu chí.
     """
-    scored = [score_niche_candidate(c) for c in candidates]
+    scored = [score_niche_candidate(c, business_context=business_context) for c in candidates]
     scored_sorted = sorted(
         scored,
         key=lambda s: (s.all_four_criteria_complete, s.total_score_out_of_12 or -1),
@@ -192,13 +224,28 @@ def suggest_niche_candidate_from_data_hub(
     workspace_id: str = "default",
     retriever_fn: Optional[Any] = None,
     gateway: Optional[Any] = None,
+    business_context: Optional[Dict[str, Any]] = None,
 ) -> NicheSuggestionResponse:
     """
     Tự động gợi ý hồ sơ ngách sản phẩm dựa trên tri thức Data Hub kết hợp Gemini AI.
     - Tìm kiếm các chunk liên quan trong Data Hub (Hybrid RAG).
     - Sử dụng Gemini trích xuất tham số ngách (hoặc đối chiếu dữ liệu hạt giống khi ngoại tuyến).
+    - Giữ working_capital_vnd từ business_context nếu workspace đã cấu hình.
     - Dán nhãn dữ liệu (data_label) và trích dẫn nguồn (evidence_sources).
     """
+    if business_context is None:
+        try:
+            from backend.database.db_manager import db
+            business_context = db.get_business_context(workspace_id)
+        except Exception:
+            business_context = None
+
+    ctx_working_capital: Optional[int] = None
+    if isinstance(business_context, dict) and business_context.get("initial_cash_vnd") is not None:
+        ctx_working_capital = max(
+            0,
+            int(business_context.get("initial_cash_vnd") or 0) - int(business_context.get("min_reserve_vnd") or 0),
+        )
     chunks: List[Dict[str, Any]] = []
     if retriever_fn is not None:
         try:
@@ -227,6 +274,55 @@ def suggest_niche_candidate_from_data_hub(
                 })
         except Exception:
             pass
+
+    # Nối thêm dữ liệu thực tế/quan sát từ market_observations (Market Data Workbench)
+    try:
+        from backend.database.db_manager import db
+        obs_rows = db.execute(
+            """
+            SELECT
+                COALESCE(NULLIF(product_id, ''), NULLIF(product_name, '')) AS sku_key,
+                MAX(product_name) AS product_name,
+                MAX(category) AS category,
+                MAX(region) AS region,
+                MAX(platform) AS platform,
+                MAX(source_ref) AS source_ref,
+                MAX(data_label) AS data_label,
+                SUM(CASE WHEN metric = 'gmv' THEN metric_value ELSE 0 END) AS gmv_total,
+                SUM(CASE WHEN metric = 'orders' THEN metric_value ELSE 0 END) AS orders_total,
+                AVG(CASE WHEN metric = 'price' THEN metric_value ELSE NULL END) AS avg_price,
+                COUNT(DISTINCT NULLIF(COALESCE(NULLIF(seller_id, ''), seller_name), '')) AS seller_count
+            FROM market_observations
+            WHERE workspace_id = ?
+              AND COALESCE(NULLIF(product_id, ''), NULLIF(product_name, '')) IS NOT NULL
+            GROUP BY sku_key
+            ORDER BY gmv_total DESC, orders_total DESC
+            LIMIT 20
+            """,
+            (workspace_id,),
+        )
+        for idx, row in enumerate(obs_rows, start=1):
+            gmv_val = float(row["gmv_total"] or 0)
+            orders_val = int(round(float(row["orders_total"] or 0)))
+            avg_p = row["avg_price"] or (gmv_val / orders_val if orders_val > 0 and gmv_val > 0 else None)
+            price_text = f", đơn giá TB ~{int(round(avg_p)):,} VND" if avg_p else ""
+            chunks.append({
+                "record_id": f"OBS-{idx:03d}",
+                "topic": f"Số liệu Workbench: {row['category'] or 'TMĐT'}",
+                "metric": row["product_name"] or row["sku_key"],
+                "content_text": (
+                    f"Sản phẩm {row['product_name'] or row['sku_key']} (SKU {row['sku_key']}) "
+                    f"trên sàn {row['platform']} khu vực {row['region'] or 'Việt Nam'}: "
+                    f"GMV {int(round(gmv_val)):,} VND, {orders_val:,} đơn{price_text}, "
+                    f"số shop quan sát: {row['seller_count']}."
+                ),
+                "unit": "VND",
+                "region": row["region"] or "Việt Nam",
+                "source_ref": row["source_ref"] or "market_observations",
+                "data_label": row["data_label"] or "assumption",
+            })
+    except Exception:
+        pass
 
     chunk_refs = [
         f"{c.get('record_id') or c.get('chunk_id') or 'SRC'}: {c.get('topic') or 'Chủ đề'}"
@@ -306,8 +402,8 @@ def suggest_niche_candidate_from_data_hub(
                     if not evidence_by_field.get(field):
                         setattr(candidate, field, None)
 
-                # Vốn và năng lực bán là dữ liệu riêng của cửa hàng, không thể suy ra từ Data Hub.
-                candidate.working_capital_vnd = None
+                # Giữ vốn khả dụng từ business_context nếu có; chỉ để None khi workspace chưa khai báo vốn.
+                candidate.working_capital_vnd = ctx_working_capital
                 candidate.has_supply_source = None
                 candidate.has_sales_channel = None
                 candidate.competitor_threshold_defined = candidate.competitor_count is not None
@@ -324,8 +420,49 @@ def suggest_niche_candidate_from_data_hub(
         except Exception as exc:
             logging.getLogger("market_screener").warning("Gemini structured suggestion failed: %s", exc)
 
-    # Fallback ngoại tuyến: Sinh hồ sơ căn cứ trên dữ liệu hạt giống (Seed Grounded Fallback)
+    # Fallback ngoại tuyến: Ưu tiên khớp sản phẩm thật trong Market Data Workbench trước, rồi mới tới seed
     q_lower = query.lower()
+    matched_obs = next(
+        (
+            c for c in chunks
+            if str(c.get("record_id", "")).startswith("OBS-")
+            and any(tok in f"{c.get('metric', '')} {c.get('topic', '')} {c.get('content_text', '')}".lower() for tok in q_lower.split() if len(tok) >= 2)
+        ),
+        None,
+    )
+    if matched_obs is not None:
+        m_price = None
+        import re as _re
+        pm = _re.search(r"đơn giá TB ~([\d.,]+)\s*VND", str(matched_obs.get("content_text", "")))
+        if pm:
+            m_price = int(pm.group(1).replace(".", "").replace(",", ""))
+        sc_m = _re.search(r"số shop quan sát:\s*(\d+)", str(matched_obs.get("content_text", "")))
+        m_comp = int(sc_m.group(1)) if sc_m else 8
+        candidate = NicheCandidateInput(
+            sku=str(matched_obs.get("record_id", "OBS-SKU")),
+            name=str(matched_obs.get("metric") or "Sản phẩm từ Market Workbench"),
+            category=str(matched_obs.get("topic", "TMĐT")).replace("Số liệu Workbench: ", ""),
+            region=str(matched_obs.get("region") or "Việt Nam"),
+            moq=200,
+            unit_price_vnd=m_price or 85000,
+            working_capital_vnd=ctx_working_capital if ctx_working_capital is not None else 50000000,
+            industry_growth_positive=True,
+            search_trend_non_declining=True,
+            competitor_count=m_comp,
+            competitor_threshold_defined=True,
+            has_supply_source=None,
+            has_sales_channel=None,
+            evidence_sources=[f"{matched_obs.get('record_id')}: {matched_obs.get('content_text', '')[:120]}"],
+        )
+        return NicheSuggestionResponse(
+            candidate=candidate,
+            reasoning=f"Đề xuất trực tiếp từ dữ liệu Market Workbench đã nạp ({matched_obs.get('content_text', '')}).",
+            data_label=str(matched_obs.get("data_label") or "assumption"),
+            suggestion_mode="seed_fallback",
+            grounded_chunks_used=[str(matched_obs.get("record_id", ""))],
+            available_seed_candidates=["BOX-CARTON-01", "FASHION-BASIC-01", "COSMETIC-ECO-01"],
+        )
+
     if any(k in q_lower for k in ["áo", "thời trang", "may mặc", "quần"]):
         candidate = NicheCandidateInput(
             sku="FASHION-BASIC-01",
@@ -334,7 +471,7 @@ def suggest_niche_candidate_from_data_hub(
             region="Toàn quốc",
             moq=500,
             unit_price_vnd=85000,
-            working_capital_vnd=60000000,
+            working_capital_vnd=ctx_working_capital if ctx_working_capital is not None else 60000000,
             industry_growth_positive=True,
             search_trend_non_declining=True,
             competitor_count=12,
@@ -352,7 +489,7 @@ def suggest_niche_candidate_from_data_hub(
             region="Hà Nội",
             moq=300,
             unit_price_vnd=45000,
-            working_capital_vnd=30000000,
+            working_capital_vnd=ctx_working_capital if ctx_working_capital is not None else 30000000,
             industry_growth_positive=True,
             search_trend_non_declining=True,
             competitor_count=6,
@@ -370,7 +507,7 @@ def suggest_niche_candidate_from_data_hub(
             region="TP.HCM",
             moq=1000,
             unit_price_vnd=65000,
-            working_capital_vnd=50000000,
+            working_capital_vnd=ctx_working_capital if ctx_working_capital is not None else 50000000,
             industry_growth_positive=True,
             search_trend_non_declining=True,
             competitor_count=8,

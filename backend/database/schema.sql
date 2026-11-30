@@ -56,6 +56,7 @@ END;
 -- 3. BẢNG TELEMETRY QUÁ TRÌNH TRÍCH XUẤT VÀ CON NGƯỜI XÁC NHẬN BÁO GIÁ
 CREATE TABLE IF NOT EXISTS extraction_telemetry (
     telemetry_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
     quote_id TEXT NOT NULL,
     model_id TEXT NOT NULL,
     ai_suggested_json TEXT NOT NULL,
@@ -132,20 +133,58 @@ CREATE TABLE IF NOT EXISTS market_observations (
     currency TEXT NOT NULL DEFAULT '',
     period_start TEXT NOT NULL,
     period_end TEXT NOT NULL,
-    period_granularity TEXT NOT NULL CHECK(period_granularity IN ('day', 'month', 'year')),
+    period_granularity TEXT NOT NULL CHECK(period_granularity IN ('day', 'month', 'quarter', 'year')),
     region TEXT NOT NULL DEFAULT '',
     source_ref TEXT NOT NULL,
     source_url TEXT NOT NULL DEFAULT '',
+    traffic_channel TEXT NOT NULL DEFAULT '',
+    creator_count INTEGER NOT NULL DEFAULT 0,
+    commission_pct REAL NOT NULL DEFAULT 0.0,
+    ad_spend_vnd REAL NOT NULL DEFAULT 0.0,
+    shop_type TEXT NOT NULL DEFAULT '',
+    variant_name TEXT NOT NULL DEFAULT '',
+    list_price_vnd REAL NOT NULL DEFAULT 0.0,
+    promo_type TEXT NOT NULL DEFAULT '',
     data_label TEXT NOT NULL CHECK(data_label IN ('actual', 'assumption', 'synthetic')),
     provenance TEXT NOT NULL DEFAULT 'user_upload',
+    period TEXT NOT NULL DEFAULT '',
+    category_l1 TEXT NOT NULL DEFAULT '',
+    category_l2 TEXT NOT NULL DEFAULT '',
+    shop_id TEXT NOT NULL DEFAULT '',
+    units INTEGER NOT NULL DEFAULT 0 CHECK(units >= 0),
+    source TEXT NOT NULL DEFAULT 'manual' CHECK(source IN ('kalodata', 'shopee', 'tiktok', 'manual')),
+    quality_flags_json TEXT NOT NULL DEFAULT '[]',
     imported_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(workspace_id, observation_key)
+);
+
+CREATE TABLE IF NOT EXISTS market_category_aliases (
+    alias_key TEXT PRIMARY KEY,
+    canonical_name TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_market_observations_metric_period
     ON market_observations(workspace_id, metric, period_granularity, period_start);
 CREATE INDEX IF NOT EXISTS idx_market_observations_dimensions
     ON market_observations(workspace_id, platform, category, region);
+CREATE VIEW IF NOT EXISTS market_observations_valid AS
+SELECT observation.*
+FROM market_observations AS observation
+WHERE observation.metric != 'gmv'
+   OR COALESCE(NULLIF(observation.product_id, ''), NULLIF(observation.product_name, '')) IS NULL
+   OR EXISTS (
+       SELECT 1
+       FROM market_observations AS order_observation
+       WHERE order_observation.workspace_id = observation.workspace_id
+         AND order_observation.metric = 'orders'
+         AND order_observation.metric_value > 0
+         AND order_observation.platform = observation.platform
+         AND order_observation.period_start = observation.period_start
+         AND order_observation.period_end = observation.period_end
+         AND order_observation.period_granularity = observation.period_granularity
+         AND COALESCE(NULLIF(order_observation.product_id, ''), NULLIF(order_observation.product_name, '')) =
+             COALESCE(NULLIF(observation.product_id, ''), NULLIF(observation.product_name, ''))
+   );
 CREATE INDEX IF NOT EXISTS idx_telemetry_quote ON extraction_telemetry(quote_id);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_events(actor);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_events(action_type);
@@ -184,10 +223,20 @@ CREATE INDEX IF NOT EXISTS idx_decision_records_quote ON decision_records(quote_
 CREATE INDEX IF NOT EXISTS idx_actual_events_decision ON actual_events(decision_id);
 
 -- 9. LỊCH SỬ TRAO ĐỔI CỐ VẤN AI THEO WORKSPACE
+CREATE TABLE IF NOT EXISTS advisor_chat_conversations (
+    conversation_id TEXT NOT NULL,
+    workspace_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT 'Cuộc trò chuyện mới',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (workspace_id, conversation_id)
+);
+
 CREATE TABLE IF NOT EXISTS advisor_chat_turns (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     turn_id TEXT NOT NULL UNIQUE,
     workspace_id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL DEFAULT 'legacy',
     question TEXT NOT NULL,
     context_json TEXT NOT NULL DEFAULT '{}',
     reply_json TEXT NOT NULL,
@@ -196,3 +245,36 @@ CREATE TABLE IF NOT EXISTS advisor_chat_turns (
 
 CREATE INDEX IF NOT EXISTS idx_advisor_chat_turns_workspace_seq
     ON advisor_chat_turns(workspace_id, seq);
+
+CREATE TABLE IF NOT EXISTS workspace_subscriptions (
+    workspace_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL DEFAULT 'free',
+    monthly_credits_limit INTEGER NOT NULL DEFAULT 25,
+    credits_used_this_month INTEGER NOT NULL DEFAULT 0,
+    bonus_credits INTEGER NOT NULL DEFAULT 0,
+    billing_period_ym TEXT NOT NULL DEFAULT '2026-11',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage_ledger (
+    ledger_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL,
+    action_type TEXT NOT NULL,
+    credits_cost INTEGER NOT NULL DEFAULT 1,
+    model_tier TEXT NOT NULL DEFAULT 'VietBiz G1',
+    estimated_vnd_cost INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_ledger_ws_created
+    ON ai_usage_ledger(workspace_id, created_at);
+
+CREATE TABLE IF NOT EXISTS enterprise_leads (
+    lead_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'default',
+    company_name TEXT NOT NULL,
+    contact_note TEXT NOT NULL,
+    team_size TEXT NOT NULL DEFAULT '',
+    monthly_gmv_tier TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

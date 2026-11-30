@@ -1,0 +1,42 @@
+[
+  {
+    "quote_id": "DEMO-QUOTE-MAU-A",
+    "supplier_name": "Xưởng Hộp Giấy Mẫu A (DỮ LIỆU GIẢ LẬP)",
+    "sku": "KRAFT-GATE-201510",
+    "product_name": "Hộp giấy kraft nắp gài 20 x 15 x 10 cm, in 1 màu",
+    "quantity": 1000,
+    "unit": "hộp",
+    "moq": 500,
+    "base_unit_price_vnd": 8500,
+    "shipping_fee_vnd": 300000,
+    "tax_vnd": 850000,
+    "other_cost_vnd": 0,
+    "spot_total_price_vnd": 9400000,
+    "quote_valid_until_day": 7,
+    "payment_schedule": [
+      {"day": 0, "amount_vnd": 4250000, "label": "Đặt cọc tiền hàng 50%"},
+      {"day": 10, "amount_vnd": 4250000, "label": "Tiền hàng còn lại 50%"}
+    ],
+    "source": "sample"
+  },
+  {
+    "quote_id": "DEMO-QUOTE-MAU-B",
+    "supplier_name": "Xưởng Hộp Giấy Mẫu B (DỮ LIỆU GIẢ LẬP)",
+    "sku": "KRAFT-GATE-201510",
+    "product_name": "Hộp giấy kraft nắp gài 20 x 15 x 10 cm, in 1 màu",
+    "quantity": 1000,
+    "unit": "hộp",
+    "moq": 500,
+    "base_unit_price_vnd": 8200,
+    "shipping_fee_vnd": 500000,
+    "tax_vnd": 820000,
+    "other_cost_vnd": 0,
+    "spot_total_price_vnd": 9300000,
+    "quote_valid_until_day": 10,
+    "payment_schedule": [
+      {"day": 0, "amount_vnd": 4100000, "label": "Đặt cọc tiền hàng 50%"},
+      {"day": 7, "amount_vnd": 4100000, "label": "Tiền hàng còn lại 50%"}
+    ],
+    "source": "sample"
+  }
+]

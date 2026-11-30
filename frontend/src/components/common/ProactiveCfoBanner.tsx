@@ -84,8 +84,8 @@ export function ProactiveCfoBanner({
     <section className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-control border border-primary/15 bg-primary/10 text-primary">
-            <Sparkles className="size-5" aria-hidden="true" />
+          <span className="grid size-12 shrink-0 place-items-center rounded-xl border border-primary/20 bg-gradient-to-br from-primary/15 to-primary/5 p-1">
+            <img src="/mascots/mascot-megaphone.webp" alt="" className="size-full object-contain" width={40} height={40} />
           </span>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -137,7 +137,13 @@ export function ProactiveCfoBanner({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded-control border px-2 py-0.5 text-2xs font-bold uppercase tracking-wide ${severityStyle}`}>
-                        {ins.severity}
+                        {ins.severity === 'CRITICAL'
+                          ? 'NGUY CẤP'
+                          : ins.severity === 'WARNING'
+                          ? 'CẢNH BÁO'
+                          : ins.severity === 'OPPORTUNITY'
+                          ? 'CƠ HỘI'
+                          : ins.severity}
                       </span>
                       <h4 className="text-sm font-semibold leading-snug text-fg">{ins.title}</h4>
                     </div>

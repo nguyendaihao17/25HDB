@@ -40,12 +40,29 @@ def compute_ccc(req: CccComputeRequest) -> CccMetrics:
     )
 
 
+_TAX_KEYWORDS = ("thuế", "vat", "gtgt", "tndn", "tncn", "nđ 117", "nd 117")
+_LOAN_KEYWORDS = ("vay", "lãi", "trả góp", "ngân hàng", "thấu chi", "vốn lưu động")
+
+
+def _classify_fixed_cost_reminder(cost: dict) -> tuple[str, str]:
+    """Phân loại khoản chi định kỳ thành TAX, LOAN hoặc FIXED_COST."""
+    raw_cat = str(cost.get("cost_category", "") or "").strip().lower()
+    label = str(cost.get("label") or "Khoản chi").strip()
+    label_lower = label.lower()
+
+    if raw_cat == "tax" or any(kw in label_lower for kw in _TAX_KEYWORDS):
+        return "TAX", f"Nghĩa vụ thuế (NĐ 117/2025 / kê khai quý): {label}"
+    if raw_cat in {"loan", "debt"} or any(kw in label_lower for kw in _LOAN_KEYWORDS):
+        return "LOAN", f"Trả nợ vay / Lãi định kỳ: {label}"
+    return "FIXED_COST", f"Chi phí vận hành: {label}"
+
+
 def generate_upcoming_reminders(
     purchase_outflows: List[dict] | None = None,
     fixed_costs: List[dict] | None = None,
     expected_inflows: List[dict] | None = None,
 ) -> RemindersResponse:
-    """Tổng hợp các mốc thu chi do doanh nghiệp đã khai báo trong 30 ngày đầu."""
+    """Tổng hợp các mốc thu chi do doanh nghiệp đã khai báo trong 30 ngày đầu (bao gồm TAX và LOAN nếu có)."""
     reminders: List[ReminderItem] = []
 
     for index, outflow in enumerate(purchase_outflows or []):
@@ -65,11 +82,12 @@ def generate_upcoming_reminders(
         day = int(cost.get("day", 0))
         amount = int(cost.get("amount_vnd", 0))
         if 1 <= day <= 30 and amount > 0:
+            category, title = _classify_fixed_cost_reminder(cost)
             reminders.append(ReminderItem(
                 reminder_id=f"REM_COST_{index}",
                 due_day=day,
-                title=f"Chi phí vận hành: {cost.get('label') or 'Khoản chi'}",
-                category="FIXED_COST",
+                title=title,
+                category=category,
                 amount_vnd=amount,
                 is_urgent=day <= 7,
             ))
@@ -81,7 +99,7 @@ def generate_upcoming_reminders(
             reminders.append(ReminderItem(
                 reminder_id=f"REM_INFLOW_{index}",
                 due_day=day,
-                title=f"Khoản thu dự kiến: {inflow.get('description') or 'Thu tiền'}",
+                title=f"Khoản thu dự kiến: {inflow.get('label') or inflow.get('description') or 'Thu tiền'}",
                 category="SETTLEMENT",
                 amount_vnd=amount,
                 is_urgent=False,

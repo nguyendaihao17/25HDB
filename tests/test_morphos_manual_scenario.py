@@ -1,7 +1,48 @@
 import unittest
 
+from pydantic import ValidationError
+
+from backend.ai.schemas import (
+    BusinessContextInput,
+    CfoInsightsRequest,
+    MorphosEvaluationRequest,
+    RunwayComputeRequest,
+    SourcingOptimizationInput,
+)
 from backend.engines.morphos_engine_b import evaluate_morphos_plan
 from backend.engines.morphos_input_builder import build_morphos_input
+
+MAX_SAFE_INTEGER = 9007199254740991
+
+
+class TestOpeningCashSafeInteger(unittest.TestCase):
+    def request_models(self, value):
+        return (
+            MorphosEvaluationRequest(initial_cash_vnd=value),
+            BusinessContextInput(initial_cash_vnd=value, min_reserve_vnd=0),
+            CfoInsightsRequest(initial_cash_vnd=value),
+            RunwayComputeRequest(initial_cash_vnd=value),
+            SourcingOptimizationInput(initial_cash_vnd=value),
+        )
+
+    def test_accepts_maximum_safe_integer(self):
+        for request in self.request_models(MAX_SAFE_INTEGER):
+            self.assertEqual(request.initial_cash_vnd, MAX_SAFE_INTEGER)
+
+    def test_rejects_values_above_maximum_safe_integer(self):
+        for request_model in (
+            MorphosEvaluationRequest,
+            BusinessContextInput,
+            CfoInsightsRequest,
+            RunwayComputeRequest,
+            SourcingOptimizationInput,
+        ):
+            with self.subTest(model=request_model.__name__):
+                with self.assertRaises(ValidationError):
+                    if request_model is BusinessContextInput:
+                        request_model(initial_cash_vnd=MAX_SAFE_INTEGER + 1, min_reserve_vnd=0)
+                    else:
+                        request_model(initial_cash_vnd=MAX_SAFE_INTEGER + 1)
 
 
 class TestMorphosManualScenario(unittest.TestCase):

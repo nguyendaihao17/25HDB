@@ -160,3 +160,79 @@ def test_staging_cannot_disable_auth_and_startup_validates(monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
     monkeypatch.setenv("ADMIN_TOKEN", "x" * 32)
     validate_auth_startup_config()
+
+
+def test_jwks_url_in_jwt_secret_is_not_used_as_hs256_secret(monkeypatch):
+    jwks_url = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json"
+    monkeypatch.setenv("SUPABASE_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", jwks_url)
+
+    forged_hs256 = jwt.encode(
+        {
+            "aud": "authenticated",
+            "exp": int(time.time()) + 600,
+            "iss": f"{SUPABASE_URL}/auth/v1",
+            "role": "authenticated",
+            "sub": str(uuid4()),
+            "workspace_memberships": [{"id": str(uuid4()), "name": "WS", "role": "owner"}],
+        },
+        jwks_url,
+        algorithm="HS256",
+    )
+
+    with pytest.raises(HTTPException) as error:
+        get_workspace_principal(f"Bearer {forged_hs256}", None)
+    assert error.value.status_code == 401
+
+
+def test_public_vs_authenticated_and_guest_endpoints(monkeypatch):
+    # 1. Production/auth-required: /healthz and /api/billing/plans stay public (200),
+    # while workspace routes and /api/ai/health return 401 without token.
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SUPABASE_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+
+    assert client.get("/healthz").status_code == 200
+    assert client.get("/api/billing/plans").status_code == 200
+    assert client.get("/api/ai/health").status_code == 401
+    assert client.post(
+        "/api/morphos/evaluate",
+        json={"manual_scenario": True, "sku": "SKU-1", "quantity": 10, "moq": 10, "base_unit_price_vnd": 1000, "quote_valid_until_day": 7, "initial_cash_vnd": 50000, "payment_schedule": [{"day": 0, "amount_vnd": 10000, "label": "Dot 1"}]},
+    ).status_code == 401
+
+    # 2. Development/guest mode (SUPABASE_AUTH_REQUIRED=false): tab endpoints return 200 (never 401/500)
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("SUPABASE_AUTH_REQUIRED", "false")
+    assert client.get("/api/billing/plans").status_code == 200
+    assert client.get("/api/ai/health").status_code == 200
+    assert client.get("/api/market/intelligence").status_code == 200
+    assert client.get("/api/market/analytics").status_code == 200
+    assert client.get("/api/quotes/sample").status_code == 200
+    assert client.get("/api/quotes/confirmed").status_code == 200
+    assert client.get("/api/morphos/benchmarks").status_code == 200
+    assert client.get("/api/decisions").status_code == 200
+    assert client.get("/api/survival/reminders").status_code == 200
+    assert client.post("/api/survival/true-margin", json=[]).status_code == 200
+    assert client.post(
+        "/api/morphos/evaluate",
+        json={"manual_scenario": True, "sku": "SKU-1", "quantity": 10, "moq": 10, "base_unit_price_vnd": 1000, "quote_valid_until_day": 7, "initial_cash_vnd": 50000, "payment_schedule": [{"day": 0, "amount_vnd": 10000, "label": "Dot 1"}]},
+    ).status_code == 200
+    assert client.post(
+        "/api/chat",
+        json={"messages": [{"role": "user", "content": "Xin chao"}]},
+    ).status_code == 200
+
+
+def test_settlement_import_to_inflows_persists_without_500(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("SUPABASE_AUTH_REQUIRED", "false")
+
+    resp = client.post(
+        "/api/settlement/import-to-inflows",
+        json={"inflows": [{"day": 7, "amount_vnd": 15000000, "label": "Shopee settlement", "platform": "shopee"}]},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["merged_count"] == 1
+    assert data["total_inflows"] >= 1

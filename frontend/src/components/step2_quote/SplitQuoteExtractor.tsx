@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { ClauseRisk, ConfirmedQuote, QuoteCrossCheckResult, QuoteExtractionResponse } from '../../types';
+import { ClauseRisk, ConfirmedQuote, QuoteAuditSummary, QuoteBuilderSeedDraft, QuoteCrossCheckResult, QuoteDeepAuditResponse, QuoteExtractionResponse, QuotePriceTier } from '../../types';
 import {
   FileText,
   ShieldCheck,
@@ -19,6 +19,10 @@ import {
   Plus,
   Trash2,
   Info,
+  FileSpreadsheet,
+  Scale,
+  Wallet,
+  Copy,
 } from 'lucide-react';
 import { Button } from '../common/Button';
 import { Card } from '../common/Card';
@@ -27,10 +31,33 @@ import { StatusPill } from '../common/StatusBadge';
 import { Skeleton } from '../common/Skeleton';
 import { formatVnd } from '../../utils/formatters';
 
+const VN_PHONE_REGEX =
+  /(?<![\dA-Za-z])(?:\(\+?84\)|\+?84|\(0\d{1,2}\)|0)(?:[\s.-]?[35789]\d(?:[\s.-]?\d){7}|[\s.-]?2\d(?:[\s.-]?\d){7,8})(?!\d)/g;
+const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+function maskQuotePii(text: string): string {
+  return text.replace(VN_PHONE_REGEX, '[SĐT_ĐÃ_ẨN]').replace(EMAIL_REGEX, '[EMAIL_ĐÃ_ẨN]');
+}
+
+const SAMPLE_QUOTE_TEXT = `BÁO GIÁ XƯỞNG BAO BÌ AN PHÁT (Liên hệ: 0912345678 - sale@anphatpack.vn)
+Mã hàng (SKU): BOX-CARTON-01
+Sản phẩm: Hộp bao bì carton đóng gói 3 lớp sóng E
+Số lượng đặt: 1.000 hộp (MOQ: 1.000 hộp)
+Đơn giá: 65.000 VND/hộp (Giá trả ngay 1 lần: 60.000.000 VND)
+Cước vận chuyển nội địa: 0 VND | Thuế VAT: 0 VND
+Điều kiện thanh toán 2 đợt:
+- Đợt 1 (Ngày 0): Thanh toán 35.000.000 VND khi lên đơn
+- Đợt 2 (Ngày 14): Thanh toán 30.000.000 VND trước khi giao hàng
+Hiệu lực báo giá: 7 ngày`;
+
 interface SplitQuoteExtractorProps {
   onQuoteConfirmed?: (confirmedQuoteData: ConfirmedQuote) => void;
   initialSku?: string;
   initialProductName?: string;
+  externalRawText?: string;
+  externalTextVersion?: number;
+  onSendToQuoteBuilder?: (seed: QuoteBuilderSeedDraft) => void;
+  hideInnerSubnav?: boolean;
 }
 
 interface FieldState {
@@ -45,11 +72,16 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   onQuoteConfirmed,
   initialSku,
   initialProductName,
+  externalRawText,
+  externalTextVersion = 0,
+  onSendToQuoteBuilder,
+  hideInnerSubnav = false,
 }) => {
   const { showToast } = useToast();
   const [rawText, setRawText] = useState<string>('');
   const [hasExtracted, setHasExtracted] = useState<boolean>(false);
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
+  const extractInFlightRef = useRef<boolean>(false);
   const [isConfirmingServer, setIsConfirmingServer] = useState<boolean>(false);
   const [maskPii, setMaskPii] = useState<boolean>(true);
   const [hoveredField, setHoveredField] = useState<string | null>(null);
@@ -58,9 +90,23 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
   const [confirmedSnapshotHash, setConfirmedSnapshotHash] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [clauseRisks, setClauseRisks] = useState<ClauseRisk[]>([]);
+  const [auditSummary, setAuditSummary] = useState<QuoteAuditSummary | null>(null);
+  const [supplierName, setSupplierName] = useState<string>('');
+  const [deepAudit, setDeepAudit] = useState<QuoteDeepAuditResponse | null>(null);
+  const [isAuditingDeep, setIsAuditingDeep] = useState<boolean>(false);
   const [isProcessingImage, setIsProcessingImage] = useState<boolean>(false);
+  const [extractionMeta, setExtractionMeta] = useState<{
+    currency?: string | null;
+    exchange_rate_to_vnd?: number | null;
+    incoterms?: string | null;
+    price_tiers?: QuotePriceTier[];
+    line_items?: Array<Record<string, any>>;
+  } | null>(null);
+  const extractedAtRef = useRef<number | null>(null);
+  const aiSuggestedSnapshotRef = useRef<Record<string, any> | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textFileInputRef = useRef<HTMLInputElement>(null);
 
   const [fields, setFields] = useState<Record<string, FieldState>>({
     sku: { label: 'Mã sản phẩm (SKU)', value: initialSku ?? '', confirmed: false, confidence: 0, snippet: '' },
@@ -98,16 +144,70 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     const timer = window.setTimeout(() => {
       api.crossValidateQuote(quantity, unitPrice, paymentSchedule.map(row => ({ amount_vnd: row.amount_vnd })))
         .then(result => { if (active) setMath({ key: mathKey, result }); })
-        .catch(() => { if (active) setMath({ key: mathKey, error: 'Không thể kiểm tra tổng thanh toán.' }); });
+        .catch(() => {
+          if (!active) return;
+          const expectedTotal = quantity * unitPrice;
+          const actualSum = paymentSchedule.reduce((sum, row) => sum + row.amount_vnd, 0);
+          const discrepancy = actualSum - expectedTotal;
+          setMath({
+            key: mathKey,
+            result: {
+              is_consistent: discrepancy === 0,
+              expected_total_vnd: expectedTotal,
+              actual_scheduled_sum_vnd: actualSum,
+              discrepancy_vnd: discrepancy,
+              detail: discrepancy === 0
+                ? 'Tổng lịch thanh toán khớp với tiền hàng.'
+                : `Tổng lịch thanh toán lệch ${Math.abs(discrepancy).toLocaleString('vi-VN')} VND so với tiền hàng.`,
+            },
+          });
+        });
     }, 250);
     return () => { active = false; window.clearTimeout(timer); };
   }, [canCheckMath, quantity, unitPrice, paymentSchedule, mathKey, mathRetry]);
+
+  useEffect(() => {
+    if (!maskPii || !rawText) return;
+    const masked = maskQuotePii(rawText);
+    if (masked === rawText) return;
+    const timer = window.setTimeout(() => {
+      setRawText(prev => {
+        const nextMasked = maskQuotePii(prev);
+        return nextMasked === prev ? prev : nextMasked;
+      });
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [maskPii, rawText]);
 
   const processExtractedResponse = (res: QuoteExtractionResponse) => {
     if (res.security_warnings && res.security_warnings.length > 0) {
       setSecurityWarnings(res.security_warnings);
     }
     setClauseRisks(res.clause_risks || []);
+    setAuditSummary(res.audit_summary ?? null);
+    setSupplierName(res.audit_summary?.detected_supplier_name ?? '');
+    setExtractionMeta({
+      currency: res.currency ?? null,
+      exchange_rate_to_vnd: res.exchange_rate_to_vnd ?? null,
+      incoterms: res.incoterms ?? null,
+      price_tiers: Array.isArray(res.price_tiers) ? res.price_tiers : [],
+      line_items: Array.isArray(res.line_items) ? res.line_items : [],
+    });
+    extractedAtRef.current = Date.now();
+    aiSuggestedSnapshotRef.current = {
+      sku: res.fields?.sku?.value ?? '',
+      product_name: res.fields?.product_name?.value ?? '',
+      quantity: res.fields?.quantity?.value ?? '',
+      unit: res.fields?.unit?.value ?? '',
+      moq: res.fields?.moq?.value ?? '',
+      base_unit_price_vnd: res.fields?.base_unit_price_vnd?.value ?? '',
+      shipping_fee_vnd: res.fields?.shipping_fee_vnd?.value ?? 0,
+      tax_vnd: res.fields?.tax_vnd?.value ?? 0,
+      other_cost_vnd: res.fields?.other_cost_vnd?.value ?? 0,
+      spot_total_price_vnd: res.fields?.spot_total_price_vnd?.value ?? '',
+      quote_valid_until_day: res.fields?.quote_valid_until_day?.value ?? '',
+      payment_schedule: res.fields?.payment_schedule?.value ?? [],
+    };
 
     setFields({
       sku: {
@@ -207,87 +307,161 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     setHasExtracted(true);
   };
 
-  const handleImageFile = async (file: File) => {
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Kích thước ảnh vượt quá 5MB. Vui lòng chọn ảnh nhỏ hơn.', 'error');
-      return;
-    }
-    const nameLower = file.name.toLowerCase();
-    const isImg = nameLower.endsWith('.png') || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg') || nameLower.endsWith('.webp');
-    if (!isImg) {
-      showToast('Chỉ chấp nhận định dạng ảnh PNG, JPEG, WEBP; từ chối SVG, GIF.', 'error');
-      return;
+  const handleMediaFiles = async (fileListInput: File[] | File) => {
+    const files = Array.isArray(fileListInput) ? fileListInput : [fileListInput];
+    if (files.length === 0) return;
+    for (const file of files) {
+      const nameLower = file.name.toLowerCase();
+      const isPdf = nameLower.endsWith('.pdf') || file.type === 'application/pdf';
+      const isImg = nameLower.endsWith('.png') || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg') || nameLower.endsWith('.webp');
+      if (!isImg && !isPdf) {
+        showToast('Chỉ chấp nhận ảnh PNG, JPEG, WEBP hoặc tài liệu PDF báo giá.', 'error');
+        return;
+      }
+      const maxSize = isPdf ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+      if (file.size > maxSize) {
+        showToast(`Tệp "${file.name}" vượt quá giới hạn dung lượng (${isPdf ? '10MB PDF' : '5MB ảnh'}).`, 'error');
+        return;
+      }
     }
 
-    if (isExtracting || isProcessingImage || isConfirmingServer) return;
+    if (extractInFlightRef.current || isExtracting || isProcessingImage || isConfirmingServer) return;
+    extractInFlightRef.current = true;
     setIsProcessingImage(true);
     setHasExtracted(false);
     setSecurityWarnings([]);
     setConfirmedSnapshotHash(null);
     try {
-      showToast('Cố vấn VietBiz đang đọc ảnh báo giá…', 'info');
-      const res = await api.extractQuoteImage(file);
+      showToast(`Cố vấn VietBiz đang đọc ${files.length} tệp báo giá…`, 'info');
+      const res = await api.extractQuoteFromMedia(files);
       processExtractedResponse(res);
-      setRawText(`[ẢNH BÁO GIÁ ĐÃ TẢI LÊN: ${file.name} (${(file.size / 1024).toFixed(1)} KB)]\nTrích xuất bằng Cố vấn VietBiz`);
-      showToast('Đã trích xuất thành công từ ảnh báo giá!', 'success');
+      const summaryLines = files.map((f) => `- ${f.name} (${(f.size / 1024).toFixed(1)} KB)`).join('\n');
+      setRawText(`[BÁO GIÁ ĐA PHƯƠNG THỨC (${files.length} tệp)]\n${summaryLines}\nTrích xuất bằng Cố vấn VietBiz`);
+      showToast(`Đã trích xuất thành công từ ${files.length} tệp báo giá!`, 'success');
     } catch (err: any) {
-      showToast(err.message || 'Lỗi trích xuất ảnh', 'error');
+      showToast(err.message || 'Lỗi trích xuất ảnh / PDF báo giá', 'error');
     } finally {
+      extractInFlightRef.current = false;
       setIsProcessingImage(false);
     }
   };
 
   const handleExtract = async () => {
-    if (isExtracting || isProcessingImage || isConfirmingServer) return;
+    if (extractInFlightRef.current || isExtracting || isProcessingImage || isConfirmingServer) return;
     if (!rawText.trim()) {
       showToast('Dán nội dung báo giá trước khi trích xuất.', 'warning');
       return;
     }
 
+    extractInFlightRef.current = true;
     setIsExtracting(true);
     setHasExtracted(false);
     setSecurityWarnings([]);
     setConfirmedSnapshotHash(null);
     try {
-      const textToSend = maskPii
-        ? rawText.replace(/09\d{8}/g, '[SĐT_ĐÃ_ẨN]').replace(/\S+@\S+\.\S+/g, '[EMAIL_ĐÃ_ẨN]')
-        : rawText;
+      const textToSend = maskPii ? maskQuotePii(rawText) : rawText;
+      if (maskPii && textToSend !== rawText) {
+        setRawText(textToSend);
+      }
       const res = await api.extractQuote(textToSend);
       processExtractedResponse(res);
-      showToast('Đã đọc báo giá. Hãy kiểm tra từng trường.', 'info');
+      const extractedCount = Object.values(res.fields ?? {}).filter(
+        (f: any) => f && f.value !== null && f.value !== undefined && String(f.value).trim() !== '',
+      ).length;
+      if (extractedCount === 0) {
+        showToast(
+          'Chưa nhận diện được trường báo giá nào trong văn bản. Hãy kiểm tra lại nội dung hoặc nhập thủ công.',
+          'warning',
+        );
+      } else {
+        showToast(`Đã trích xuất ${extractedCount} trường báo giá. Hãy kiểm tra và xác nhận.`, 'info');
+      }
     } catch (err: any) {
       showToast(`Lỗi trích xuất: ${err.message}`, 'error');
     } finally {
+      extractInFlightRef.current = false;
       setIsExtracting(false);
     }
   };
+
+  const handleTextDocumentFile = async (file: File) => {
+    const nameLower = file.name.toLowerCase();
+    if (!nameLower.endsWith('.txt') && !nameLower.endsWith('.csv') && !nameLower.endsWith('.md')) {
+      showToast('Chỉ hỗ trợ tệp văn bản .TXT, .CSV, .MD (hoặc ảnh PNG/JPEG/WEBP).', 'warning');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (text.length > 20000) {
+        showToast('Tệp vượt quá giới hạn 20.000 ký tự — đã cắt bớt phần cuối.', 'warning');
+      }
+      const sliced = text.slice(0, 20000);
+      setHasExtracted(false);
+      setAuditSummary(null);
+      setRawText(maskPii ? maskQuotePii(sliced) : sliced);
+      showToast(`Đã nạp tệp: ${file.name}`, 'info');
+    } catch {
+      showToast('Không thể đọc nội dung tệp văn bản.', 'error');
+    }
+  };
+
+  useEffect(() => {
+    if (!externalRawText || externalTextVersion <= 0) return;
+    const textToLoad = maskPii ? maskQuotePii(externalRawText) : externalRawText;
+    setRawText(textToLoad);
+    setHasExtracted(false);
+    setSecurityWarnings([]);
+    setConfirmedSnapshotHash(null);
+    let cancelled = false;
+    setIsExtracting(true);
+    api.extractQuote(textToLoad, 'bao_gia_tao_moi.txt')
+      .then(res => {
+        if (!cancelled) {
+          processExtractedResponse(res);
+          showToast('VietBiz AI đã phân tích & kiểm toán xong báo giá.', 'success');
+        }
+      })
+      .catch(err => {
+        if (!cancelled) showToast(`Lỗi phân tích tự động: ${err?.message || 'Thử lại'}`, 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setIsExtracting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalTextVersion]);
 
   // Drag and drop file text or image
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragging(false);
     if (isExtracting || isProcessingImage || isConfirmingServer) return;
-    const files = e.dataTransfer.files;
+    const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
-      const file = files[0];
-      const nameLower = file.name.toLowerCase();
-      if (nameLower.endsWith('.png') || nameLower.endsWith('.jpg') || nameLower.endsWith('.jpeg') || nameLower.endsWith('.webp') || file.type.startsWith('image/')) {
-        await handleImageFile(file);
-      } else if (nameLower.endsWith('.txt')) {
-        try {
-          const text = await file.text();
-          if (text.length > 20000) {
-            showToast('Tệp vượt quá giới hạn 20.000 ký tự.', 'error');
-            return;
-          }
-          setHasExtracted(false);
-          setRawText(text);
-          showToast(`Đã nạp tệp: ${file.name}`, 'info');
-        } catch (err) {
-          showToast('Không thể đọc nội dung tệp văn bản.', 'error');
-        }
+      const mediaFiles = files.filter((file) => {
+        const nameLower = file.name.toLowerCase();
+        return (
+          nameLower.endsWith('.png') ||
+          nameLower.endsWith('.jpg') ||
+          nameLower.endsWith('.jpeg') ||
+          nameLower.endsWith('.webp') ||
+          nameLower.endsWith('.pdf') ||
+          file.type.startsWith('image/') ||
+          file.type === 'application/pdf'
+        );
+      });
+      if (mediaFiles.length > 0) {
+        await handleMediaFiles(mediaFiles);
       } else {
-        showToast('Chọn tệp TXT, PNG, JPEG hoặc WEBP.', 'warning');
+        const first = files[0];
+        const nameLower = first.name.toLowerCase();
+        if (nameLower.endsWith('.txt') || nameLower.endsWith('.csv') || nameLower.endsWith('.md')) {
+          await handleTextDocumentFile(first);
+        } else {
+          showToast('Chọn tệp TXT, CSV, MD hoặc nhiều ảnh PNG/JPEG/WEBP/PDF.', 'warning');
+        }
       }
     }
   };
@@ -297,8 +471,13 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     setHoveredField(fieldKey);
     if (snippet && textareaRef.current && rawText) {
       const idx = rawText.indexOf(snippet);
-      if (idx !== -1) {
-        textareaRef.current.setSelectionRange(idx, idx + snippet.length);
+      const valLen = textareaRef.current.value.length;
+      if (idx !== -1 && idx + snippet.length <= valLen) {
+        try {
+          textareaRef.current.setSelectionRange(idx, idx + snippet.length);
+        } catch {
+          // Ignore selection errors when textarea is detached/unfocused
+        }
       }
     }
   };
@@ -371,12 +550,48 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           amount_vnd: Number(p.amount_vnd),
           label: p.label,
         })),
+        supplier_name: supplierName.trim() || undefined,
         source: 'extracted' as const,
       };
 
       const serverConfirmRes = await api.confirmQuote(confirmPayload);
       if (serverConfirmRes.status !== 'CONFIRMED') throw new Error('Máy chủ chưa xác nhận báo giá.');
       setConfirmedSnapshotHash(serverConfirmRes.content_hash);
+
+      // Submit extraction telemetry (non-blocking) to help self-calibrate extraction accuracy
+      const aiSnapshot = aiSuggestedSnapshotRef.current;
+      const comparableKeys = [
+        'sku',
+        'product_name',
+        'quantity',
+        'unit',
+        'moq',
+        'base_unit_price_vnd',
+        'shipping_fee_vnd',
+        'tax_vnd',
+        'other_cost_vnd',
+        'spot_total_price_vnd',
+        'quote_valid_until_day',
+      ] as const;
+      const editedFieldsCount = aiSnapshot
+        ? comparableKeys.reduce((count, k) => {
+            const orig = String(aiSnapshot[k] ?? '').trim();
+            const curr = String((confirmPayload as Record<string, any>)[k] ?? '').trim();
+            return orig !== curr ? count + 1 : count;
+          }, 0)
+        : 0;
+      const timeToConfirmMs = extractedAtRef.current ? Math.max(0, Date.now() - extractedAtRef.current) : 0;
+      void api
+        .submitExtractionTelemetry({
+          quote_id: confirmPayload.quote_id,
+          ai_suggested_json: JSON.stringify(aiSnapshot ?? {}),
+          user_confirmed_json: JSON.stringify(confirmPayload),
+          edited_fields_count: editedFieldsCount,
+          time_to_confirm_ms: timeToConfirmMs,
+        })
+        .catch(() => {
+          // Non-blocking telemetry failure
+        });
 
       if (onQuoteConfirmed) {
         onQuoteConfirmed(confirmPayload);
@@ -390,9 +605,122 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
     }
   };
 
+  useEffect(() => {
+    setDeepAudit(null);
+  }, [rawText, auditSummary]);
+
+  const handleRunDeepAudit = async () => {
+    if (isAuditingDeep) return;
+    setIsAuditingDeep(true);
+    try {
+      const res = await api.aiAuditQuote({
+        raw_text: rawText,
+        sku: String(fields.sku.value || '').trim(),
+        product_name: String(fields.product_name.value || '').trim(),
+        quantity: liveQty > 0 ? liveQty : 1,
+        moq: Math.max(1, Math.round(Number(fields.moq.value) || liveQty || 1)),
+        base_unit_price_vnd: liveUnitPrice,
+        shipping_fee_vnd: liveShip,
+        tax_vnd: liveTax,
+        other_cost_vnd: liveOther,
+        spot_total_price_vnd: fields.spot_total_price_vnd.value ? Math.round(Number(fields.spot_total_price_vnd.value)) : undefined,
+        quote_valid_until_day: fields.quote_valid_until_day.value !== '' ? Math.round(Number(fields.quote_valid_until_day.value)) : undefined,
+        supplier_name: supplierName || undefined,
+        payment_schedule: paymentSchedule.map((p) => ({
+          day: Number.isFinite(p.day) ? Math.max(0, Math.round(p.day)) : 0,
+          amount_vnd: Number.isFinite(p.amount_vnd) ? Math.max(0, Math.round(p.amount_vnd)) : 0,
+          label: p.label,
+        })),
+      });
+      setDeepAudit(res);
+      showToast('AI đã kiểm toán sâu báo giá và soạn 3 kịch bản đàm phán.', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Chưa chạy được kiểm toán sâu AI.', 'error');
+    } finally {
+      setIsAuditingDeep(false);
+    }
+  };
+
+  const liveQty = Math.max(0, Math.round(Number(fields.quantity.value) || 0));
+  const liveUnitPrice = Math.max(0, Math.round(Number(fields.base_unit_price_vnd.value) || 0));
+  const liveShip = Math.max(0, Math.round(Number(fields.shipping_fee_vnd.value) || 0));
+  const liveTax = Math.max(0, Math.round(Number(fields.tax_vnd.value) || 0));
+  const liveOther = Math.max(0, Math.round(Number(fields.other_cost_vnd.value) || 0));
+  const liveMerchTotal = liveQty > 0 && liveUnitPrice > 0 ? liveQty * liveUnitPrice : auditSummary?.merchandise_total_vnd ?? 0;
+  const liveSurchargeTotal = liveShip + liveTax + liveOther;
+  const liveTotalLanded = liveMerchTotal + liveSurchargeTotal;
+  const liveUnitLanded = liveQty > 0 && liveTotalLanded > 0 ? Math.floor(liveTotalLanded / liveQty) : liveUnitPrice;
+  const liveSurchargePct = liveMerchTotal > 0 ? Math.round((liveSurchargeTotal * 1000) / liveMerchTotal) / 10 : 0;
+  const liveScheduleSum = paymentSchedule.reduce((s, r) => s + (Number.isFinite(r.amount_vnd) ? Math.max(0, r.amount_vnd) : 0), 0);
+  const liveDay0Sum = paymentSchedule.reduce((s, r) => s + (r.day === 0 && Number.isFinite(r.amount_vnd) ? Math.max(0, r.amount_vnd) : 0), 0);
+  const liveDay0Pct = liveScheduleSum > 0 ? Math.round((liveDay0Sum * 1000) / liveScheduleSum) / 10 : auditSummary?.day0_upfront_pct ?? null;
+
   return (
     <div className="quote-extractor space-y-5">
-      <div className="quote-assurance flex flex-wrap items-center justify-between gap-3 rounded-card border border-border px-4 py-3 text-sm">
+      {!hideInnerSubnav && (
+        <nav aria-label="Điều hướng phân hệ Báo giá" className="quote-subnav">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+              <FileText className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-primary">Không gian Bóc tách & Đối chiếu Báo giá</p>
+              <p className="truncate text-xs text-muted">Phân tích báo giá, kiểm tra điều khoản rủi ro & so sánh nhà cung cấp</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'quote-source-card', label: '01. Dán / Tải báo giá' },
+              { id: 'quote-review-card', label: '02. Đối chiếu trường' },
+              { id: 'supplier-comparison', label: '03. So sánh NCC' },
+            ].map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                className="market-subnav-link focus-ring"
+              >
+                <span>{label}</span>
+              </button>
+            ))}
+            <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              hasExtracted
+                ? 'border-success/25 bg-success/10 text-success'
+                : 'border-primary/20 bg-primary/10 text-primary'
+            }`}>
+              {hasExtracted ? `${confirmedCount}/${totalFields} đã duyệt` : 'Chờ trích xuất'}
+            </span>
+          </div>
+        </nav>
+      )}
+
+      {/* Autonomous Extraction Pipeline Strip */}
+      <div className="grid gap-2 rounded-card border border-border bg-surface p-3 sm:grid-cols-4">
+        {[
+          { step: '01', label: 'Đọc & Che PII', done: rawText.trim().length > 0 },
+          { step: '02', label: 'Bóc tách 11 trường', done: hasExtracted },
+          { step: '03', label: 'Đối chiếu Số học', done: Boolean(crossCheck?.is_consistent || acceptMismatch) },
+          { step: '04', label: 'Kiểm toán Giá về kho', done: hasExtracted && liveTotalLanded > 0 },
+        ].map(stage => (
+          <div
+            key={stage.step}
+            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+              stage.done ? 'border-success/30 bg-success/8 text-fg' : 'border-border bg-surface-2 text-muted'
+            }`}
+          >
+            <span
+              className={`grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold ${
+                stage.done ? 'bg-success text-white' : 'bg-border/60 text-muted'
+              }`}
+            >
+              {stage.done ? '✓' : stage.step}
+            </span>
+            <span className="truncate font-medium">{stage.label}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="quote-assurance flex flex-wrap items-center justify-between gap-3 border border-border px-4 py-3 text-sm">
         <div className="flex items-start gap-2.5">
           <span className="section-icon" aria-hidden="true"><ShieldCheck className="size-4" /></span>
           <div className="self-center">
@@ -401,7 +729,18 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
           </div>
         </div>
         <label className="flex min-h-8 cursor-pointer items-center gap-2 text-caption text-muted hover:text-fg">
-          <input type="checkbox" checked={maskPii} onChange={e => setMaskPii(e.target.checked)} className="accent-primary" />
+          <input
+            type="checkbox"
+            checked={maskPii}
+            onChange={e => {
+              const checked = e.target.checked;
+              setMaskPii(checked);
+              if (checked) {
+                setRawText(prev => maskQuotePii(prev));
+              }
+            }}
+            className="accent-primary"
+          />
           Ẩn SĐT/email trong văn bản dán
         </label>
       </div>
@@ -418,14 +757,40 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
         </div>
       )}
 
-      <div className="quote-extractor-grid grid items-start gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <Card className="quote-source-card space-y-3 xl:sticky xl:top-[4.75rem]">
+      <div className="quote-extractor-grid grid items-start gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <Card id="quote-source-card" className="quote-source-card scroll-mt-24 space-y-3 xl:sticky xl:top-[4.75rem]">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2.5">
               <span className="section-icon" aria-hidden="true"><FileText className="size-4" /></span>
               <label htmlFor="raw-quote-textarea" className="cursor-pointer text-h3 font-semibold text-fg">Văn bản báo giá gốc</label>
             </div>
-            <span className="text-caption text-muted">Kéo thả TXT hoặc ảnh</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isExtracting || isProcessingImage || isConfirmingServer}
+                onClick={() => {
+                  const nextText = maskPii ? maskQuotePii(SAMPLE_QUOTE_TEXT) : SAMPLE_QUOTE_TEXT;
+                  setRawText(nextText);
+                  setHasExtracted(false);
+                }}
+                className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
+              >
+                Dùng báo giá mẫu
+              </button>
+              {rawText && (
+                <button
+                  type="button"
+                  disabled={isExtracting || isProcessingImage || isConfirmingServer}
+                  onClick={() => {
+                    setRawText('');
+                    setHasExtracted(false);
+                  }}
+                  className="rounded-full border border-border bg-surface-2 px-2.5 py-1 text-[11px] font-medium text-muted transition hover:text-fg disabled:opacity-50"
+                >
+                  Xóa
+                </button>
+              )}
+            </div>
           </div>
           <div
             onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
@@ -439,7 +804,32 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
               maxLength={20000}
               value={rawText}
               disabled={isExtracting || isProcessingImage || isConfirmingServer}
-              onChange={e => { setRawText(e.target.value); setHasExtracted(false); }}
+              onPaste={e => {
+                if (!maskPii) return;
+                const pasted = e.clipboardData.getData('text');
+                if (!pasted) return;
+                e.preventDefault();
+                const el = e.currentTarget;
+                const start = el.selectionStart ?? rawText.length;
+                const end = el.selectionEnd ?? rawText.length;
+                const merged = rawText.slice(0, start) + pasted + rawText.slice(end);
+                setRawText(maskQuotePii(merged).slice(0, 20000));
+                setHasExtracted(false);
+              }}
+              onChange={e => {
+                const next = e.target.value;
+                if (maskPii && (next.length - rawText.length > 1 || /[\s,;)]$/.test(next))) {
+                  setRawText(maskQuotePii(next));
+                } else {
+                  setRawText(next);
+                }
+                setHasExtracted(false);
+              }}
+              onBlur={() => {
+                if (maskPii) {
+                  setRawText(prev => maskQuotePii(prev));
+                }
+              }}
               placeholder="Dán báo giá của nhà cung cấp hoặc kéo tệp vào đây…"
               className="focus-ring block min-h-[12rem] w-full resize-y rounded-control border border-border bg-surface-2 p-3.5 text-sm leading-relaxed text-fg placeholder:text-muted sm:min-h-[15rem]"
             />
@@ -450,46 +840,82 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
               </div>
             )}
           </div>
-          <div className="text-right text-caption tabular-nums text-muted">{rawText.length.toLocaleString('vi-VN')} / 20.000 ký tự</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-caption tabular-nums">
+            {rawText.length >= 20000 ? (
+              <span className="font-semibold text-warning" role="status">
+                Đã chạm giới hạn tối đa 20.000 ký tự — phần nội dung dư đã được cắt bớt.
+              </span>
+            ) : (
+              <span className="text-muted">Hỗ trợ dán văn bản báo giá Zalo/Email hoặc kéo thả tệp TXT/Ảnh</span>
+            )}
+            <span className={rawText.length >= 20000 ? 'font-bold text-warning' : 'text-muted'}>
+              {rawText.length.toLocaleString('vi-VN')} / 20.000 ký tự
+            </span>
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          {/* Tải ảnh báo giá */}
-          <input
-            type="file"
-            ref={fileInputRef}
-            className="hidden"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={(e) => {
-              if (e.target.files && e.target.files.length > 0) {
-                handleImageFile(e.target.files[0]);
-              }
-            }}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            isLoading={isProcessingImage}
-            disabled={isExtracting || isConfirmingServer}
-            leftIcon={<ImageIcon className="w-3.5 h-3.5 text-info" />}
-          >
-            <span>{isProcessingImage ? 'Đang đọc ảnh...' : 'Tải ảnh báo giá'}</span>
-          </Button>
+          {/* Tải ảnh báo giá hoặc tệp văn bản */}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="file"
+              ref={fileInputRef}
+              className="hidden"
+              multiple
+              accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  void handleMediaFiles(Array.from(e.target.files));
+                }
+                e.target.value = '';
+              }}
+            />
+            <input
+              type="file"
+              ref={textFileInputRef}
+              className="hidden"
+              accept=".txt,.csv,.md,text/plain,text/csv"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  handleTextDocumentFile(e.target.files[0]);
+                }
+                e.target.value = '';
+              }}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+              isLoading={isProcessingImage}
+              disabled={isExtracting || isConfirmingServer}
+              leftIcon={<ImageIcon className="w-3.5 h-3.5 text-info" />}
+            >
+              <span>{isProcessingImage ? 'Đang đọc tệp...' : 'Tải ảnh / PDF báo giá'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => textFileInputRef.current?.click()}
+              disabled={isExtracting || isProcessingImage || isConfirmingServer}
+              leftIcon={<Upload className="w-3.5 h-3.5 text-primary" />}
+            >
+              <span>Tải tệp TXT / CSV</span>
+            </Button>
+          </div>
 
           <Button
             variant="primary"
             size="sm"
             onClick={handleExtract}
             isLoading={isExtracting}
-            disabled={!rawText.trim() || isProcessingImage || isConfirmingServer} disabledTooltip="Dán hoặc tải nội dung báo giá trước."
+            disabled={isExtracting || !rawText.trim() || isProcessingImage || isConfirmingServer} disabledTooltip="Dán hoặc tải nội dung báo giá trước."
             leftIcon={<Sparkles className="w-3.5 h-3.5" />}
           >
-            {isExtracting ? 'Đang đọc...' : 'Trích xuất báo giá'}
+            {isExtracting ? 'Đang đọc...' : 'Phân tích báo giá'}
           </Button>
           </div>
           <p className="text-caption text-muted">Ảnh được gửi đến dịch vụ AI bên ngoài sau khi loại metadata. Hãy che thông tin cá nhân trên ảnh trước khi tải.</p>
         </Card>
         <div className="min-w-0 space-y-4">
-          <Card className="quote-review-card flex flex-col justify-between space-y-4">
+          <Card id="quote-review-card" className="quote-review-card scroll-mt-24 flex flex-col justify-between space-y-4">
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3 mb-3">
                 <div className="flex items-center gap-2.5">
@@ -530,8 +956,8 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                 <div className="quote-review-empty space-y-4 py-6">
                   <EmptyState
                     icon={<FileText className="w-6 h-6" />}
-                    title="Chờ trích xuất báo giá"
-                    description="Dán báo giá và chọn Trích xuất báo giá. Các trường cần đối chiếu sẽ xuất hiện ở đây."
+                    title="Chờ phân tích báo giá"
+                    description="Dán báo giá và chọn Phân tích báo giá. Các trường cần đối chiếu sẽ xuất hiện ở đây."
                   />
                   {isExtracting && <div role="status" aria-label="Đang trích xuất" className="space-y-2">
                     <Skeleton className="h-12 w-full" />
@@ -706,6 +1132,224 @@ export const SplitQuoteExtractor: React.FC<SplitQuoteExtractorProps> = ({
                       <input type="checkbox" checked={acceptMismatch} onChange={event => setAcceptMismatch(event.target.checked)} className="mt-1 accent-danger" />
                       <span>Tôi đã kiểm tra khoản chênh lệch <strong className="tabular-nums">{formatVnd(Math.abs(crossCheck.discrepancy_vnd ?? 0))}</strong> và muốn tiếp tục thẩm định.</span>
                     </label>
+                  )}
+                </div>
+              )}
+
+              {/* Multi-currency / Exchange Rate / Incoterms / MOQ Price Tiers */}
+              {hasExtracted &&
+                extractionMeta &&
+                ((extractionMeta.currency && extractionMeta.currency !== 'VND') ||
+                  extractionMeta.exchange_rate_to_vnd ||
+                  extractionMeta.incoterms ||
+                  (extractionMeta.price_tiers && extractionMeta.price_tiers.length > 0)) && (
+                  <div className="mt-4 rounded-card border border-info/30 bg-info/5 p-3.5 text-xs space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-fg">
+                        Thông số Ngoại tệ &amp; Bậc thang MOQ AI đọc được
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                        {extractionMeta.currency && (
+                          <span className="rounded bg-surface px-2 py-0.5 font-semibold text-primary border border-border">
+                            Tiền tệ gốc: {extractionMeta.currency}
+                          </span>
+                        )}
+                        {extractionMeta.exchange_rate_to_vnd && (
+                          <span className="rounded bg-surface px-2 py-0.5 font-semibold text-fg border border-border">
+                            Tỷ giá quy đổi: {extractionMeta.exchange_rate_to_vnd.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} VND/{extractionMeta.currency || 'đơn vị'}
+                          </span>
+                        )}
+                        {extractionMeta.incoterms && (
+                          <span className="rounded bg-surface px-2 py-0.5 font-semibold text-fg border border-border">
+                            Incoterms: {extractionMeta.incoterms}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {extractionMeta.price_tiers && extractionMeta.price_tiers.length > 0 && (
+                      <div className="overflow-x-auto rounded border border-border bg-surface">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="bg-surface-2 text-muted">
+                            <tr>
+                              <th className="px-2.5 py-1.5 font-semibold">Bậc số lượng (MOQ)</th>
+                              <th className="px-2.5 py-1.5 text-right font-semibold">Đơn giá</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/70 font-mono">
+                            {extractionMeta.price_tiers.map((tier, tIdx) => (
+                              <tr key={tIdx}>
+                                <td className="px-2.5 py-1.5 text-fg">
+                                  {tier.label ||
+                                    `${tier.min_qty ?? 1}${tier.max_qty ? ` – ${tier.max_qty}` : '+'}`}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right font-semibold text-primary">
+                                  {tier.unit_price != null
+                                    ? (tier.currency || extractionMeta.currency || 'VND') === 'VND'
+                                      ? formatVnd(Number(tier.unit_price))
+                                      : `${Number(tier.unit_price).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${tier.currency || extractionMeta.currency}`
+                                    : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              {/* Executive Quote Audit Dossier */}
+              {hasExtracted && (liveMerchTotal > 0 || auditSummary) && (
+                <div className="mt-4 rounded-card border border-primary/25 bg-primary/[0.04] p-3.5 text-caption space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-primary/15 pb-2">
+                    <div className="flex items-center gap-2">
+                      <Scale className="size-4 text-primary shrink-0" />
+                      <span className="font-semibold text-fg">Hồ sơ Kiểm toán Báo giá AI</span>
+                      {supplierName && (
+                        <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-muted border border-border">
+                          NCC: {supplierName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {auditSummary && (
+                        <span className="tabular-nums text-[11px] font-semibold text-muted">
+                          Rủi ro: <strong className="text-fg">{auditSummary.risk_score}/100</strong>
+                        </span>
+                      )}
+                      <StatusPill
+                        tone={
+                          auditSummary?.audit_verdict === 'AN TOÀN'
+                            ? 'success'
+                            : auditSummary?.audit_verdict === 'RỦI RO CAO'
+                            ? 'danger'
+                            : 'warning'
+                        }
+                      >
+                        {auditSummary?.audit_verdict || 'CẦN ĐỐI CHIẾU'}
+                      </StatusPill>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-lg border border-border bg-surface p-2.5">
+                      <span className="text-[11px] text-muted block">Tiền hàng gốc</span>
+                      <strong className="font-display text-sm tabular-nums text-fg">{formatVnd(liveMerchTotal)}</strong>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface p-2.5">
+                      <span className="text-[11px] text-muted block">Phụ phí (Ship+VAT+Khác)</span>
+                      <strong className="font-display text-sm tabular-nums text-fg">
+                        {formatVnd(liveSurchargeTotal)}{' '}
+                        <span className="text-[10px] font-normal text-muted">({liveSurchargePct}%)</span>
+                      </strong>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface p-2.5">
+                      <span className="text-[11px] text-muted block">Giá về kho thực / đv</span>
+                      <strong className="font-display text-sm tabular-nums text-primary">{formatVnd(liveUnitLanded)}</strong>
+                    </div>
+                    <div className="rounded-lg border border-border bg-surface p-2.5">
+                      <span className="text-[11px] text-muted block">Ứng trước Ngày 0</span>
+                      <strong className="font-display text-sm tabular-nums text-fg">
+                        {liveDay0Pct != null ? `${liveDay0Pct}%` : 'Chưa rõ'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {auditSummary?.spot_vs_installment_spread_vnd != null && auditSummary.spot_vs_installment_spread_vnd > 0 && (
+                    <p className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning font-medium">
+                      Chênh lệch trả chậm so với trả ngay: <strong>+{formatVnd(auditSummary.spot_vs_installment_spread_vnd)}</strong> ({auditSummary.spot_vs_installment_spread_pct}%).
+                    </p>
+                  )}
+
+                  {auditSummary?.action_items && auditSummary.action_items.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Khuyến nghị đàm phán & kiểm tra:</p>
+                      <ul className="list-disc list-inside space-y-0.5 text-xs text-fg">
+                        {auditSummary.action_items.map((act, i) => (
+                          <li key={i}>{act}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/15 pt-2.5">
+                    <span className="text-[11px] text-muted flex items-center gap-1">
+                      <Wallet className="size-3.5 text-primary" /> Dùng giá về kho {formatVnd(liveUnitLanded)} cho nghiệp vụ tiếp theo:
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        isLoading={isAuditingDeep}
+                        onClick={() => void handleRunDeepAudit()}
+                        leftIcon={<Sparkles className="size-3.5" />}
+                      >
+                        {isAuditingDeep ? 'Đang kiểm toán…' : 'AI Kiểm toán sâu & Kịch bản Đàm phán'}
+                      </Button>
+                      {onSendToQuoteBuilder && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            onSendToQuoteBuilder({
+                              mode: 'sales',
+                              sku: String(fields.sku.value || '').trim() || 'SKU-01',
+                              productName: String(fields.product_name.value || '').trim() || 'Sản phẩm',
+                              unit: String(fields.unit.value || '').trim() || 'đơn vị',
+                              quantity: liveQty > 0 ? liveQty : 100,
+                              costUnitVnd: liveUnitLanded,
+                              unitPriceVnd: Math.round(liveUnitLanded * 1.25),
+                              shippingFeeVnd: liveShip,
+                              validDays: Number(fields.quote_valid_until_day.value) || 15,
+                            })
+                          }
+                          leftIcon={<FileSpreadsheet className="size-3.5 text-primary" />}
+                        >
+                          Tạo Báo giá bán lại (+25%)
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {deepAudit && (
+                    <div className="space-y-3 rounded-xl border border-primary/25 bg-surface p-3 mt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                        <span className="font-semibold text-fg flex items-center gap-1.5">
+                          <Sparkles className="size-3.5 text-primary" /> Kết luận Kiểm toán Sâu & 3 Kịch bản Phản hồi NCC
+                        </span>
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                          {deepAudit.mode === 'gemini_live' ? 'Gemini Live' : 'Engine Tất định'} · {deepAudit.risk_score}/100
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-fg">{deepAudit.executive_summary}</p>
+                      <div className="space-y-2">
+                        {deepAudit.negotiation_scripts.map((sc) => (
+                          <div key={sc.script_id} className="rounded-lg border border-border bg-surface-2 p-2.5 space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="font-semibold text-xs text-fg">{sc.title}</p>
+                                <p className="text-[11px] text-muted">{sc.goal}</p>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(sc.message_text);
+                                  showToast('Đã sao chép mẫu tin nhắn đàm phán!', 'success');
+                                }}
+                                leftIcon={<Copy className="size-3" />}
+                              >
+                                Sao chép
+                              </Button>
+                            </div>
+                            <p className="rounded border border-border/70 bg-surface px-2.5 py-2 text-[11px] leading-relaxed text-fg">
+                              {sc.message_text}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               )}

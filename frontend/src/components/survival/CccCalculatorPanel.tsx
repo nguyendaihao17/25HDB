@@ -109,6 +109,79 @@ export function CccCalculatorPanel() {
         </div>
       </div>
 
+      <div className="mt-4 rounded-panel border border-border bg-surface-2/30 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-fg">
+            Sơ đồ Dòng thời gian Vòng quay Tiền mặt (Gantt Timeline)
+          </span>
+          <span className="font-mono text-2xs text-muted">
+            Tổng chu kỳ hàng & đối soát: <strong>{dio + dso} ngày</strong> vs Hạn nợ NCC: <strong>{dpo} ngày</strong>
+          </span>
+        </div>
+
+        {(() => {
+          const totalCycle = Math.max(1, dio + dso, dpo);
+          const dioPct = Math.min(100, Math.round((dio / totalCycle) * 100));
+          const dsoPct = Math.min(100 - dioPct, Math.round((dso / totalCycle) * 100));
+          const dpoPct = Math.min(100, Math.round((dpo / totalCycle) * 100));
+          const gapPct = Math.max(0, 100 - dpoPct);
+
+          return (
+            <div className="space-y-2.5 text-2xs">
+              <div>
+                <div className="mb-1 flex justify-between text-muted">
+                  <span>1. Hành trình hàng hóa → tiền về ví ({dio + dso} ngày)</span>
+                  <span className="font-mono">DIO ({dio}d) + DSO ({dso}d)</span>
+                </div>
+                <div className="flex h-6 w-full overflow-hidden rounded-control border border-border bg-surface">
+                  <div
+                    style={{ width: `${dioPct}%` }}
+                    className="flex items-center justify-center bg-indigo-600 px-1.5 font-mono font-bold text-white truncate"
+                    title={`Tồn kho DIO: ${dio} ngày`}
+                  >
+                    {dioPct >= 14 ? `Tồn kho ${dio}d` : ''}
+                  </div>
+                  <div
+                    style={{ width: `${dsoPct}%` }}
+                    className="flex items-center justify-center bg-amber-600 px-1.5 font-mono font-bold text-white truncate"
+                    title={`Chờ sàn đối soát DSO: ${dso} ngày`}
+                  >
+                    {dsoPct >= 14 ? `Chờ sàn ${dso}d` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-muted">
+                  <span>2. Nguồn tài trợ & Khoảng trống vốn tự có</span>
+                  <span className="font-mono">
+                    {calculatedCcc > 0 ? `Phải tự ứng vốn ${calculatedCcc} ngày` : `Chiếm dụng vốn dương ${Math.abs(calculatedCcc)} ngày`}
+                  </span>
+                </div>
+                <div className="flex h-6 w-full overflow-hidden rounded-control border border-border bg-surface">
+                  <div
+                    style={{ width: `${dpoPct}%` }}
+                    className="flex items-center justify-center bg-emerald-700 px-1.5 font-mono font-bold text-white truncate"
+                    title={`Nợ nhà cung cấp DPO: ${dpo} ngày`}
+                  >
+                    {dpoPct >= 14 ? `Nợ xưởng ${dpo}d` : ''}
+                  </div>
+                  {calculatedCcc > 0 && (
+                    <div
+                      style={{ width: `${gapPct}%` }}
+                      className="flex items-center justify-center bg-rose-600 px-1.5 font-mono font-bold text-white truncate"
+                      title={`Khoảng trống vốn bị giam (CCC): +${calculatedCcc} ngày`}
+                    >
+                      {gapPct >= 16 ? `Vốn bị giam +${calculatedCcc}d` : ''}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
         <Button variant="secondary" onClick={handleCompute} disabled={isLoading}>
           {isLoading ? 'Đang tính toán…' : 'Phân tích vòng quay tiền'}

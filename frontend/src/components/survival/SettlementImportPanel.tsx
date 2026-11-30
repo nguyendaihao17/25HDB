@@ -59,7 +59,46 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
     }
   };
 
+  const handleImportProjectedInflows = async () => {
+    if (!parseResult?.projected_inflows?.length) return;
+    setIsImporting(true);
+    try {
+      const res = await api.importSettlementToInflows(parseResult.projected_inflows);
+      showToast(`Đã đồng bộ ${res.merged_count} kỳ dòng thu dự phóng tương lai vào Runway!`, 'success');
+      onImportSuccess?.(res.merged_count);
+    } catch (err: any) {
+      showToast(err.message || 'Lỗi đồng bộ dòng thu dự phóng', 'error');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const [convError, setConvError] = useState<string | null>(null);
+
   const handleConvert = async () => {
+    if (!Number.isFinite(cnyAmount) || cnyAmount <= 0) {
+      const msg = 'Số tiền ngoại tệ (CNY) phải lớn hơn 0.';
+      setConvError(msg);
+      setConvResult(null);
+      showToast(msg, 'warning');
+      return;
+    }
+    if (!Number.isFinite(cnyRate) || cnyRate <= 0) {
+      const msg = 'Tỷ giá quy đổi (VND/CNY) phải lớn hơn 0.';
+      setConvError(msg);
+      setConvResult(null);
+      showToast(msg, 'warning');
+      return;
+    }
+    if (!Number.isFinite(transferFee) || transferFee < 0) {
+      const msg = 'Phí chuyển tiền / trung gian không được nhỏ hơn 0.';
+      setConvError(msg);
+      setConvResult(null);
+      showToast(msg, 'warning');
+      return;
+    }
+    setConvError(null);
+    setConvResult(null);
     try {
       const res = await api.convertCurrency({
         amount_foreign: cnyAmount,
@@ -69,7 +108,10 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
       });
       setConvResult(res);
     } catch (err: any) {
-      showToast('Lỗi quy đổi ngoại tệ', 'error');
+      const msg = err?.message || 'Lỗi quy đổi ngoại tệ';
+      setConvError(msg);
+      setConvResult(null);
+      showToast(msg, 'error');
     }
   };
 
@@ -127,16 +169,18 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
                 <option value="CNY">CNY — Nhân dân tệ</option>
               </select>
 
-              <label htmlFor="settlement-cny-rate" className="mt-3 block text-caption font-semibold text-muted uppercase">Tỷ giá CNY/VND</label>
+              <label htmlFor="settlement-cny-rate" className="mt-3 block text-caption font-semibold text-muted uppercase">Tỷ giá quy đổi (VND/CNY)</label>
               <div className="mt-1 flex items-center gap-2">
                 <input
                   id="settlement-cny-rate"
                   type="number"
+                  min={1}
+                  step="any"
                   value={cnyRate}
                   onChange={(e) => setCnyRate(Math.max(1, Number(e.target.value)))}
                   className="w-full rounded-control border border-border bg-surface-2 px-3 py-1.5 text-sm font-mono text-fg"
                 />
-                <span className="text-xs text-muted">đ/¥</span>
+                <span className="shrink-0 whitespace-nowrap text-xs text-muted">VND/CNY</span>
               </div>
               <p className="text-2xs text-muted mt-1">Chỉ quy đổi dòng được nhận diện là CNY; không suy đoán theo độ lớn số tiền.</p>
             </div>
@@ -156,24 +200,44 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
         {parseResult && (
           <div className="mt-6 border-t border-border pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="rounded-control bg-success/15 px-2.5 py-1 text-xs font-semibold text-success uppercase">
                   {parseResult.platform}
                 </span>
                 <span className="text-sm font-medium text-fg">
                   Đã nhận dạng <strong className="text-primary">{parseResult.parsed_inflows.length}</strong> khoản thu hợp lệ
+                  {(parseResult.aggregated_count ?? 0) > 0 && (
+                    <span className="ml-1 text-xs text-muted">(gom từ {parseResult.aggregated_count} dòng đơn)</span>
+                  )}
                 </span>
                 <span className="text-sm text-muted">· Tổng giá trị: <strong className="text-fg">{formatVnd(parseResult.total_expected_vnd)}</strong></span>
+                {(parseResult.estimated_daily_net_vnd ?? 0) > 0 && (
+                  <span className="rounded-control border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
+                    Run-rate ròng: {formatVnd(parseResult.estimated_daily_net_vnd ?? 0)}/ngày
+                  </span>
+                )}
               </div>
 
-              <Button
-                variant="primary"
-                onClick={handleImportToInflows}
-                disabled={isImporting}
-                leftIcon={<CheckCircle2 className="size-4" />}
-              >
-                {isImporting ? 'Đang nạp…' : 'Nạp vào dòng tiền MORPHOS'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {parseResult.projected_inflows && parseResult.projected_inflows.length > 0 && (
+                  <Button
+                    variant="secondary"
+                    onClick={handleImportProjectedInflows}
+                    disabled={isImporting}
+                    leftIcon={<ArrowRight className="size-4 text-primary" />}
+                  >
+                    {isImporting ? 'Đang nạp…' : `Đồng bộ ${parseResult.projected_inflows.length} kỳ dự phóng vào Runway`}
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  onClick={handleImportToInflows}
+                  disabled={isImporting}
+                  leftIcon={<CheckCircle2 className="size-4" />}
+                >
+                  {isImporting ? 'Đang nạp…' : 'Nạp vào dòng tiền MORPHOS'}
+                </Button>
+              </div>
             </div>
 
             <div className="max-h-60 overflow-y-auto rounded-control border border-border">
@@ -221,40 +285,61 @@ export function SettlementImportPanel({ onImportSuccess }: SettlementImportPanel
       <Card className="border-border">
         <h4 className="text-h4 font-semibold text-fg flex items-center gap-2">
           <DollarSign className="size-4 text-primary" />
-          Công cụ quy đổi ngoại tệ nhập khẩu (CNY/USD → VND)
+          Công cụ quy đổi ngoại tệ nhập khẩu (CNY → VND)
         </h4>
         <div className="mt-3 grid gap-3 sm:grid-cols-4 items-end">
           <div>
             <label className="text-caption text-muted">Số tiền ngoại tệ (¥ CNY)</label>
             <input
               type="number"
+              min={0.01}
+              step="any"
               value={cnyAmount}
-              onChange={(e) => setCnyAmount(Number(e.target.value))}
-              className="mt-1 w-full rounded-control border border-border bg-surface-2 px-3 py-1.5 text-sm font-mono"
+              onChange={(e) => {
+                setCnyAmount(Number(e.target.value));
+                if (convError) setConvError(null);
+              }}
+              className={`mt-1 w-full rounded-control border bg-surface-2 px-3 py-1.5 text-sm font-mono ${convError && (!Number.isFinite(cnyAmount) || cnyAmount <= 0) ? 'border-danger' : 'border-border'}`}
             />
           </div>
           <div>
-            <label className="text-caption text-muted">Tỷ giá (VND/CNY)</label>
+            <label className="text-caption text-muted">Tỷ giá quy đổi (VND/CNY)</label>
             <input
               type="number"
+              min={0.01}
+              step="any"
               value={cnyRate}
-              onChange={(e) => setCnyRate(Number(e.target.value))}
-              className="mt-1 w-full rounded-control border border-border bg-surface-2 px-3 py-1.5 text-sm font-mono"
+              onChange={(e) => {
+                setCnyRate(Number(e.target.value));
+                if (convError) setConvError(null);
+              }}
+              className={`mt-1 w-full rounded-control border bg-surface-2 px-3 py-1.5 text-sm font-mono ${convError && (!Number.isFinite(cnyRate) || cnyRate <= 0) ? 'border-danger' : 'border-border'}`}
             />
           </div>
           <div>
             <label className="text-caption text-muted">Phí chuyển tiền / trung gian (VND)</label>
             <input
               type="number"
+              min={0}
               value={transferFee}
-              onChange={(e) => setTransferFee(Number(e.target.value))}
-              className="mt-1 w-full rounded-control border border-border bg-surface-2 px-3 py-1.5 text-sm font-mono"
+              onChange={(e) => {
+                setTransferFee(Number(e.target.value));
+                if (convError) setConvError(null);
+              }}
+              className={`mt-1 w-full rounded-control border bg-surface-2 px-3 py-1.5 text-sm font-mono ${convError && (!Number.isFinite(transferFee) || transferFee < 0) ? 'border-danger' : 'border-border'}`}
             />
           </div>
           <Button variant="secondary" onClick={handleConvert} leftIcon={<ArrowRight className="size-4" />}>
             Quy đổi ngay
           </Button>
         </div>
+
+        {convError && (
+          <p role="alert" className="mt-2.5 flex items-center gap-1.5 rounded-control border border-danger/30 bg-danger/10 px-3 py-2 text-xs font-medium text-danger">
+            <AlertCircle className="size-3.5 shrink-0" />
+            <span>{convError}</span>
+          </p>
+        )}
 
         {convResult && (
           <div className="mt-3 rounded-control border border-primary/20 bg-primary/10 p-3 text-sm">

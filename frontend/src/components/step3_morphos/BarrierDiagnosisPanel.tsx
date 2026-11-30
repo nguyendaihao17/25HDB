@@ -37,6 +37,20 @@ export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
   const [negotiationError, setNegotiationError] = useState(false);
   const [copyResult, setCopyResult] = useState('');
 
+  React.useEffect(() => {
+    setCounterfactual(null);
+    setNegotiationData(null);
+    setNegotiationError(false);
+    setCopyResult('');
+  }, [
+    morphosResponse?.sku,
+    morphosResponse?.status,
+    morphosResponse?.total_scheduled_payment_vnd,
+    rawPlanRequest?.quantity,
+    rawPlanRequest?.base_unit_price_vnd,
+    rawPlanRequest?.initial_cash_vnd,
+  ]);
+
   if (!morphosResponse) return null;
 
   const handleComputeCounterfactual = async () => {
@@ -97,7 +111,7 @@ export const BarrierDiagnosisPanel: React.FC<BarrierDiagnosisPanelProps> = ({
 
 ## 1. Kết quả kiểm tra điều kiện dòng tiền
 - **Trạng thái:** ${morphosResponse.status}
-- **Tổng tiền hàng:** ${(rawPlanRequest?.quantity * rawPlanRequest?.base_unit_price_vnd || 0).toLocaleString()} VND
+- **Tổng tiền hàng:** ${formatVnd(rawPlanRequest?.quantity * rawPlanRequest?.base_unit_price_vnd || 0)}
 - **Vi phạm rào cản:** ${morphosResponse.violations.length > 0 ? morphosResponse.violations.join('; ') : 'Không vi phạm'}
 - **Ghi chú điều kiện:** ${morphosResponse.conditional_notes.length > 0 ? morphosResponse.conditional_notes.join('; ') : 'Đạt chuẩn'}
 

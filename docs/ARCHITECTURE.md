@@ -52,6 +52,8 @@
 | **Cơ chế thanh toán** | Forge (Thanh toán ngay) / Repair (2 đợt nhập tay) | Đã kiểm chứng 100% qua bộ 20 ca |
 | **Giao hàng chia đợt** | **CHƯA HỖ TRỢ** | Không được cam kết với người dùng |
 | **Xác minh pháp lý nhà cung cấp** | **CHƯA HỖ TRỢ** | Người dùng tự chịu trách nhiệm thẩm định đối tác |
+| **Thanh toán hộ / ký quỹ NCC** | **CHƯA HỖ TRỢ** | Không giữ tiền, không phát hành cam kết thanh toán thay doanh nghiệp |
+| **Phân quyền kế toán – mua hàng** | **Gói Scale** | Free/Pro dùng workspace cá nhân; Scale mở RBAC theo phòng ban |
 | **Xử lý OCR quét ảnh & PDF scan** | **ĐÃ HỖ TRỢ CHÍNH THỨC** | Hỗ trợ PNG, JPG, JPEG và PDF scan (`total_chars == 0`) qua Gemini Multimodal OCR (`backend/rag/document_ingestor.py`) |
 
 ## 3. Ranh giới Bất biến giữa AI và Động cơ Tài chính
@@ -98,7 +100,17 @@
 - Trình tự sự kiện được đảm bảo tuần tự nhờ cột khóa chính tự tăng `seq INTEGER PRIMARY KEY AUTOINCREMENT`.
 - Kết nối DB theo cơ chế khởi tạo lười (Lazy initialization), không tạo side-effect khi import module. Toàn bộ test suite chạy trên DB tạm trong bộ nhớ/thư mục tạm và kiểm tra đối chứng tự động tính bất biến của `data/vietbiz.db`.
 
-## 7. Triển khai & Kiểm thử Tự động
+## 7. Phễu Gói & Lộ trình Scale
+
+| Giai đoạn | Kiến trúc | Phạm vi |
+|---|---|---|
+| **Free** | SQLite + engine tất định | Tối đa 2 kịch bản/tháng, 1 workspace, mô phỏng đơn lẻ |
+| **Pro Shop** | SQLite + Gemini G2.1 | OCR đa ảnh/PDF, Auto-Project 365 ngày, so sánh NCC, Plan vs Actual |
+| **Scale / Enterprise** | Postgres + pgvector + RBAC | Đa gian hàng, đa SKU, kế toán – mua hàng, API ERP/POS |
+
+Thứ tự sản phẩm: (**1**) SQLite + CSV đã kiểm chứng lõi toán học, (**2**) Postgres/pgvector khi cần tenant và RAG quy mô, (**3**) PayOS/VNPay/VietQR/SePay, (**4**) Shopee/TikTok Seller API và KiotViet/Sapo, (**5**) dịch vụ tài chính/thanh toán hộ chỉ sau khi có hợp đồng đối tác, quy trình KYC/AML và bút toán kiểm toán.
+
+## 8. Triển khai & Kiểm thử Tự động
 
 - **Docker Container:** Dockerfile tối ưu trên nền `python:3.12-slim`, tích hợp healthcheck endpoint `/api/ai/health`.
 - **CI/CD:** GitHub Actions workflow `.github/workflows/test.yml` tự động kiểm thử toàn bộ test suite mỗi lần push/pull request.

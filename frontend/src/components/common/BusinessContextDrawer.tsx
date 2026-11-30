@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Wallet, X, Plus, Trash2, Save, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Wallet, X, Plus, Trash2, Save, Sparkles, CheckCircle2, AlertCircle, LogIn } from 'lucide-react';
 import { Button } from './Button';
-import { api } from '../../services/api';
+import { api, isAuthRequiredError } from '../../services/api';
 import type {
   BusinessContextInput,
   BusinessContextResponse,
@@ -11,16 +11,31 @@ import type {
 } from '../../types';
 import { formatVnd } from '../../utils/formatters';
 
+const MAX_SAFE_INT = Number.MAX_SAFE_INTEGER;
+
 interface BusinessContextDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onContextUpdated: (context: BusinessContextResponse) => void;
+  isGuest?: boolean;
+  onRequestSignIn?: () => void;
 }
+
+const FIXED_COST_CATEGORIES: Array<{ value: string; label: string; defaultCanCut: boolean }> = [
+  { value: 'operations', label: 'Vận hành chung', defaultCanCut: true },
+  { value: 'staff', label: 'Nhân sự / Lương', defaultCanCut: true },
+  { value: 'warehouse', label: 'Kho bãi / Mặt bằng', defaultCanCut: true },
+  { value: 'ads', label: 'Ví Ads trả trước', defaultCanCut: true },
+  { value: 'loan', label: 'Vay nợ / Trả góp NH', defaultCanCut: false },
+  { value: 'tax', label: 'Thuế & BHXH cố định', defaultCanCut: false },
+];
 
 export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
   isOpen,
   onClose,
   onContextUpdated,
+  isGuest = false,
+  onRequestSignIn,
 }) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const [initialCash, setInitialCash] = useState<number>(50000000);
@@ -32,10 +47,13 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
   const [purchaseOutflows, setPurchaseOutflows] = useState<BusinessPurchaseOutflow[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [authNeeded, setAuthNeeded] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadCurrentContext = async () => {
     setLoading(true);
+    setAuthNeeded(false);
+    setStatusMsg(null);
     try {
       const ctx = await api.getBusinessContext();
       if (ctx) {
@@ -48,7 +66,14 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
         setPurchaseOutflows(ctx.purchase_outflows || []);
       }
     } catch (err) {
-      console.error('Không thể tải bối cảnh doanh nghiệp:', err);
+      if (isAuthRequiredError(err)) {
+        setAuthNeeded(true);
+      } else {
+        setStatusMsg({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Không thể tải bối cảnh doanh nghiệp.',
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -58,6 +83,8 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
     if (isOpen) {
       if (!dialog.current?.open) dialog.current?.showModal();
       void loadCurrentContext();
+    } else if (dialog.current?.open) {
+      dialog.current.close();
     }
   }, [isOpen]);
 
@@ -85,7 +112,7 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
     ));
   };
 
-  const updatePurchaseOutflow = (index: number, field: keyof BusinessPurchaseOutflow, value: string | number) => {
+  const updatePurchaseOutflow = (index: number, field: keyof BusinessPurchaseOutflow, value: string | number | boolean) => {
     setPurchaseOutflows(current => current.map((item, itemIndex) =>
       itemIndex === index ? { ...item, [field]: value } : item
     ));
@@ -97,13 +124,13 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
     setLoanRate(9.0);
     setSettlementDelay(7);
     setFixedCosts([
-      { day: 5, amount_vnd: 8000000, label: 'Lương nhân viên đóng gói', recurs_monthly: true },
-      { day: 15, amount_vnd: 5000000, label: 'Thuê kho bãi', recurs_monthly: true },
-      { day: 25, amount_vnd: 2000000, label: 'Phần mềm & viễn thông', recurs_monthly: true },
+      { day: 5, amount_vnd: 8000000, label: 'Lương nhân viên đóng gói', recurs_monthly: true, can_cut: true, cost_category: 'staff' },
+      { day: 15, amount_vnd: 5000000, label: 'Thuê kho bãi', recurs_monthly: true, can_cut: true, cost_category: 'warehouse' },
+      { day: 25, amount_vnd: 2000000, label: 'Phần mềm & viễn thông', recurs_monthly: true, can_cut: true, cost_category: 'operations' },
     ]);
     setPurchaseOutflows([
-      { day: 10, amount_vnd: 35000000, label: 'Thanh toán đợt 1 đơn hàng xưởng' },
-      { day: 40, amount_vnd: 40000000, label: 'Thanh toán đợt 2 đơn hàng xưởng' },
+      { day: 10, amount_vnd: 35000000, label: 'Thanh toán đợt 1 đơn hàng xưởng', recurs_monthly: false, cost_category: 'inventory' },
+      { day: 40, amount_vnd: 40000000, label: 'Thanh toán đợt 2 đơn hàng xưởng', recurs_monthly: false, cost_category: 'inventory' },
     ]);
     setInflows([
       { day: 17, amount_vnd: 35000000, description: 'Thu tiền khách sỉ (Đợt 1)', is_realized: true },
@@ -113,6 +140,13 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
   };
 
   const saveContext = async () => {
+    if (!Number.isSafeInteger(initialCash) || initialCash < 0 || initialCash > MAX_SAFE_INT) {
+      setStatusMsg({
+        type: 'error',
+        text: `Tiền mặt đầu kỳ phải là số nguyên từ 0 đến ${MAX_SAFE_INT.toLocaleString('vi-VN')} VND.`,
+      });
+      return;
+    }
     setSaving(true);
     setStatusMsg(null);
     try {
@@ -125,15 +159,26 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
         fixed_costs: fixedCosts,
         purchase_outflows: purchaseOutflows,
       };
-      const res = await api.saveBusinessContext(payload);
+      const res = await api.saveBusinessContext(payload, { promptAuthOn401: false });
       setStatusMsg({ type: 'success', text: 'Đã lưu bối cảnh tài chính vào máy chủ thành công!' });
       onContextUpdated(res);
       dialog.current?.close();
     } catch (err) {
-      setStatusMsg({ type: 'error', text: err instanceof Error ? err.message : 'Lỗi khi lưu bối cảnh.' });
+      if (isAuthRequiredError(err)) {
+        setAuthNeeded(true);
+        setStatusMsg({ type: 'error', text: 'Cần đăng nhập để lưu bối cảnh tài chính vào tài khoản.' });
+      } else {
+        setStatusMsg({ type: 'error', text: err instanceof Error ? err.message : 'Lỗi khi lưu bối cảnh.' });
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSignInFromDrawer = () => {
+    dialog.current?.close();
+    onClose();
+    onRequestSignIn?.();
   };
 
   if (!isOpen) return null;
@@ -165,6 +210,16 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
 
         {/* Content */}
         <div className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5" aria-busy={loading}>
+          {(authNeeded || (isGuest && statusMsg?.type === 'error')) && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-primary/25 bg-primary/5 p-3 text-xs text-fg">
+              <span>Đang ở chế độ xem trước. Đăng nhập để tải và đồng bộ bối cảnh tài chính theo tài khoản.</span>
+              {onRequestSignIn && (
+                <Button variant="secondary" size="sm" onClick={handleSignInFromDrawer} leftIcon={<LogIn className="size-3.5" />}>
+                  Đăng nhập
+                </Button>
+              )}
+            </div>
+          )}
           {statusMsg && (
             <div
               role="status"
@@ -207,9 +262,11 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                 type="number"
                 id="finance-initial-cash"
                 min={0}
+                max={MAX_SAFE_INT}
                 step={1000000}
                 value={initialCash}
                 onChange={e => setInitialCash(Math.max(0, parseInt(e.target.value) || 0))}
+                aria-invalid={!Number.isSafeInteger(initialCash) || initialCash > MAX_SAFE_INT}
                 className="workspace-input"
               />
               <span className="text-caption text-muted block">{formatVnd(initialCash)}</span>
@@ -281,6 +338,8 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                   amount_vnd: 1,
                   label: '',
                   recurs_monthly: true,
+                  can_cut: true,
+                  cost_category: 'operations',
                 }])}
                 leftIcon={<Plus className="size-3.5" />}
               >
@@ -338,16 +397,50 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                 >
                   <Trash2 className="size-4" />
                 </button>
-                <label className="flex min-h-9 items-center gap-2 text-caption text-muted sm:col-span-4">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(cost.recurs_monthly)}
+                <label className="text-caption text-muted sm:col-span-2">
+                  Nhóm định phí
+                  <select
+                    aria-label={`Nhóm định phí ${index + 1}`}
+                    value={cost.cost_category ?? 'operations'}
                     disabled={loading || saving}
-                    onChange={event => updateFixedCost(index, 'recurs_monthly', event.target.checked)}
-                    className="size-4 accent-primary"
-                  />
-                  Lặp lại mỗi 30 ngày trong kỳ mô phỏng
+                    onChange={event => {
+                      const cat = event.target.value;
+                      const meta = FIXED_COST_CATEGORIES.find(c => c.value === cat);
+                      setFixedCosts(current => current.map((item, itemIndex) =>
+                        itemIndex === index
+                          ? { ...item, cost_category: cat, can_cut: meta ? meta.defaultCanCut : (item.can_cut ?? true) }
+                          : item
+                      ));
+                    }}
+                    className="workspace-input mt-1 bg-surface px-2"
+                  >
+                    {FIXED_COST_CATEGORIES.map(c => (
+                      <option key={c.value} value={c.value}>{c.label}</option>
+                    ))}
+                  </select>
                 </label>
+                <div className="flex flex-wrap items-center gap-4 sm:col-span-4">
+                  <label className="flex min-h-8 items-center gap-2 text-caption text-muted">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cost.recurs_monthly)}
+                      disabled={loading || saving}
+                      onChange={event => updateFixedCost(index, 'recurs_monthly', event.target.checked)}
+                      className="size-4 accent-primary"
+                    />
+                    Lặp lại mỗi 30 ngày
+                  </label>
+                  <label className="flex min-h-8 items-center gap-2 text-caption text-muted">
+                    <input
+                      type="checkbox"
+                      checked={cost.can_cut ?? true}
+                      disabled={loading || saving}
+                      onChange={event => updateFixedCost(index, 'can_cut', event.target.checked)}
+                      className="size-4 accent-primary"
+                    />
+                    Có thể cắt giảm khi khẩn cấp
+                  </label>
+                </div>
               </div>
             ))}
           </section>
@@ -367,6 +460,8 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                   day: 1,
                   amount_vnd: 1,
                   label: '',
+                  recurs_monthly: false,
+                  cost_category: 'inventory',
                 }])}
                 leftIcon={<Plus className="size-3.5" />}
               >
@@ -424,6 +519,16 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                 >
                   <Trash2 className="size-4" />
                 </button>
+                <label className="flex min-h-8 items-center gap-2 text-caption text-muted sm:col-span-4">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(outflow.recurs_monthly)}
+                    disabled={loading || saving}
+                    onChange={event => updatePurchaseOutflow(index, 'recurs_monthly', event.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                  Lặp lại mỗi 30 ngày (nhập bổ sung định kỳ)
+                </label>
               </div>
             ))}
           </section>
@@ -456,9 +561,9 @@ export const BusinessContextDrawer: React.FC<BusinessContextDrawerProps> = ({
                         id={`finance-inflow-day-${idx}`}
                         disabled={loading || saving}
                         min={0}
-                        max={180}
+                        max={365}
                         value={inf.day}
-                        onChange={e => updateInflow(idx, 'day', parseInt(e.target.value) || 0)}
+                        onChange={e => updateInflow(idx, 'day', Math.min(365, Math.max(0, parseInt(e.target.value) || 0)))}
                         className="workspace-input bg-surface px-2"
                       />
                     </div>

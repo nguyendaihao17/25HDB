@@ -25,6 +25,42 @@ from backend.ai.schemas import (
 from backend.database.db_manager import get_confirmed_quote
 
 
+def _compute_unit_economics_for_price(
+    price_vnd: int,
+    landed_cost_per_unit_vnd: int,
+    platform_fee_pct: float,
+    operating_cost_per_unit_vnd: int,
+    ad_spend_per_order_vnd: int,
+    tax_rate_pct: float,
+    fixed_fee_per_order_vnd: int,
+    cod_return_rate: float,
+    return_shipping_cost_vnd: int,
+    damage_rate_on_return: float,
+) -> Dict[str, Any]:
+    """Tính toán đồng nhất doanh thu thuần kỳ vọng và biên gộp/đơn có hoàn COD, ads, thuế và tỷ lệ hư hỏng hàng hoàn."""
+    success_rate = 1.0 - cod_return_rate
+    platform_fee_vnd = int(round(price_vnd * platform_fee_pct)) + fixed_fee_per_order_vnd
+    tax_vnd = int(round(price_vnd * (tax_rate_pct / 100.0)))
+    net_rev_delivered = price_vnd - platform_fee_vnd - tax_vnd
+    expected_net_rev_per_unit = (
+        int(round(success_rate * net_rev_delivered))
+        - operating_cost_per_unit_vnd
+        - ad_spend_per_order_vnd
+        - int(round(cod_return_rate * return_shipping_cost_vnd))
+    )
+    effective_cogs_per_unit = int(
+        round(landed_cost_per_unit_vnd * (success_rate + cod_return_rate * damage_rate_on_return))
+    )
+    unit_gross_margin = expected_net_rev_per_unit - effective_cogs_per_unit
+    gross_margin_pct = round((unit_gross_margin / price_vnd) * 100, 2) if price_vnd > 0 else 0.0
+    return {
+        "expected_net_rev_per_unit": expected_net_rev_per_unit,
+        "effective_cogs_per_unit": effective_cogs_per_unit,
+        "unit_gross_margin": unit_gross_margin,
+        "gross_margin_pct": gross_margin_pct,
+    }
+
+
 def calculate_sourcing_economics(
     quote: Union[StandardQuoteRecord, Dict[str, Any], str],
     inputs: SourcingOptimizationInput,
@@ -102,26 +138,55 @@ def calculate_sourcing_economics(
     platform_fee_pct = inputs.platform_fee_pct
     op_cost = inputs.operating_cost_per_unit_vnd
     holding_cost_day = inputs.daily_holding_cost_per_unit_vnd
+    ad_spend = max(
+        0,
+        int(
+            getattr(inputs, "ad_spend_per_order_vnd", 0)
+            or (business_context.get("ad_spend_per_order_vnd") if business_context else 0)
+            or 0
+        ),
+    )
+    tax_rate_pct = max(
+        0.0,
+        float(
+            getattr(inputs, "tax_rate_pct", 0.0)
+            or (business_context.get("tax_rate_pct") if business_context else 0.0)
+            or 0.0
+        ),
+    )
+    fixed_fee = max(
+        0,
+        int(
+            getattr(inputs, "fixed_fee_per_order_vnd", 0)
+            or (business_context.get("fixed_fee_per_order_vnd") if business_context else 0)
+            or 0
+        ),
+    )
 
-    # Tỷ lệ hoàn hàng COD và chi phí ship hoàn hàng 2 chiều
+    # Tỷ lệ hoàn hàng COD, chi phí ship hoàn 2 chiều và tỷ lệ hàng hoàn hư hỏng không bán lại được
     cod_return_rate = float(inputs.cod_return_rate or 0.0)
     cod_return_rate = max(0.0, min(0.50, cod_return_rate))
     return_shipping_cost_vnd = max(0, int(inputs.return_shipping_cost_vnd or 0))
+    raw_damage_pct = getattr(inputs, "damage_rate_on_return_pct", None)
+    if raw_damage_pct is None and business_context:
+        raw_damage_pct = business_context.get("damage_rate_on_return_pct")
+    damage_rate = max(0.0, min(1.0, float(raw_damage_pct or 0.0) / 100.0))
 
-    # Phí sàn trên mỗi đơn vị thành công
-    platform_fee_vnd = int(retail_price * platform_fee_pct)
-
-    # Doanh thu thuần kỳ vọng trên mỗi sản phẩm xuất bán có tính hoàn đơn COD:
-    net_rev_delivered = retail_price - platform_fee_vnd
-    expected_net_rev_per_unit = (
-        int((1.0 - cod_return_rate) * net_rev_delivered)
-        - op_cost
-        - int(cod_return_rate * return_shipping_cost_vnd)
+    base_econ = _compute_unit_economics_for_price(
+        price_vnd=retail_price,
+        landed_cost_per_unit_vnd=landed_cost_per_unit,
+        platform_fee_pct=platform_fee_pct,
+        operating_cost_per_unit_vnd=op_cost,
+        ad_spend_per_order_vnd=ad_spend,
+        tax_rate_pct=tax_rate_pct,
+        fixed_fee_per_order_vnd=fixed_fee,
+        cod_return_rate=cod_return_rate,
+        return_shipping_cost_vnd=return_shipping_cost_vnd,
+        damage_rate_on_return=damage_rate,
     )
-
-    # Lãi gộp trên mỗi đơn vị
-    unit_gross_margin = expected_net_rev_per_unit - landed_cost_per_unit
-    gross_margin_pct = round((unit_gross_margin / retail_price) * 100, 2) if retail_price > 0 else 0.0
+    expected_net_rev_per_unit = base_econ["expected_net_rev_per_unit"]
+    unit_gross_margin = base_econ["unit_gross_margin"]
+    gross_margin_pct = base_econ["gross_margin_pct"]
 
     # Thời gian bán hết lô (ngày)
     days_to_sell = int(math.ceil(qty / velocity)) if velocity > 0 else 0
@@ -182,15 +247,21 @@ def calculate_sourcing_economics(
 
     # 3. Giảm 10% giá bán
     price_down = int(retail_price * 0.90)
-    plat_fee_down = int(price_down * platform_fee_pct)
-    net_rev_deliv_down = price_down - plat_fee_down
-    exp_net_rev_down = (
-        int((1.0 - cod_return_rate) * net_rev_deliv_down)
-        - op_cost
-        - int(cod_return_rate * return_shipping_cost_vnd)
+    down_econ = _compute_unit_economics_for_price(
+        price_vnd=price_down,
+        landed_cost_per_unit_vnd=landed_cost_per_unit,
+        platform_fee_pct=platform_fee_pct,
+        operating_cost_per_unit_vnd=op_cost,
+        ad_spend_per_order_vnd=ad_spend,
+        tax_rate_pct=tax_rate_pct,
+        fixed_fee_per_order_vnd=fixed_fee,
+        cod_return_rate=cod_return_rate,
+        return_shipping_cost_vnd=return_shipping_cost_vnd,
+        damage_rate_on_return=damage_rate,
     )
-    margin_price_down = exp_net_rev_down - landed_cost_per_unit
-    margin_pct_price_down = round((margin_price_down / price_down) * 100, 2) if price_down > 0 else 0.0
+    exp_net_rev_down = down_econ["expected_net_rev_per_unit"]
+    margin_price_down = down_econ["unit_gross_margin"]
+    margin_pct_price_down = down_econ["gross_margin_pct"]
     be_units_down = int(math.ceil(total_landed / exp_net_rev_down)) if exp_net_rev_down > 0 else qty
     payback_price_down = int(math.ceil(be_units_down / velocity)) if velocity > 0 else 0
 
@@ -231,13 +302,28 @@ def calculate_sourcing_economics(
     # Tỷ lệ thanh toán đợt đầu (Day 0)
     day0_pct = 100.0
     if quote_record.payment_schedule:
+        total_sched_amt = 0.0
+        day0_sched_amt = 0.0
+        explicit_pct_found = False
         for s in quote_record.payment_schedule:
             d = getattr(s, "day", s.get("day") if isinstance(s, dict) else (s[0] if isinstance(s, (list, tuple)) else 0))
-            if d == 0:
-                p = getattr(s, "percent", s.get("percent") if isinstance(s, dict) else (s[1] if isinstance(s, (list, tuple)) and len(s) >= 2 else None))
+            p = getattr(s, "percent", s.get("percent") if isinstance(s, dict) else None)
+            amt = getattr(s, "amount_vnd", s.get("amount_vnd") if isinstance(s, dict) else (s[1] if isinstance(s, (list, tuple)) and len(s) >= 2 else 0))
+            total_sched_amt += float(amt or 0)
+            if int(d or 0) == 0:
                 if p is not None and float(p) > 0:
                     day0_pct = float(p)
-                break
+                    explicit_pct_found = True
+                    break
+                day0_sched_amt += float(amt or 0)
+        if not explicit_pct_found:
+            if total_sched_amt > 0:
+                day0_pct = round((day0_sched_amt / total_sched_amt) * 100.0, 2)
+            elif any(
+                int(getattr(s, "day", s.get("day") if isinstance(s, dict) else (s[0] if isinstance(s, (list, tuple)) else 0)) or 0) > 0
+                for s in quote_record.payment_schedule
+            ):
+                day0_pct = 0.0
 
     # Tính toán chi phí và dòng tiền cần thiết cho MOQ
     cost_moq = moq * landed_cost_per_unit
@@ -317,11 +403,13 @@ def calculate_sourcing_economics(
             data_label="assumption",
         )
 
-    # Nếu có phương án khả thi -> Chọn phương án gần 30 ngày bán nhất và làm tròn
+    # Nếu có phương án khả thi -> Chọn phương án gần 30 ngày bán nhất và làm tròn xuống an toàn không vượt trần
     feasible_candidates.sort(key=lambda c: (abs(c - target_30), -c))
     best_qty = feasible_candidates[0]
     if best_qty > 100:
-        best_qty = ((best_qty + 49) // 50) * 50
+        rounded_down = (best_qty // 50) * 50
+        if rounded_down >= moq:
+            best_qty = rounded_down
     best_qty = max(best_qty, moq)
 
     rec_reason = (

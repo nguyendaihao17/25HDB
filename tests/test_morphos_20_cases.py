@@ -24,7 +24,8 @@ class TestMorphos20BenchmarkCases(unittest.TestCase):
         self.assertEqual(len(cases), 20, "Phải đủ 20 ca kiểm thử đối chứng")
         
         for case in cases:
-            case["input"].all_required_fields_confirmed = True
+            if not case["input"].unconfirmed_field_names and case["case_id"] != "TC-19":
+                case["input"].all_required_fields_confirmed = True
             with self.subTest(case_id=case["case_id"]):
                 res = evaluate_morphos_plan(case["input"])
                 self.assertEqual(
@@ -206,6 +207,31 @@ class TestMorphos20BenchmarkCases(unittest.TestCase):
         self.assertIn("Phí vận chuyển", descriptions)
         self.assertIn("Thuế VAT", descriptions)
         self.assertIn("Chi phí khác", descriptions)
+
+    def test_multi_engine_benchmark_suite_endpoints(self):
+        """Kiểm chứng endpoint công khai /api/morphos/benchmarks (20 ca) và /api/benchmarks/suite (30 ca đa động cơ)."""
+        from fastapi.testclient import TestClient
+        from backend.main import app
+
+        client = TestClient(app)
+
+        morphos_res = client.get("/api/morphos/benchmarks?run=true")
+        self.assertEqual(morphos_res.status_code, 200)
+        morphos_items = morphos_res.json()
+        self.assertEqual(len(morphos_items), 20)
+        self.assertTrue(all(item.get("passed") is True for item in morphos_items))
+
+        suite_res = client.get("/api/benchmarks/suite?run=true")
+        self.assertEqual(suite_res.status_code, 200)
+        suite = suite_res.json()
+        self.assertEqual(suite["total_cases"], 30)
+        self.assertEqual(suite["passed_count"], 30)
+        self.assertEqual(suite["failed_count"], 0)
+        groups = {c.get("engine_group") for c in suite["cases"]}
+        self.assertEqual(groups, {"morphos", "survival", "margin_ccc", "tracking"})
+        for case in suite["cases"]:
+            self.assertTrue(case.get("input_summary"), f"{case['case_id']} thiếu input_summary")
+            self.assertTrue(case.get("diagnostics"), f"{case['case_id']} thiếu diagnostics")
 
 
 if __name__ == "__main__":
